@@ -31,7 +31,7 @@ uv run prompt-arena serve --config examples/openai-compatible.yaml
 
 The default URL and model target OpenAI's chat completions API. Keep credentials in environment variables; do not put secrets in a checked-in config file.
 
-The Ollama example also accepts `PROMPT_ARENA_PROVIDER`, `PROMPT_ARENA_BASE_URL`, `PROMPT_ARENA_MODEL`, and `PROMPT_ARENA_API_KEY` overrides. Its defaults continue to use local Ollama.
+The Ollama example also accepts `PROMPT_ARENA_PROVIDER`, `PROMPT_ARENA_BASE_URL`, `PROMPT_ARENA_MODEL`, `PROMPT_ARENA_API_KEY`, and `PROMPT_ARENA_PORT` overrides. Its defaults continue to use local Ollama on port 8000.
 
 ## Your own cases and templates
 

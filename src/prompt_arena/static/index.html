@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Prompt Arena — Prompt shootouts</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Prompt Arena home"><span class="brand-mark">P</span><span>prompt arena</span></a>
+    <div class="top-meta"><span class="live-dot"></span><span id="provider-label">Connecting to runner…</span><span class="top-divider"></span><a href="#setup">New shootout</a></div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div>
+        <p class="eyebrow">PROMPT EVALUATION WORKBENCH</p>
+        <h1>Find the prompt that holds up.</h1>
+        <p class="intro">Run your own cases against real model responses. Compare the score, then inspect every answer that passed or failed.</p>
+      </div>
+      <div class="hero-stat"><span class="hero-stat-icon">↗</span><span><strong id="case-count">—</strong><small>cases loaded</small></span></div>
+    </section>
+
+    <section class="panel setup-panel" id="setup">
+      <div class="section-head">
+        <div><p class="eyebrow">01 / SET UP</p><h2>Choose cases and prompts</h2></div>
+        <span class="subtle" id="config-summary">Loading configuration…</span>
+      </div>
+      <div class="setup-grid">
+        <div class="case-column">
+          <div class="field-head"><label>Evaluation cases</label><button class="text-button" id="toggle-cases" type="button">Select all</button></div>
+          <div class="case-list" id="case-list" aria-live="polite"><div class="loading-line">Loading cases…</div></div>
+          <p class="field-hint" id="case-selection-hint">Select cases to include in this run.</p>
+        </div>
+        <div class="prompt-column">
+          <div class="field-head"><label>Prompt variants</label><button class="text-button" id="add-variant" type="button">＋ Add variant</button></div>
+          <div id="variants" class="variants"></div>
+          <div class="run-row"><span class="run-note">Each prompt runs against the same selected cases.</span><button class="primary-button" id="run-button" type="button"><span class="button-icon">▶</span> Run shootout</button></div>
+        </div>
+      </div>
+      <div class="error-banner" id="setup-error" role="alert" hidden></div>
+      <div class="progress-wrap" id="progress-wrap" hidden><div class="progress-track"><div class="progress-fill"></div></div><span id="progress-label">Sending prompts to the configured model…</span></div>
+    </section>
+
+    <section class="results-section" id="results-section" hidden>
+      <div class="section-head results-heading">
+        <div><p class="eyebrow">02 / RESULTS</p><h2>How they performed</h2><p class="subtle" id="run-meta"></p></div>
+        <a class="secondary-button export-button" id="export-link" href="#" target="_blank" rel="noopener">↧ Export HTML report</a>
+      </div>
+      <div class="results-grid">
+        <div class="panel leaderboard-panel">
+          <div class="panel-title-row"><div><h3>Leaderboard</h3><p>Ranked by pass rate, then average latency</p></div><span class="table-label">THIS RUN</span></div>
+          <div class="leaderboard" id="leaderboard"></div>
+        </div>
+        <div class="panel inspect-panel">
+          <div class="panel-title-row"><div><h3>Inspect answers</h3><p>Actual responses and individual checks</p></div><span class="table-label">CASE BY CASE</span></div>
+          <div class="inspect-controls"><label for="inspect-case">Case</label><select id="inspect-case"></select></div>
+          <div class="answer-grid" id="answer-grid"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="empty-results" id="empty-results"><div class="empty-icon">◉</div><div><strong>Your results will appear here</strong><span>Run a shootout to see the leaderboard and inspect model answers.</span></div></section>
+    <footer><span>Prompt Arena</span><span>Runs use your configured provider and evaluation cases.</span></footer>
+  </main>
+</body>
+</html>

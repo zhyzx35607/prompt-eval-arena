@@ -1,3 +1,5 @@
+import pytest
+
 from prompt_arena.scoring import score_response
 from prompt_arena.templates import render_template
 
@@ -13,6 +15,8 @@ def test_all_supported_checks_report_pass_and_failure():
     assert [result["passed"] for result in results] == [True, True, True, True]
     assert score_response("not json", [{"type": "json_parse"}])[0]["passed"] is False
     assert score_response("A-7", [{"type": "exact", "expected": "A-8"}])[0]["passed"] is False
+    with pytest.raises(ValueError, match="Unsupported check"):
+        score_response("A-7", [{"type": "similarity"}])
 
 
 def test_template_renders_case_input_and_nested_values():

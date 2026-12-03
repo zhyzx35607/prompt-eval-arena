@@ -3,6 +3,7 @@
 import argparse
 import json
 from pathlib import Path
+import uuid
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -76,10 +77,55 @@ with sync_playwright() as playwright:
     page.set_viewport_size({"width": 390, "height": 844})
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Mobile layout overflows"
     page.screenshot(path=str(args.output / "mobile.png"), full_page=True)
+
+    source_row = result["variants"][0]["rows"][0]
+    source_case_id = source_row["case_id"]
+    page.locator("#inspect-case").select_option(source_case_id)
+    page.locator(".add-case-button").first.click()
+    expect(page.locator("#case-editor")).to_be_visible()
+    expect(page.locator("#editor-expected")).to_have_value(source_row["response"])
+    expect(page.locator("#editor-input")).to_have_value(json.dumps(source_row["input"], ensure_ascii=False, indent=2))
+
+    tag = f"browser-smoke-{uuid.uuid4().hex[:8]}"
+    page.locator("#editor-name").fill("Live response regression")
+    page.locator("#editor-input").fill(json.dumps({"text": "Reply with exactly this word and no punctuation: ORBIT"}))
+    page.locator("#editor-expected").fill("ORBIT")
+    page.locator("#editor-tags").fill(tag)
+    page.locator("#save-case").click()
+    expect(page.locator("#case-editor")).to_be_hidden()
+    created_cases = page.request.get(args.url.rstrip("/") + "/api/cases").json()
+    created_case = next(case for case in created_cases if case.get("name") == "Live response regression")
+    assert created_case["input"] == {"text": "Reply with exactly this word and no punctuation: ORBIT"}
+    assert created_case["expected"] == "ORBIT"
+    assert created_case["checks"][0] == {"type": "exact", "value": "ORBIT"}
+    assert created_case["tags"] == [tag]
+    assert created_case["source"]["case_id"] == source_case_id
+
+    page.locator(f'#tag-filter input[value="{tag}"]').check()
+    expect(page.locator('#case-list input[type="checkbox"]')).to_have_count(1)
+    for card in page.locator(".variant-card").all():
+        card.locator(".variant-prompt").fill("{{input.text}}")
+    with page.expect_response(lambda response: response.request.method == "POST"
+                              and response.url.endswith("/api/evaluations"),
+                              timeout=args.timeout * 1000) as tagged_completed:
+        page.locator("#run-button").click()
+    tagged_response = tagged_completed.value
+    assert tagged_response.status == 201, tagged_response.text()
+    tagged_result = tagged_response.json()
+    assert tagged_result["case_count"] == 1
+    assert tagged_result["selected_case_ids"] == [created_case["id"]]
+    assert tagged_result["selected_tags"] == [tag]
+    assert all(not row.get("error") and row["passed"]
+               for variant in tagged_result["variants"] for row in variant["rows"]), tagged_result
+
     assert not errors, errors
     summary = {key: result[key] for key in ("id", "created_at", "model", "provider", "case_count", "leaderboard")}
-    summary.update(inspected_cases=inspected, saved_run_reopened=True, mobile_width=390, report=str(report))
-    for filename, data in (("summary.json", summary), ("evaluation.json", result)):
+    summary.update(inspected_cases=inspected, saved_run_reopened=True, mobile_width=390, report=str(report),
+                   source_case_id=source_case_id, created_case_id=created_case["id"], edited_input=created_case["input"],
+                   edited_expected=created_case["expected"], tagged_evaluation_id=tagged_result["id"],
+                   tagged_case_ids=tagged_result["selected_case_ids"], tagged_passed=True)
+    for filename, data in (("summary.json", summary), ("evaluation.json", result),
+                           ("tagged-evaluation.json", tagged_result)):
         (args.output / filename).write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     browser.close()
 print(json.dumps(summary, ensure_ascii=False, indent=2))

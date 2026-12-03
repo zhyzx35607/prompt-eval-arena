@@ -1,0 +1,16 @@
+cases: examples/cases/extraction.jsonl
+templates_dir: examples/templates
+storage_dir: .prompt-arena/results
+
+provider:
+  type: openai-compatible
+  base_url: https://api.openai.com/v1
+  # Change base_url for another OpenAI-compatible server.
+  model: gpt-4o-mini
+  api_key: ${OPENAI_API_KEY}
+  temperature: 0
+  timeout: 120
+
+server:
+  host: 127.0.0.1
+  port: 8000

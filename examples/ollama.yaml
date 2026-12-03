@@ -1,0 +1,14 @@
+cases: examples/cases/extraction.jsonl
+templates_dir: examples/templates
+storage_dir: .prompt-arena/results
+
+provider:
+  type: ollama
+  base_url: http://localhost:11434
+  model: llama3.2
+  temperature: 0
+  timeout: 120
+
+server:
+  host: 127.0.0.1
+  port: 8000

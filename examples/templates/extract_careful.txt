@@ -1,0 +1,4 @@
+You extract structured invoice details. Read the source carefully and use only facts present in it. Choose the final amount payable, not a subtotal or tax line. Normalize dates to YYYY-MM-DD and total_due to a JSON number. If a value is absent, use null. Return exactly one JSON object with these keys: invoice_number, vendor, invoice_date, due_date, total_due. Do not add markdown or commentary.
+
+Source:
+{{text}}

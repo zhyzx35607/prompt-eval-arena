@@ -1,5 +1,5 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { config: {}, cases: [], templates: [], evaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, conversationDraft: null, conversationResult: null, workflow: 'shootouts', editingCase: null, editorIsNew: false, blindSession: null, blindCriterion: 'correctness', blindComparisonId: '' };
+const state = { config: {}, cases: [], templates: [], evaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, conversationDraft: null, conversationResult: null, workflow: 'shootouts', editingCase: null, editorIsNew: false, blindSession: null, blindCriterion: 'correctness', blindComparisonId: '', budgetData: { cases: [], evaluations: [] }, budgetTags: new Set(), budgetRuns: new Set(), budgetCandidates: [], budgetSelected: null };
 const draftKey = 'prompt-arena-variants-v1';
 const conversationDraftKey = 'prompt-arena-conversation-v1';
 const starterPrompt = 'Extract the requested fields from this record. Return only valid JSON.\n\nRecord:\n{{input.text}}';
@@ -782,6 +782,248 @@ async function runConversation() {
   }
 }
 
+function budgetRunLabel(evaluation) {
+  const date = evaluation.created_at ? new Date(evaluation.created_at).toLocaleString() : 'saved run';
+  return `${evaluation.provider || state.config.provider || 'Provider'} / ${evaluation.model || state.config.model || 'Model'} · ${date}`;
+}
+
+function budgetCaseTags(row) {
+  if (Array.isArray(row.tags) && row.tags.length) return row.tags;
+  if (Array.isArray(row.case_tags) && row.case_tags.length) return row.case_tags;
+  return state.budgetData.cases.find((item) => item.id === row.case_id)?.tags || row.tags || row.case_tags || [];
+}
+
+function renderBudgetPicker() {
+  const cases = state.budgetData.cases.length ? state.budgetData.cases : state.cases;
+  const tags = [...new Set(cases.flatMap((item) => Array.isArray(item.tags) ? item.tags : []))].sort((a, b) => a.localeCompare(b));
+  const knownTags = new Set(tags);
+  state.budgetTags = new Set([...state.budgetTags].filter((tag) => knownTags.has(tag)));
+  $('#budget-tags').innerHTML = tags.length ? tags.map((tag) => `<label class="tag-filter-option"><input type="checkbox" value="${escapeHTML(tag)}" ${state.budgetTags.has(tag) ? 'checked' : ''}><span>${escapeHTML(tag)}</span></label>`).join('') : '<span class="no-tags">No saved cases have tags</span>';
+  $('#budget-tags').querySelectorAll('input').forEach((input) => input.addEventListener('change', () => {
+    if (input.checked) state.budgetTags.add(input.value); else state.budgetTags.delete(input.value);
+  }));
+
+  const evaluations = [...state.budgetData.evaluations].sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  $('#budget-runs').innerHTML = evaluations.length ? evaluations.map((evaluation) => {
+    const caseCount = evaluation.case_count ?? evaluation.selected_case_ids?.length ?? 0;
+    return `<label class="budget-run-option"><input type="checkbox" value="${escapeHTML(evaluation.id)}" ${state.budgetRuns.has(evaluation.id) ? 'checked' : ''}><span><strong>${escapeHTML(budgetRunLabel(evaluation))}</strong><small>${caseCount} ${caseCount === 1 ? 'case' : 'cases'} · ${escapeHTML(evaluation.provider || 'saved result')}</small></span></label>`;
+  }).join('') : '<div class="empty-inline">No saved evaluations are available yet. Run an evaluation, then return here.</div>';
+  $('#budget-runs').querySelectorAll('input').forEach((input) => input.addEventListener('change', () => {
+    if (input.checked) state.budgetRuns.add(input.value); else state.budgetRuns.delete(input.value);
+    $('#budget-run-hint').textContent = `${state.budgetRuns.size} ${state.budgetRuns.size === 1 ? 'run' : 'runs'} selected.`;
+  }));
+  $('#budget-run-hint').textContent = `${state.budgetRuns.size ? `${state.budgetRuns.size} selected` : 'Choose one or more runs to compare.'}`;
+}
+
+async function loadBudgetPicker() {
+  let payload;
+  try {
+    payload = await api('/api/budget-picker');
+  } catch (_) {
+    // Keep the picker usable with the original saved-result API on older servers.
+    const evaluations = await Promise.all(state.evaluations.map((item) => api(`/api/evaluations/${encodeURIComponent(item.id)}`).catch(() => null)));
+    payload = { cases: state.cases, evaluations: evaluations.filter(Boolean) };
+  }
+  state.budgetData = {
+    cases: Array.isArray(payload.cases) ? payload.cases : state.cases,
+    evaluations: Array.isArray(payload.evaluations) ? payload.evaluations : [],
+  };
+  state.budgetRuns = new Set([...state.budgetRuns].filter((id) => state.budgetData.evaluations.some((item) => item.id === id)));
+  renderBudgetPicker();
+}
+
+function finiteNumber(value) {
+  if (value === '' || value === null || value === undefined) return null;
+  const number = Number(value);
+  return Number.isFinite(number) && number >= 0 ? number : null;
+}
+
+function budgetTokenCount(row, kind) {
+  const direct = kind === 'input' ? row.input_tokens : row.output_tokens;
+  const usage = row.usage || {};
+  const fallback = kind === 'input' ? (usage.input_tokens ?? usage.prompt_tokens) : (usage.output_tokens ?? usage.completion_tokens);
+  return finiteNumber(direct ?? fallback);
+}
+
+function budgetFormatCost(value) {
+  return value === null || !Number.isFinite(value) ? 'Unknown' : `$${value.toFixed(value < 1 ? 4 : 2)}`;
+}
+
+function budgetFormatRate(value) {
+  return Number.isFinite(value) ? `${(value * 100).toFixed(1)}%` : 'Unknown';
+}
+
+function budgetFormatLatency(value) {
+  return value === null || value === undefined || !Number.isFinite(Number(value)) ? 'Unknown' : displayLatency(Number(value));
+}
+
+function budgetConfiguration(evaluation, variant, minimumScore, budgetCap, inputPrice, outputPrice) {
+  const tagFiltered = state.budgetTags.size > 0;
+  const rows = (variant.rows || []).filter((row) => {
+    if (!tagFiltered) return true;
+    const tags = new Set(budgetCaseTags(row));
+    return [...state.budgetTags].some((tag) => tags.has(tag));
+  });
+  if (!rows.length) return null;
+  const caseIds = rows.map((row) => row.case_id).sort();
+  const scoredPasses = rows.filter(rowPassed).length;
+  const score = scoredPasses / rows.length;
+  const scoreMetric = evaluation.score_metric || evaluation.quality_metric || variant.score_metric || 'case_pass_rate';
+  const rawScoreScale = evaluation.score_scale || variant.score_scale || '0_to_1';
+  const scoreScale = rawScoreScale === 'case_pass_rate' && scoreMetric === 'case_pass_rate' ? '0_to_1' : rawScoreScale;
+  const scale = `${scoreMetric}:${scoreScale}`;
+  const compatibleScale = scoreMetric === 'case_pass_rate' && ['0_to_1', '0-1'].includes(scoreScale);
+  const latencies = rows.map((row) => row.latency_ms).filter((value) => value !== null && value !== undefined && Number.isFinite(Number(value))).map(Number);
+  const avgLatency = latencies.length ? latencies.reduce((sum, value) => sum + value, 0) / latencies.length : null;
+  const inputCounts = rows.map((row) => budgetTokenCount(row, 'input'));
+  const outputCounts = rows.map((row) => budgetTokenCount(row, 'output'));
+  const usageKnown = inputCounts.every((value) => value !== null) && outputCounts.every((value) => value !== null);
+  const costKnown = usageKnown && inputPrice !== null && outputPrice !== null;
+  const cost = costKnown ? ((inputCounts.reduce((sum, value) => sum + value, 0) / rows.length * 1000 * inputPrice)
+    + (outputCounts.reduce((sum, value) => sum + value, 0) / rows.length * 1000 * outputPrice)) / 1_000_000 : null;
+  const scoreQualifies = score >= minimumScore;
+  const budgetQualifies = budgetCap === null || (cost !== null && cost <= budgetCap);
+  return {
+    id: `${evaluation.id}\t${variant.name}`, evaluation, variant, rows, caseIds, score, scale, compatibleScale,
+    avgLatency, cost, usageKnown, minimumScore, budgetCap, inputPrice, outputPrice,
+    qualifies: scoreQualifies && budgetQualifies,
+    budgetStatus: cost === null ? 'unknown' : budgetCap !== null && cost > budgetCap ? 'over' : 'within',
+  };
+}
+
+function compareBudgetConfigurations() {
+  const error = $('#budget-error');
+  error.hidden = true;
+  const minimumScore = finiteNumber($('#budget-min-score').value);
+  const budgetCap = finiteNumber($('#budget-cap').value);
+  const inputPrice = finiteNumber($('#budget-input-price').value);
+  const outputPrice = finiteNumber($('#budget-output-price').value);
+  if (minimumScore === null || minimumScore > 1) {
+    error.textContent = 'Enter a minimum pass rate from 0 to 1.';
+    error.hidden = false;
+    return;
+  }
+  if (['budget-cap', 'budget-input-price', 'budget-output-price'].some((id) => $(`#${id}`).value !== '' && finiteNumber($(`#${id}`).value) === null)) {
+    error.textContent = 'Enter non-negative numbers for the budget and token prices, or leave a field blank.';
+    error.hidden = false;
+    return;
+  }
+  if (!state.budgetRuns.size) {
+    error.textContent = 'Choose at least one saved evaluation.';
+    error.hidden = false;
+    return;
+  }
+  const runs = state.budgetData.evaluations.filter((item) => state.budgetRuns.has(item.id));
+  const candidates = runs.flatMap((evaluation) => (evaluation.variants || []).map((variant) => budgetConfiguration(evaluation, variant, minimumScore, budgetCap, inputPrice, outputPrice)).filter(Boolean));
+  const groups = new Map();
+  for (const candidate of candidates) {
+    // Case pass rates have the same 0–1 scale only when the scored case cohort is identical.
+    const cohort = JSON.stringify([candidate.scale, candidate.caseIds]);
+    if (!groups.has(cohort)) groups.set(cohort, []);
+    groups.get(cohort).push(candidate);
+  }
+  const ordered = [];
+  for (const group of groups.values()) {
+    const comparable = group[0].compatibleScale ? group : [];
+    const recommendation = comparable.filter((item) => item.qualifies && item.cost !== null).sort((a, b) => a.cost - b.cost || b.score - a.score || (a.avgLatency ?? Infinity) - (b.avgLatency ?? Infinity))[0];
+    const cohortId = JSON.stringify([group[0].scale, group[0].caseIds]);
+    ordered.push(...group.map((item) => ({ ...item, cohortId, recommended: item.id === recommendation?.id })));
+  }
+  ordered.sort((a, b) => a.cohortId.localeCompare(b.cohortId) || Number(b.recommended) - Number(a.recommended) || Number(b.qualifies) - Number(a.qualifies)
+    || (a.cost ?? Infinity) - (b.cost ?? Infinity) || b.score - a.score || a.id.localeCompare(b.id));
+  state.budgetCandidates = ordered;
+  if (state.budgetSelected && !ordered.some((item) => item.id === state.budgetSelected)) state.budgetSelected = null;
+  renderBudgetResults();
+}
+
+function renderBudgetResults() {
+  const host = $('#budget-result-rows');
+  const candidates = state.budgetCandidates;
+  $('#budget-results').hidden = false;
+  $('#budget-empty').hidden = candidates.length > 0;
+  $('#budget-result-note').textContent = 'Scores are compared only within identical case sets and the same case pass-rate scale.';
+  let lastCohort = '';
+  host.innerHTML = candidates.map((item) => {
+    const costLabel = budgetFormatCost(item.cost);
+    const status = item.cost === null || !item.compatibleScale ? 'unknown' : item.budgetStatus === 'over' || item.score < item.minimumScore ? 'over' : 'within';
+    const statusLabel = item.cost === null ? 'Unknown cost' : item.budgetStatus === 'over' ? 'Over budget' : item.recommended ? 'Cheapest qualifying' : item.score < item.minimumScore ? 'Below score' : item.budgetCap === null ? 'Meets score' : 'Within budget';
+    const unavailableScale = !item.compatibleScale;
+    const displayScale = item.scale.replace(/_/g, ' ').replace(':', ' · ');
+    const cohortHeading = item.cohortId !== lastCohort ? `<tr class="budget-cohort"><td colspan="6">Same scored cases (${item.caseIds.length}): ${escapeHTML(item.caseIds.join(', '))} · ${escapeHTML(displayScale)}</td></tr>` : '';
+    lastCohort = item.cohortId;
+    return `${cohortHeading}<tr class="${item.recommended ? 'recommended' : ''}">
+      <td class="config-cell"><strong>${escapeHTML(item.variant.name)}</strong><small>${escapeHTML(item.evaluation.provider || 'Provider')} / ${escapeHTML(item.evaluation.model || 'Model')} · ${escapeHTML(budgetRunLabel(item.evaluation))}</small></td>
+      <td class="numeric">${budgetFormatRate(item.score)}</td><td class="numeric">${costLabel}<br><span class="budget-state ${status}">${unavailableScale ? 'Incompatible scale' : escapeHTML(statusLabel)}</span></td>
+      <td class="numeric">${budgetFormatLatency(item.avgLatency)}</td><td class="numeric">${item.rows.length}</td>
+      <td><button class="text-button budget-inspect" type="button" data-config-id="${escapeHTML(item.id)}">${state.budgetSelected === item.id ? 'Selected' : 'Inspect'}</button></td>
+    </tr>`;
+  }).join('');
+  host.querySelectorAll('.budget-inspect').forEach((button) => button.addEventListener('click', () => {
+    state.budgetSelected = button.dataset.configId;
+    renderBudgetResults();
+    renderBudgetInspection();
+  }));
+  renderBudgetInspection();
+}
+
+function renderBudgetInspection() {
+  const candidate = state.budgetCandidates.find((item) => item.id === state.budgetSelected);
+  const caseSelect = $('#budget-inspect-case');
+  const exportButton = $('#export-budget');
+  if (!candidate) {
+    $('#budget-selected-label').textContent = 'Choose a configuration to inspect its recorded results.';
+    $('#budget-case-detail').innerHTML = '<p class="empty-inline">The selected configuration’s original scores, token use, and measured latency appear here.</p>';
+    caseSelect.innerHTML = '';
+    caseSelect.disabled = true;
+    exportButton.disabled = true;
+    return;
+  }
+  $('#budget-selected-label').textContent = `${candidate.variant.name} · ${budgetFormatRate(candidate.score)} case pass rate · ${budgetFormatCost(candidate.cost)} per 1,000 requests`;
+  caseSelect.innerHTML = candidate.rows.map((row) => `<option value="${escapeHTML(row.case_id)}">${escapeHTML(row.case_id)}${budgetCaseTags(row).length ? ` · ${escapeHTML(budgetCaseTags(row).join(', '))}` : ''}</option>`).join('');
+  caseSelect.disabled = !candidate.rows.length;
+  exportButton.disabled = false;
+  renderBudgetCaseDetail(candidate, candidate.rows.find((row) => row.case_id === caseSelect.value) || candidate.rows[0]);
+}
+
+function renderBudgetCaseDetail(candidate, row) {
+  if (!row) return;
+  const caseData = state.budgetData.cases.find((item) => item.id === row.case_id) || {};
+  const inputTokens = budgetTokenCount(row, 'input');
+  const outputTokens = budgetTokenCount(row, 'output');
+  const passed = rowPassed(row);
+  const checks = (row.checks || []).map((check) => `<div class="check-line ${check.passed ? 'pass' : 'fail'}"><span class="check-mark">${check.passed ? '✓' : '×'}</span><span>${escapeHTML(check.type || 'check')}${check.detail ? `<span class="check-detail"> — ${escapeHTML(check.detail)}</span>` : ''}</span></div>`).join('');
+  const json = (value) => escapeHTML(JSON.stringify(value ?? null, null, 2));
+  $('#budget-case-detail').innerHTML = `<div class="budget-case-metrics"><span>${passed ? 'PASS' : 'FAIL'}</span><span>Latency ${escapeHTML(budgetFormatLatency(row.latency_ms))}</span><span>Input ${inputTokens === null ? 'Unknown' : inputTokens} tokens</span><span>Output ${outputTokens === null ? 'Unknown' : outputTokens} tokens</span><span>Tags ${escapeHTML(budgetCaseTags(row).join(', ') || 'None')}</span></div>
+    <details class="case-context" open><summary>Case input and expected result</summary><div class="context-grid"><div><strong>Input</strong><pre>${json(row.input ?? caseData.input)}</pre></div><div><strong>Expected</strong><pre>${json(row.expected ?? caseData.expected)}</pre></div></div></details>
+    <details class="case-context"><summary>Recorded model response and checks</summary><pre class="response">${escapeHTML(row.response || row.error || '(empty response)')}</pre><div class="checks">${checks}</div></details>
+    ${row.prompt !== undefined ? `<details class="case-context"><summary>Rendered prompt</summary><pre class="response">${escapeHTML(row.prompt)}</pre></details>` : ''}`;
+}
+
+function exportBudgetSelection() {
+  const candidate = state.budgetCandidates.find((item) => item.id === state.budgetSelected);
+  if (!candidate) return;
+  const artifact = {
+    exported_at: new Date().toISOString(),
+    selection: {
+      evaluation_id: candidate.evaluation.id, provider: candidate.evaluation.provider, model: candidate.evaluation.model,
+      configuration: candidate.variant.name, template: candidate.variant.template,
+      case_pass_rate: candidate.score, case_count: candidate.rows.length, average_latency_ms: candidate.avgLatency,
+      estimated_cost_per_1000_requests_usd: candidate.cost, input_price_per_million_tokens_usd: candidate.inputPrice,
+      output_price_per_million_tokens_usd: candidate.outputPrice, minimum_pass_rate: candidate.minimumScore,
+      request_budget_usd: candidate.budgetCap, qualifying: candidate.qualifies, tags: [...state.budgetTags],
+    },
+    supporting_cases: candidate.rows.map((row) => ({
+      ...row, tags: budgetCaseTags(row), input_tokens: budgetTokenCount(row, 'input'), output_tokens: budgetTokenCount(row, 'output'),
+    })),
+  };
+  const url = URL.createObjectURL(new Blob([JSON.stringify(artifact, null, 2)], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `budget-picker-${candidate.evaluation.id}-${candidate.variant.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.json`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 function showError(message) {
   const banner = $('#setup-error');
   banner.textContent = message;
@@ -806,6 +1048,7 @@ async function load() {
     renderCases();
     renderSavedEvaluations();
     renderSavedConversationRuns();
+    await loadBudgetPicker();
     state.variants = loadDraft();
     renderVariants();
     state.conversationDraft = loadConversationDraft();
@@ -861,6 +1104,13 @@ $('#conversation-scoreboard').addEventListener('click', (event) => {
 });
 $('#inspect-failures').addEventListener('change', renderInspectCases);
 $('#inspect-case').addEventListener('change', renderAnswers);
+$('#compare-budget').addEventListener('click', compareBudgetConfigurations);
+$('#budget-inspect-case').addEventListener('change', () => {
+  const candidate = state.budgetCandidates.find((item) => item.id === state.budgetSelected);
+  const row = candidate?.rows.find((item) => item.case_id === $('#budget-inspect-case').value);
+  if (candidate && row) renderBudgetCaseDetail(candidate, row);
+});
+$('#export-budget').addEventListener('click', exportBudgetSelection);
 
 $('#close-editor').addEventListener('click', () => { $('#case-editor').hidden = true; });
 $('#save-case').addEventListener('click', saveCase);

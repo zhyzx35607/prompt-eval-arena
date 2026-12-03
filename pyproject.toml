@@ -16,6 +16,7 @@ dev = ["pytest>=8.0"]
 
 [project.scripts]
 prompt-arena = "prompt_arena.cli:main"
+budget-picker = "prompt_eval_arena.budget_picker:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/prompt_arena", "src/prompt_eval_arena"]

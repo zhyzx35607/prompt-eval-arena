@@ -33,6 +33,8 @@ uv run prompt-arena serve --config examples/blind_judging.yaml
 
 Choose the December 3, 2026 run from **Saved runs**. After revealing, use **Export votes** for JSON or **Export results report** for a self-contained HTML report.
 
+For comparing saved model configurations against a quality target and request budget, see the [Budget Picker walkthrough](examples/budget_picker/README.md).
+
 ## OpenAI-compatible servers
 
 Set `OPENAI_API_KEY` (and optionally `OPENAI_BASE_URL` or `OPENAI_MODEL` for another compatible endpoint or model), then run:

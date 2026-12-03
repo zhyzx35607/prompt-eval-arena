@@ -109,6 +109,18 @@ class EvaluationRunner:
                 continue
         return sorted(summaries, key=lambda item: item["created_at"], reverse=True)
 
+    def list_saved_evaluations(self) -> list[dict[str, Any]]:
+        """Return complete saved runs for the budget picker and browser."""
+        evaluations = []
+        for path in self.storage_dir.glob("*.json"):
+            try:
+                result = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(result, dict) and isinstance(result.get("variants"), list):
+                    evaluations.append(result)
+            except (OSError, json.JSONDecodeError):
+                continue
+        return sorted(evaluations, key=lambda item: item.get("created_at", ""), reverse=True)
+
     def get_evaluation(self, evaluation_id: str) -> dict[str, Any] | None:
         if not re.fullmatch(r"[a-f0-9-]{36}", evaluation_id):
             return None
@@ -136,14 +148,17 @@ class EvaluationRunner:
         for variant, rendered in zip(variants, prompts):
             rows = []
             for case, prompt in zip(cases, rendered):
-                row = {"case_id": case["id"], "input": case.get("input"), "expected": case.get("expected"), "prompt": prompt}
+                row = {"case_id": case["id"], "input": case.get("input"), "expected": case.get("expected"),
+                       "tags": list(case.get("tags", [])), "prompt": prompt}
                 try:
-                    response, latency_ms = self.provider.generate(prompt)
+                    response, latency_ms, usage = self.provider.generate_with_usage([{"role": "user", "content": prompt}])
                 except ProviderError as error:
-                    rows.append(row | {"response": "", "latency_ms": None, "checks": [], "passed": False, "error": str(error)})
+                    rows.append(row | {"response": "", "latency_ms": None, "input_tokens": None, "output_tokens": None,
+                                       "checks": [], "passed": False, "error": str(error)})
                     continue
                 checks = score_response(response, case["checks"])
-                rows.append(row | {"response": response, "latency_ms": round(latency_ms, 1), "checks": checks,
+                rows.append(row | {"response": response, "latency_ms": round(latency_ms, 1),
+                                   "input_tokens": usage["input_tokens"], "output_tokens": usage["output_tokens"], "checks": checks,
                                    "passed": all(check["passed"] for check in checks)})
             successful = [row for row in rows if row["latency_ms"] is not None]
             passing = sum(row["passed"] for row in rows)
@@ -162,6 +177,7 @@ class EvaluationRunner:
                       "provider": self.provider.kind, "temperature": self.provider.temperature,
                       "case_count": len(cases), "selected_case_ids": [case["id"] for case in cases],
                       "selected_tags": sorted({tag.strip() for tag in tags}) if tags else [], "tag_match": tag_match,
+                      "score_metric": "case_pass_rate", "score_scale": "0_to_1",
                       "leaderboard": leaderboard, "variants": results}
         path = self.storage_dir / f"{evaluation['id']}.json"
         pending = path.with_suffix(".tmp")

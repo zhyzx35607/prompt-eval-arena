@@ -26,6 +26,10 @@ class Provider:
 
     def generate_messages(self, messages: list[dict[str, str]]) -> tuple[str, float]:
         """Generate a reply from a chat history, including prior assistant turns."""
+        content, latency_ms, _ = self.generate_with_usage(messages)
+        return content, latency_ms
+
+    def generate_with_usage(self, messages: list[dict[str, str]]) -> tuple[str, float, dict[str, int | None]]:
         started = time.perf_counter()
         if self.kind == "ollama":
             url = self.base_url if self.base_url.endswith("/api/chat") else f"{self.base_url}/api/chat"
@@ -54,10 +58,23 @@ class Provider:
         try:
             if self.kind == "ollama":
                 content = data["message"]["content"]
+                raw_usage = {
+                    "input_tokens": data.get("prompt_eval_count"),
+                    "output_tokens": data.get("eval_count"),
+                }
             else:
                 content = data["choices"][0]["message"]["content"]
+                usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+                raw_usage = {
+                    "input_tokens": usage.get("prompt_tokens"),
+                    "output_tokens": usage.get("completion_tokens"),
+                }
         except (KeyError, IndexError, TypeError):
             raise ProviderError("Provider response did not include a chat message") from None
         if not isinstance(content, str):
             raise ProviderError("Provider response did not include text content")
-        return content, (time.perf_counter() - started) * 1000
+        token_usage = {
+            name: count if isinstance(count, int) and not isinstance(count, bool) and count >= 0 else None
+            for name, count in raw_usage.items()
+        }
+        return content, (time.perf_counter() - started) * 1000, token_usage

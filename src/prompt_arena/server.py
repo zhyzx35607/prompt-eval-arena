@@ -179,6 +179,8 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
             elif path.startswith("/api/conversation-runs/"):
                 result = conversations.get_run(path.rsplit("/", 1)[-1])
                 self._json(200, result) if result else self._json(404, {"error": "Conversation run not found"})
+            elif path == "/api/budget-picker":
+                self._json(200, {"cases": runner.cases, "evaluations": runner.list_saved_evaluations()})
             elif path.startswith("/api/evaluations/") and path.endswith("/report.html"):
                 evaluation_id = path[len("/api/evaluations/"):-len("/report.html")].strip("/")
                 evaluation = runner.get_evaluation(evaluation_id)

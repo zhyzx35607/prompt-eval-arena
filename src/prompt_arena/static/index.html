@@ -11,7 +11,7 @@
 <body>
   <header class="topbar">
     <a class="brand" href="/" aria-label="Prompt Arena home"><span class="brand-mark">P</span><span>prompt arena</span></a>
-    <div class="top-meta"><span class="live-dot"></span><span id="provider-label">Connecting to runner…</span><span class="top-divider"></span><nav class="workflow-nav" aria-label="Evaluation mode"><button class="mode-button active" id="show-shootouts" type="button">Prompt shootouts</button><button class="mode-button" id="show-conversations" type="button">Conversation runs</button></nav></div>
+    <div class="top-meta"><span class="live-dot"></span><span id="provider-label">Connecting to runner…</span><span class="top-divider"></span><nav class="workflow-nav" aria-label="Evaluation mode"><button class="mode-button active" id="show-shootouts" type="button">Prompt shootouts</button><button class="mode-button" id="show-conversations" type="button">Conversation runs</button></nav><a href="#budget-picker">Budget picker</a></div>
   </header>
 
   <main>
@@ -82,6 +82,36 @@
         <div class="conversation-timeline" id="conversation-timeline"></div>
       </section>
       <div class="empty-results conversation-empty" id="conversation-empty"><div class="empty-icon">↳</div><div><strong>Your conversation results will appear here</strong><span>Run multiple system prompts through the same ordered user turns.</span></div></div>
+    </section>
+
+    <section class="budget-section" id="budget-picker">
+      <div class="section-head budget-heading">
+        <div><p class="eyebrow">SAVED RESULTS / BUDGET PICKER</p><h2>Find the cheapest configuration that meets your target</h2><p class="subtle">Compare measured case scores, token use, and latency from saved runs.</p></div>
+      </div>
+      <div class="panel budget-controls">
+        <div class="budget-control-grid">
+          <label>Minimum case pass rate <span>(0–1)</span><input id="budget-min-score" type="number" min="0" max="1" step="0.01" value="0.8"></label>
+          <label>Maximum cost <span>(USD per 1,000 requests)</span><input id="budget-cap" type="number" min="0" step="0.01" placeholder="Enter a budget"></label>
+          <label>Input price <span>(USD per 1 million tokens)</span><input id="budget-input-price" type="number" min="0" step="any" placeholder="Price from provider"></label>
+          <label>Output price <span>(USD per 1 million tokens)</span><input id="budget-output-price" type="number" min="0" step="any" placeholder="Price from provider"></label>
+        </div>
+        <div class="budget-filter-row"><div><span class="filter-label">Include cases with any tag</span><div id="budget-tags" class="tag-filter"><span class="no-tags">Loading case tags…</span></div></div></div>
+        <div class="budget-runs-wrap"><div class="field-head"><label>Saved evaluations</label><span class="subtle" id="budget-run-hint">Choose one or more runs to compare.</span></div><div class="budget-runs" id="budget-runs"><div class="loading-line">Loading saved runs…</div></div></div>
+        <div class="budget-actions"><span class="run-note">Enter a cost cap to enforce your budget; leave it blank to compare costs without filtering. Estimates use average measured usage per selected case, scaled to 1,000 requests. Unknown usage or pricing stays unknown.</span><button class="primary-button" id="compare-budget" type="button">Compare configurations</button></div>
+        <div class="error-banner" id="budget-error" role="alert" hidden></div>
+      </div>
+      <div class="budget-results" id="budget-results" hidden>
+        <div class="panel budget-table-panel">
+          <div class="panel-title-row"><div><h3>Cost and quality trade-offs</h3><p id="budget-result-note">Configurations are compared only across the same selected cases.</p></div><span class="table-label">PER 1,000 REQUESTS</span></div>
+          <div class="budget-table-scroll"><table class="budget-table"><thead><tr><th>Configuration</th><th>Case pass rate</th><th>Estimated cost</th><th>Avg. latency</th><th>Cases</th><th></th></tr></thead><tbody id="budget-result-rows"></tbody></table></div>
+          <p class="budget-empty" id="budget-empty" hidden>No compatible configurations match these filters. Select runs that evaluated the same cases.</p>
+        </div>
+        <div class="panel budget-inspect-panel">
+          <div class="panel-title-row"><div><h3>Inspect supporting cases</h3><p id="budget-selected-label">Choose a configuration to inspect its recorded results.</p></div><button class="secondary-button" id="export-budget" type="button" disabled>Export configuration and cases</button></div>
+          <div class="inspect-controls"><label for="budget-inspect-case">Case</label><select id="budget-inspect-case" disabled></select></div>
+          <div id="budget-case-detail" class="budget-case-detail"><p class="empty-inline">The selected configuration’s original scores, token use, and measured latency appear here.</p></div>
+        </div>
+      </div>
     </section>
 
     <section class="case-editor panel" id="case-editor" hidden>

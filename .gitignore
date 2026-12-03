@@ -9,4 +9,5 @@ dist/
 examples/blind_judging/.blind-judging/
 .worktrees/
 .verification-*/
+artifacts/budget-picker-runs/
 node_modules/

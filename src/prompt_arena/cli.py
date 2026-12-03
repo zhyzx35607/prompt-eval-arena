@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from .dataset import add_case, clone_result_case
-from .runner import EvaluationRunner, load_cases
+from .runner import ConversationRunner, EvaluationRunner, load_cases
 from .server import load_config, serve
 from .templates import load_templates
 
@@ -61,6 +61,25 @@ def _run(args: argparse.Namespace) -> None:
     }, ensure_ascii=False, indent=2))
 
 
+def _conversation_run(args: argparse.Namespace) -> None:
+    config, _ = load_config(args.config)
+    spec = json.loads(args.file.read_text(encoding="utf-8"))
+    if args.model:
+        config.setdefault("provider", {})["model"] = args.model
+    runner = ConversationRunner(config, config["storage_path"] / "conversation_runs")
+    result = runner.run(spec)
+    if args.export_transcript:
+        args.export_transcript.parent.mkdir(parents=True, exist_ok=True)
+        args.export_transcript.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps({
+        "conversation_run_id": result["id"],
+        "model": result["model"],
+        "turn_count": result["turn_count"],
+        "leaderboard": result["leaderboard"],
+        "transcript": str(args.export_transcript) if args.export_transcript else None,
+    }, ensure_ascii=False, indent=2))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="prompt-arena", description="Compare prompt variants against your own cases")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -84,6 +103,12 @@ def main() -> None:
     run_parser.add_argument("--tag", action="append", help="include cases with this tag; repeat to filter by several tags")
     run_parser.add_argument("--tag-match", choices=("any", "all"), default="any", help="whether a case must match any or all selected tags")
 
+    conversation_parser = commands.add_parser("conversation-run", help="compare prompt candidates over ordered user turns")
+    conversation_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"))
+    conversation_parser.add_argument("--file", type=Path, required=True, help="JSON file with turns and candidate system prompts")
+    conversation_parser.add_argument("--model", help="override the configured model for this run")
+    conversation_parser.add_argument("--export-transcript", type=Path, help="write the full saved conversation transcript to this path")
+
     args = parser.parse_args()
     try:
         if args.command == "serve":
@@ -94,7 +119,9 @@ def main() -> None:
             _clone_result(args)
         elif args.command == "run":
             _run(args)
-    except (OSError, ValueError, KeyError, json.JSONDecodeError) as error:
+        elif args.command == "conversation-run":
+            _conversation_run(args)
+    except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
         parser.error(str(error))
 
 

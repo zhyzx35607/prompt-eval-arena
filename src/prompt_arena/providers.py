@@ -1,8 +1,8 @@
 """Direct clients for Ollama and OpenAI-compatible chat completion APIs."""
 
 import json
-from http.client import HTTPException
 import time
+from http.client import HTTPException
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -22,14 +22,18 @@ class Provider:
         self.timeout = float(config.get("timeout", 120))
 
     def generate(self, prompt: str) -> tuple[str, float]:
+        return self.generate_messages([{"role": "user", "content": prompt}])
+
+    def generate_messages(self, messages: list[dict[str, str]]) -> tuple[str, float]:
+        """Generate a reply from a chat history, including prior assistant turns."""
         started = time.perf_counter()
         if self.kind == "ollama":
             url = self.base_url if self.base_url.endswith("/api/chat") else f"{self.base_url}/api/chat"
-            payload = {"model": self.model, "messages": [{"role": "user", "content": prompt}], "stream": False,
+            payload = {"model": self.model, "messages": messages, "stream": False,
                        "options": {"temperature": self.temperature}}
         elif self.kind in {"openai-compatible", "openai", "openai-compat"}:
             url = self.base_url if self.base_url.endswith("/chat/completions") else f"{self.base_url}/chat/completions"
-            payload = {"model": self.model, "messages": [{"role": "user", "content": prompt}], "temperature": self.temperature}
+            payload = {"model": self.model, "messages": messages, "temperature": self.temperature}
         else:
             raise ProviderError(f"Unsupported provider type: {self.kind}")
 

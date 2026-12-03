@@ -59,6 +59,28 @@ Prompt templates are reusable `.txt`, `.md`, or `.prompt` files in `examples/tem
 
 To use a different benchmark, copy `examples/ollama.yaml` and set `cases` to your JSONL file and `templates_dir` to your templates folder. Paths are resolved from the directory where you launch Prompt Arena. Results are stored as JSON under `.prompt-arena/results` by default, and the HTML export is self-contained.
 
+## Compare prompts across a conversation
+
+Conversation runs share an ordered list of user turns and give each candidate its own system prompt and assistant history. Put `turns` and `candidates` in a JSON file; each turn can include the same `exact`, `contains`, `regex`, or `json_parse` checks used by case runs. The bundled [preference and correction example](examples/conversation_runs/preference_correction.json) tests whether a prompt remembers a quiet-morning preference and follows a later time correction. Run it against the configured provider, save a transcript copy, and reopen saved runs in the workbench:
+
+```sh
+uv run prompt-arena conversation-run --config examples/ollama.yaml \
+  --file examples/conversation_runs/preference_correction.json \
+  --export-transcript .prompt-arena/preference-correction.json
+uv run prompt-arena serve --config examples/ollama.yaml
+```
+
+Conversation JSON uses candidate `system_prompt` strings and ordered turn `user` messages, for example:
+
+```json
+{
+  "candidates": [{"name": "Remember preferences", "system_prompt": "Remember earlier preferences and honor later corrections."}],
+  "turns": [{"user": "I prefer quiet mornings.", "checks": [{"type": "contains", "expected": "morning"}]}]
+}
+```
+
+The saved run includes each actual reply, the conversation history through each turn, and per-turn scores. `python examples/conversation_runs/smoke.py --model "$ARENA_TEST_MODEL"` runs both bundled candidates against a configured real model and checks the saved histories and transcript.
+
 ## Save answers as evaluation cases
 
 After opening a saved run, choose a case under **Inspect answers** and click **Add to Dataset** on a response. The editor starts with that response as the expected answer and an exact-match check. Edit the input or expected answer, choose exact, contains, regex, or valid-JSON scoring, add comma-separated tags, and save. The case is appended to the configured JSONL dataset with a link back to its original run. Existing cases can also be edited from the case list.

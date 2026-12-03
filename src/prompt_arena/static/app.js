@@ -1,7 +1,19 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { config: {}, cases: [], templates: [], evaluations: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, editingCase: null, editorIsNew: false, blindSession: null, blindCriterion: 'correctness', blindComparisonId: '' };
+const state = { config: {}, cases: [], templates: [], evaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, conversationDraft: null, conversationResult: null, workflow: 'shootouts', editingCase: null, editorIsNew: false, blindSession: null, blindCriterion: 'correctness', blindComparisonId: '' };
 const draftKey = 'prompt-arena-variants-v1';
+const conversationDraftKey = 'prompt-arena-conversation-v1';
 const starterPrompt = 'Extract the requested fields from this record. Return only valid JSON.\n\nRecord:\n{{input.text}}';
+const starterConversation = {
+  candidates: [
+    { name: 'Conversation aware', system_prompt: 'Track the user’s preferences across the conversation. Treat later corrections as the current preference, and use all relevant earlier details.' },
+    { name: 'Turn by turn', system_prompt: 'Answer each user message independently and concisely.' },
+  ],
+  turns: [
+    { user: 'I am planning a weekend trip. I prefer quiet places and a nightly budget up to $150.', checks: [{ type: 'contains', value: 'quiet' }] },
+    { user: 'Correction: raise my maximum to $220 per night, but keep the quiet preference.', checks: [{ type: 'contains', value: '220' }] },
+    { user: 'Suggest a kind of place that fits my current preferences.', checks: [{ type: 'regex', pattern: 'quiet.*220|220.*quiet', ignore_case: true }] },
+  ],
+};
 
 function escapeHTML(value) {
   return String(value ?? '').replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
@@ -355,10 +367,8 @@ function renderInspectCases() {
 function renderResult(result) {
   state.result = result;
   state.blindSession = null;
-  $('#setup').hidden = false;
-  $('#results-section').hidden = false;
+  setWorkflowMode('shootouts');
   $('#blind-section').hidden = true;
-  $('#empty-results').hidden = true;
   if (!state.evaluations.some((item) => item.id === result.id)) {
     state.evaluations.unshift({ id: result.id, created_at: result.created_at, case_count: result.case_count });
     renderSavedEvaluations();
@@ -526,6 +536,252 @@ async function revealBlindResults() {
   }
 }
 
+function loadConversationDraft() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(conversationDraftKey) || 'null');
+    if (saved && Array.isArray(saved.candidates) && Array.isArray(saved.turns)) return saved;
+  } catch (_) { /* Start with the preference and correction example. */ }
+  return JSON.parse(JSON.stringify(starterConversation));
+}
+
+function readConversationDraft() {
+  const candidates = [...document.querySelectorAll('.conversation-candidate')].map((card) => ({
+    name: card.querySelector('.conversation-candidate-name').value.trim(),
+    system_prompt: card.querySelector('.conversation-system-prompt').value,
+  }));
+  const turns = [...document.querySelectorAll('.conversation-turn')].map((card) => {
+    const checks = [...card.querySelectorAll('.turn-check-row')].map((row) => {
+      const type = row.querySelector('.turn-check-type').value;
+      const value = row.querySelector('.turn-check-value').value;
+      return type === 'json_parse' ? { type } : type === 'regex' ? { type, pattern: value, ignore_case: true } : { type, value };
+    });
+    return { user: card.querySelector('.turn-user').value, checks };
+  });
+  return { candidates, turns };
+}
+
+function saveConversationDraft() {
+  state.conversationDraft = readConversationDraft();
+  localStorage.setItem(conversationDraftKey, JSON.stringify(state.conversationDraft));
+}
+
+function renderConversationEditor(draft = state.conversationDraft) {
+  state.conversationDraft = draft || loadConversationDraft();
+  const candidateHost = $('#conversation-candidates');
+  candidateHost.innerHTML = state.conversationDraft.candidates.map((candidate, index) => `
+    <article class="conversation-candidate">
+      <div class="conversation-candidate-top"><span class="variant-index">${String(index + 1).padStart(2, '0')}</span><input class="conversation-candidate-name" aria-label="Candidate ${index + 1} name" maxlength="80" value="${escapeHTML(candidate.name || `Candidate ${index + 1}`)}"><button class="remove-variant remove-candidate" type="button" aria-label="Remove candidate" title="Remove candidate">×</button></div>
+      <label class="template-label">System prompt</label><textarea class="conversation-system-prompt" aria-label="${escapeHTML(candidate.name || `Candidate ${index + 1}`)} system prompt" spellcheck="false">${escapeHTML(candidate.system_prompt || '')}</textarea>
+    </article>`).join('');
+  const turnHost = $('#conversation-turns');
+  turnHost.innerHTML = state.conversationDraft.turns.map((turn, index) => {
+    const choices = [['contains', 'Contains'], ['exact', 'Exact match'], ['regex', 'Regular expression'], ['json_parse', 'Valid JSON']]
+      .map(([value, label]) => `<option value="${value}">${label}</option>`).join('');
+    const checks = Array.isArray(turn.checks) && turn.checks.length ? turn.checks : [{ type: 'contains', value: '' }];
+    const checkRows = checks.map((check) => {
+      const rawKind = String(check.type || '').toLowerCase().replace('-', '_');
+      const kind = ['json', 'valid_json', 'json_parse'].includes(rawKind) ? 'json_parse' : ['exact_match'].includes(rawKind) ? 'exact' : ['exact', 'contains', 'regex'].includes(rawKind) ? rawKind : 'contains';
+      const checkValue = kind === 'regex' ? check.pattern || '' : check.expected ?? check.value ?? '';
+      const checkChoices = choices.replace(`value="${kind}"`, `value="${kind}" selected`);
+      return `<div class="turn-check-row"><select class="turn-check-type" aria-label="Response check type">${checkChoices}</select><input class="turn-check-value" aria-label="Expected response content" placeholder="Expected text or pattern" value="${escapeHTML(checkValue)}" ${kind === 'json_parse' ? 'hidden' : ''}><button type="button" class="text-button remove-turn-check" aria-label="Remove response check" ${checks.length <= 1 ? 'disabled' : ''}>×</button></div>`;
+    }).join('');
+    return `<article class="conversation-turn">
+      <span class="conversation-turn-index">${String(index + 1).padStart(2, '0')}</span>
+      <label>User turn<textarea class="turn-user" rows="3" placeholder="What should the user say?">${escapeHTML(turn.user || '')}</textarea></label>
+      <div class="turn-check"><div class="turn-check-title">Response checks <button type="button" class="text-button add-turn-check">＋ Add check</button></div><div class="turn-check-list">${checkRows}</div>
+        <div class="turn-actions"><button type="button" class="text-button move-turn-up" ${index === 0 ? 'disabled' : ''}>↑ Move up</button><button type="button" class="text-button move-turn-down" ${index === state.conversationDraft.turns.length - 1 ? 'disabled' : ''}>↓ Move down</button><button type="button" class="text-button remove-turn">Remove</button></div>
+      </div>
+    </article>`;
+  }).join('');
+  candidateHost.querySelectorAll('.remove-candidate').forEach((button) => button.addEventListener('click', () => {
+    const draftNow = readConversationDraft();
+    if (draftNow.candidates.length <= 1) return;
+    draftNow.candidates.splice([...candidateHost.querySelectorAll('.remove-candidate')].indexOf(button), 1);
+    renderConversationEditor(draftNow);
+    saveConversationDraft();
+  }));
+  candidateHost.querySelectorAll('input,textarea').forEach((field) => field.addEventListener('input', saveConversationDraft));
+  turnHost.querySelectorAll('textarea,input,select').forEach((field) => field.addEventListener('input', saveConversationDraft));
+  turnHost.querySelectorAll('.turn-check-row input, .turn-check-row select').forEach((field) => field.addEventListener('input', saveConversationDraft));
+  turnHost.querySelectorAll('.turn-check-type').forEach((select) => select.addEventListener('change', () => {
+    const value = select.closest('.turn-check-row').querySelector('.turn-check-value');
+    value.hidden = select.value === 'json_parse';
+    saveConversationDraft();
+  }));
+  turnHost.querySelectorAll('.add-turn-check').forEach((button) => button.addEventListener('click', () => {
+    const draftNow = readConversationDraft();
+    const index = [...turnHost.querySelectorAll('.conversation-turn')].indexOf(button.closest('.conversation-turn'));
+    draftNow.turns[index].checks.push({ type: 'contains', value: '' });
+    renderConversationEditor(draftNow);
+    saveConversationDraft();
+  }));
+  turnHost.querySelectorAll('.remove-turn-check').forEach((button) => button.addEventListener('click', () => {
+    const draftNow = readConversationDraft();
+    const turnIndex = [...turnHost.querySelectorAll('.conversation-turn')].indexOf(button.closest('.conversation-turn'));
+    const checkIndex = [...button.closest('.turn-check-list').querySelectorAll('.remove-turn-check')].indexOf(button);
+    if (draftNow.turns[turnIndex].checks.length <= 1) return;
+    draftNow.turns[turnIndex].checks.splice(checkIndex, 1);
+    renderConversationEditor(draftNow);
+    saveConversationDraft();
+  }));
+  turnHost.querySelectorAll('.remove-turn').forEach((button) => button.addEventListener('click', () => {
+    const draftNow = readConversationDraft();
+    if (draftNow.turns.length <= 1) return;
+    draftNow.turns.splice([...turnHost.querySelectorAll('.remove-turn')].indexOf(button), 1);
+    renderConversationEditor(draftNow);
+    saveConversationDraft();
+  }));
+  turnHost.querySelectorAll('.move-turn-up,.move-turn-down').forEach((button) => button.addEventListener('click', () => {
+    const draftNow = readConversationDraft();
+    const index = [...turnHost.querySelectorAll('.conversation-turn')].indexOf(button.closest('.conversation-turn'));
+    const next = button.classList.contains('move-turn-up') ? index - 1 : index + 1;
+    [draftNow.turns[index], draftNow.turns[next]] = [draftNow.turns[next], draftNow.turns[index]];
+    renderConversationEditor(draftNow);
+    saveConversationDraft();
+  }));
+}
+
+function renderSavedConversationRuns() {
+  const select = $('#saved-conversation');
+  const rows = [...state.conversationRuns].sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+  select.innerHTML = `<option value="">Choose a saved conversation…</option>${rows.map((item) => {
+    const date = item.created_at ? new Date(item.created_at).toLocaleString() : 'saved run';
+    return `<option value="${escapeHTML(item.id)}">${escapeHTML(date)} · ${item.candidate_count ?? item.leaderboard?.length ?? 0} candidates · ${item.turn_count ?? 0} turns</option>`;
+  }).join('')}`;
+}
+
+function conversationTurnsOf(result) {
+  if (Array.isArray(result.turns)) return result.turns;
+  return result.candidates?.[0]?.turns?.map((turn) => ({ user: turn.user, checks: turn.expected_checks || turn.input_checks || [] })) || [];
+}
+
+function conversationTurnFor(candidate, index) {
+  const turns = candidate.turns || [];
+  return turns.find((turn) => Number(turn.turn_number) === index + 1) || turns[index] || {};
+}
+
+function renderConversationResult(result) {
+  state.conversationResult = result;
+  if (!state.conversationRuns.some((item) => item.id === result.id)) {
+    state.conversationRuns.unshift({ id: result.id, created_at: result.created_at, model: result.model, candidate_count: result.candidate_count ?? result.candidates?.length, turn_count: result.turn_count ?? conversationTurnsOf(result).length, leaderboard: result.leaderboard });
+    renderSavedConversationRuns();
+  }
+  $('#saved-conversation').value = result.id;
+  const turns = conversationTurnsOf(result);
+  const candidates = result.candidates || [];
+  const date = result.created_at ? new Date(result.created_at).toLocaleString() : 'just now';
+  $('#conversation-run-meta').textContent = `${result.model || state.config.model || 'Configured model'} · ${candidates.length} ${candidates.length === 1 ? 'candidate' : 'candidates'} · ${turns.length} turns · ${date}`;
+  $('#conversation-export').href = `/api/conversation-runs/${encodeURIComponent(result.id)}/transcript.json`;
+
+  const summaries = candidates.map((candidate) => {
+    const candidateTurns = turns.map((_, index) => conversationTurnFor(candidate, index));
+    const passedTurns = candidateTurns.filter((turn) => turn.passed === true || (turn.passed === undefined && turn.checks?.length && turn.checks.every((check) => check.passed))).length;
+    const passed = typeof candidate.passed === 'boolean' ? candidate.passed : passedTurns === turns.length && candidateTurns.every((turn) => !turn.error);
+    return { candidate, passed, passedTurns, turnCount: turns.length };
+  });
+  const ranked = result.leaderboard?.length ? result.leaderboard : summaries.map(({ candidate, passed, passedTurns, turnCount }) => ({ name: candidate.name, passed, passed_turns: passedTurns, turn_count: turnCount }));
+  $('#conversation-scoreboard').innerHTML = ranked.map((item, index) => {
+    const summary = summaries.find(({ candidate }) => candidate.name === item.name);
+    const passed = typeof item.passed === 'boolean' ? item.passed : summary?.passed || false;
+    const passedTurns = item.passed_turns ?? summary?.passedTurns ?? 0;
+    const count = item.turn_count ?? summary?.turnCount ?? turns.length;
+    const finalPassed = typeof item.final_passed === 'boolean' ? item.final_passed : summary?.candidate.final_passed;
+    const candidateIndex = candidates.findIndex((candidate) => candidate.name === item.name);
+    const finalOutcome = typeof finalPassed === 'boolean' ? ` · Final turn ${finalPassed ? 'passed' : 'failed'}` : '';
+    return `<article class="conversation-score-card ${passed ? 'pass' : 'fail'}"><div><strong>${index === 0 ? '★ ' : ''}${escapeHTML(item.name)}</strong><small>${passedTurns}/${count} turns passed${finalOutcome}</small></div><div class="answer-actions"><span class="status-pill ${passed ? 'pass' : 'fail'}">${passed ? '✓ PASS' : '× FAIL'}</span><button class="conversation-rerun" type="button" data-candidate-index="${candidateIndex}">Edit &amp; rerun</button></div></article>`;
+  }).join('');
+  $('#conversation-timeline').innerHTML = turns.map((turn, index) => {
+    const replies = candidates.map((candidate) => {
+      const row = conversationTurnFor(candidate, index);
+      const checks = (row.checks || []).map((check) => `<div class="check-line ${check.passed ? 'pass' : 'fail'}"><span class="check-mark">${check.passed ? '✓' : '×'}</span><span>${escapeHTML(check.type || 'check')}${check.detail ? `<span class="check-detail"> — ${escapeHTML(check.detail)}</span>` : ''}</span></div>`).join('');
+      const passed = row.passed === true || (row.passed === undefined && checks && row.checks?.length && row.checks.every((check) => check.passed));
+      return `<article class="conversation-reply ${passed ? 'pass' : 'fail'}"><div class="conversation-reply-head"><strong>${escapeHTML(candidate.name)}</strong><span class="status-pill ${passed ? 'pass' : 'fail'}">${passed ? '✓ PASS' : '× FAIL'}</span></div>${row.error ? `<p class="conversation-error">${escapeHTML(row.error)}</p>` : ''}<div class="answer-meta"><span>ACTUAL ASSISTANT RESPONSE</span><span>${displayLatency(row.latency_ms)}</span></div><pre class="response">${escapeHTML(row.response || '(no response)')}</pre><div class="checks">${checks}</div>${row.history ? `<details class="case-context"><summary>Conversation history after this reply</summary><pre class="response">${escapeHTML(JSON.stringify(row.history, null, 2))}</pre></details>` : ''}</article>`;
+    }).join('');
+    return `<section class="panel conversation-turn-result"><div class="conversation-turn-result-head"><span class="conversation-turn-index">${String(index + 1).padStart(2, '0')}</span><h3>Turn ${index + 1}</h3></div><div class="conversation-user-message">${escapeHTML(turn.user || '')}</div><div class="conversation-replies">${replies}</div></section>`;
+  }).join('');
+  $('#conversation-results').hidden = false;
+  $('#conversation-empty').hidden = true;
+  history.replaceState({}, '', `${location.pathname}${location.search}#conversation=${encodeURIComponent(result.id)}`);
+}
+
+async function openConversationRun(runId) {
+  if (!runId) return;
+  $('#conversation-error').hidden = true;
+  try {
+    const result = await api(`/api/conversation-runs/${encodeURIComponent(runId)}`);
+    renderConversationResult(result);
+    setWorkflowMode('conversation');
+    $('#conversation-results').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (error) {
+    $('#conversation-error').textContent = `Could not open the saved conversation: ${error.message}`;
+    $('#conversation-error').hidden = false;
+  }
+}
+
+function editAndRerunCandidate(index) {
+  const result = state.conversationResult;
+  const candidate = result?.candidates?.[index];
+  if (!candidate) return;
+  const turns = conversationTurnsOf(result).map((turn, turnIndex) => ({
+    user: turn.user || conversationTurnFor(candidate, turnIndex).user || '',
+    checks: turn.checks || conversationTurnFor(candidate, turnIndex).checks || [],
+  }));
+  state.conversationDraft = { candidates: [{ name: candidate.name, system_prompt: candidate.system_prompt || '' }], turns };
+  renderConversationEditor(state.conversationDraft);
+  saveConversationDraft();
+  $('#conversation-run-note').textContent = `Edit “${candidate.name}” above. It will restart from turn 1 with a fresh history.`;
+  setWorkflowMode('conversation');
+  $('#conversation-workbench').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function setWorkflowMode(mode) {
+  state.workflow = mode;
+  const conversations = mode === 'conversation';
+  $('#blind-section').hidden = true;
+  $('#setup').hidden = conversations;
+  $('#case-editor').hidden = conversations || $('#case-editor').hidden;
+  $('#results-section').hidden = conversations || !state.result;
+  $('#empty-results').hidden = conversations || Boolean(state.result);
+  $('#conversation-workbench').hidden = !conversations;
+  $('#show-shootouts').classList.toggle('active', !conversations);
+  $('#show-conversations').classList.toggle('active', conversations);
+  $('#hero-title').textContent = conversations ? 'See which prompt remembers.' : 'Find the prompt that holds up.';
+  $('#hero-intro').textContent = conversations ? 'Run the same sequence of user turns against real models. Inspect each reply, its checks, and the context behind it.' : 'Run your own cases against real model responses. Compare the score, then inspect every answer that passed or failed.';
+  $('#case-stat').hidden = conversations;
+  $('#provider-label').textContent = [state.config.provider, state.config.model].filter(Boolean).join(' · ') || 'Runner connected';
+}
+
+async function runConversation() {
+  saveConversationDraft();
+  const conversation = state.conversationDraft;
+  if (!conversation.candidates.length || conversation.candidates.some((candidate) => !candidate.name || !candidate.system_prompt.trim())) {
+    $('#conversation-error').textContent = 'Every candidate needs a name and system prompt.';
+    $('#conversation-error').hidden = false;
+    return;
+  }
+  if (!conversation.turns.length || conversation.turns.some((turn) => !turn.user.trim() || !turn.checks?.length || turn.checks.some((check) => !check.type || (check.type === 'regex' ? !check.pattern?.trim() : check.type !== 'json_parse' && !check.value?.trim())))) {
+    $('#conversation-error').textContent = 'Add at least one complete user turn and a response check for each turn.';
+    $('#conversation-error').hidden = false;
+    return;
+  }
+  $('#conversation-error').hidden = true;
+  const button = $('#run-conversation');
+  button.disabled = true;
+  $('#conversation-progress').hidden = false;
+  $('#conversation-progress-label').textContent = `Running ${conversation.candidates.length} candidates across ${conversation.turns.length} turns. Waiting for real model responses…`;
+  try {
+    const result = await api('/api/conversation-runs', { method: 'POST', body: JSON.stringify(conversation) });
+    renderConversationResult(result);
+    $('#conversation-results').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (error) {
+    $('#conversation-error').textContent = `The conversation did not complete: ${error.message}`;
+    $('#conversation-error').hidden = false;
+  } finally {
+    button.disabled = false;
+    $('#conversation-progress').hidden = true;
+  }
+}
+
 function showError(message) {
   const banner = $('#setup-error');
   banner.textContent = message;
@@ -539,17 +795,26 @@ async function load() {
     state.cases = Array.isArray(cases) ? cases : cases.cases || [];
     state.templates = Array.isArray(templates) ? templates : templates.templates || [];
     state.evaluations = Array.isArray(evaluations) ? evaluations : [];
+    try {
+      const conversationRuns = await api('/api/conversation-runs');
+      state.conversationRuns = Array.isArray(conversationRuns) ? conversationRuns : [];
+    } catch (_) { state.conversationRuns = []; }
     state.selected = new Set(state.cases.map((item) => item.id));
     const providerName = [config.provider, config.model].filter(Boolean).join(' · ');
     $('#provider-label').textContent = providerName || 'Runner connected';
     $('#config-summary').innerHTML = `<span class="config-badge">${escapeHTML(config.provider || 'provider')} / ${escapeHTML(config.model || 'model')}</span>`;
     renderCases();
     renderSavedEvaluations();
+    renderSavedConversationRuns();
     state.variants = loadDraft();
     renderVariants();
+    state.conversationDraft = loadConversationDraft();
+    renderConversationEditor();
     const savedParams = new URLSearchParams(location.hash.replace(/^#/, ''));
     const savedId = savedParams.get('evaluation');
-    if (savedId) await openEvaluation(savedId, savedParams.get('case_id') || '');
+    const conversationId = savedParams.get('conversation');
+    if (conversationId) await openConversationRun(conversationId);
+    else if (savedId) await openEvaluation(savedId, savedParams.get('case_id') || '');
   } catch (error) {
     $('#provider-label').textContent = 'Runner unavailable';
     $('#config-summary').textContent = 'Could not load runner configuration';
@@ -573,6 +838,26 @@ $('#blind-comparison').addEventListener('change', () => {
 $('#blind-reveal').addEventListener('click', revealBlindResults);
 $('#blind-results-criterion').addEventListener('change', () => {
   if (state.blindSession?.revealed) renderBlindResults(state.blindSession);
+});
+$('#show-shootouts').addEventListener('click', () => setWorkflowMode('shootouts'));
+$('#show-conversations').addEventListener('click', () => setWorkflowMode('conversation'));
+$('#load-conversation').addEventListener('click', () => openConversationRun($('#saved-conversation').value));
+$('#add-conversation-candidate').addEventListener('click', () => {
+  const draft = readConversationDraft();
+  draft.candidates.push({ name: `Candidate ${String.fromCharCode(65 + draft.candidates.length)}`, system_prompt: '' });
+  renderConversationEditor(draft);
+  saveConversationDraft();
+});
+$('#add-conversation-turn').addEventListener('click', () => {
+  const draft = readConversationDraft();
+  draft.turns.push({ user: '', checks: [{ type: 'contains', value: '' }] });
+  renderConversationEditor(draft);
+  saveConversationDraft();
+});
+$('#run-conversation').addEventListener('click', runConversation);
+$('#conversation-scoreboard').addEventListener('click', (event) => {
+  const button = event.target.closest('.conversation-rerun');
+  if (button) editAndRerunCandidate(Number(button.dataset.candidateIndex));
 });
 $('#inspect-failures').addEventListener('change', renderInspectCases);
 $('#inspect-case').addEventListener('change', renderAnswers);

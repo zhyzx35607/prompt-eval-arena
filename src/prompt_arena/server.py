@@ -1,16 +1,16 @@
 """HTTP interface and browser app for Prompt Arena."""
 
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import html
 import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlparse
 from typing import Any
+from urllib.parse import unquote, urlparse
 
 from prompt_eval_arena.blind_judging.store import BlindJudgingStore, render_blind_report
 
 from .dataset import clone_result_case
-from .runner import EvaluationRunner, load_cases
+from .runner import ConversationRunner, EvaluationRunner, load_cases
 from .templates import load_templates
 
 
@@ -95,8 +95,9 @@ def export_report(evaluation: dict[str, Any]) -> str:
             f"<h2>Prompt templates</h2>{templates}{''.join(sections)}</body></html>")
 
 
-def create_handler(config: dict[str, Any], runner: EvaluationRunner):
+def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversation_runner: ConversationRunner | None = None):
     blind_judging = BlindJudgingStore(runner.storage_dir)
+    conversations = conversation_runner or ConversationRunner(config, config["storage_path"] / "conversation_runs")
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
@@ -165,6 +166,19 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner):
                     report = render_blind_report(session)
                     self._send(200, report.encode("utf-8"), "text/html; charset=utf-8",
                                f"blind-judging-{session_id}.html")
+            elif path == "/api/conversation-runs":
+                self._json(200, conversations.list_runs())
+            elif path.startswith("/api/conversation-runs/") and path.endswith("/transcript.json"):
+                run_id = path[len("/api/conversation-runs/"):-len("/transcript.json")].strip("/")
+                result = conversations.get_run(run_id)
+                if result is None:
+                    self._json(404, {"error": "Conversation run not found"})
+                else:
+                    body = (json.dumps(result, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+                    self._send(200, body, "application/json; charset=utf-8", f"conversation-{run_id}.json")
+            elif path.startswith("/api/conversation-runs/"):
+                result = conversations.get_run(path.rsplit("/", 1)[-1])
+                self._json(200, result) if result else self._json(404, {"error": "Conversation run not found"})
             elif path.startswith("/api/evaluations/") and path.endswith("/report.html"):
                 evaluation_id = path[len("/api/evaluations/"):-len("/report.html")].strip("/")
                 evaluation = runner.get_evaluation(evaluation_id)
@@ -195,6 +209,13 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner):
 
         def do_POST(self) -> None:
             path = unquote(urlparse(self.path).path)
+            if path == "/api/conversation-runs":
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    self._json(201, conversations.run(payload))
+                except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+                    self._json(400, {"error": str(error)})
+                return
             if path == "/api/blind-judging":
                 try:
                     payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
@@ -214,7 +235,7 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner):
                 try:
                     payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
                     if not isinstance(payload, dict):
-                        raise ValueError("Vote must be a JSON object")
+                        raise TypeError("Vote must be a JSON object")
                     session = blind_judging.vote(session_id, payload.get("comparison_id"),
                                                  payload.get("criterion"), payload.get("choice"))
                     self._json(200, session)
@@ -232,7 +253,7 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner):
                 try:
                     payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
                     if not isinstance(payload, dict):
-                        raise ValueError("Case must be a JSON object")
+                        raise TypeError("Case must be a JSON object")
                     self._json(201, runner.add_case(payload))
                 except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
                     self._json(400, {"error": str(error)})
@@ -241,7 +262,7 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner):
                 try:
                     payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
                     if not isinstance(payload, dict):
-                        raise ValueError("Request body must be a JSON object")
+                        raise TypeError("Request body must be a JSON object")
                     evaluation_id = payload.get("evaluation_id")
                     variant_name = payload.get("variant_name")
                     case_id = payload.get("case_id")
@@ -267,7 +288,7 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner):
             try:
                 payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
                 if not isinstance(payload, dict):
-                    raise ValueError("Request body must be a JSON object")
+                    raise TypeError("Request body must be a JSON object")
                 variants = payload.get("variants", payload.get("prompt_variants", []))
                 result = runner.run(variants, payload.get("case_ids"), payload.get("tags"), payload.get("tag_match", "any"))
                 self._json(201, result)

@@ -1,10 +1,10 @@
 """Loads cases, runs real model calls, and stores inspectable evaluation results."""
 
 import json
-from datetime import datetime, timezone
-from pathlib import Path
 import re
 import uuid
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from .providers import Provider, ProviderError
@@ -168,3 +168,128 @@ class EvaluationRunner:
         pending.write_text(json.dumps(evaluation, ensure_ascii=False, indent=2), encoding="utf-8")
         pending.replace(path)
         return evaluation
+
+
+class ConversationRunner:
+    """Run shared user turns against independent prompt histories and save transcripts."""
+
+    def __init__(self, config: dict[str, Any], storage_dir: Path):
+        self.storage_dir = storage_dir
+        self.provider = Provider(config["provider"])
+        self.storage_dir.mkdir(parents=True, exist_ok=True)
+
+    def list_runs(self) -> list[dict[str, Any]]:
+        summaries = []
+        for path in self.storage_dir.glob("*.json"):
+            try:
+                result = json.loads(path.read_text(encoding="utf-8"))
+                summaries.append({key: result[key] for key in ("id", "created_at", "model", "candidate_count", "turn_count", "leaderboard")})
+            except (OSError, KeyError, json.JSONDecodeError):
+                continue
+        return sorted(summaries, key=lambda item: item["created_at"], reverse=True)
+
+    def get_run(self, run_id: str) -> dict[str, Any] | None:
+        if not re.fullmatch(r"[a-f0-9-]{36}", run_id):
+            return None
+        path = self.storage_dir / f"{run_id}.json"
+        if not path.is_file():
+            return None
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def run(self, spec: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(spec, dict):
+            raise TypeError("Conversation must be a JSON object")
+        turns = spec.get("turns")
+        candidates = spec.get("candidates")
+        if not isinstance(turns, list) or not turns:
+            raise ValueError("Add at least one user turn")
+        if not isinstance(candidates, list) or not candidates:
+            raise ValueError("Add at least one candidate prompt")
+
+        for index, turn in enumerate(turns, 1):
+            if not isinstance(turn, dict) or not isinstance(turn.get("user"), str) or not turn["user"].strip():
+                raise ValueError(f"Turn {index} needs a nonempty user message")
+            checks = turn.get("checks")
+            if not isinstance(checks, list) or not checks:
+                raise ValueError(f"Turn {index} needs at least one scoring check")
+            try:
+                score_response("", checks)
+            except (ValueError, KeyError, TypeError, AttributeError, re.error) as error:
+                raise ValueError(f"Turn {index} has an invalid check: {error}") from None
+
+        if any(not isinstance(item, dict) or any(not isinstance(item.get(key), str) or not item[key].strip()
+                                                 for key in ("name", "system_prompt")) for item in candidates):
+            raise ValueError("Each candidate needs a name and system_prompt")
+        if len({item["name"].strip() for item in candidates}) != len(candidates):
+            raise ValueError("Give each candidate a different name")
+
+        # Copy the shared script so callers cannot change the stored record while requests run.
+        shared_turns = [{"user": turn["user"], "checks": turn["checks"]} for turn in turns]
+        results = []
+        for candidate in candidates:
+            history = [{"role": "system", "content": candidate["system_prompt"]}]
+            rows = []
+            failed_request = False
+            for index, turn in enumerate(shared_turns, 1):
+                history.append({"role": "user", "content": turn["user"]})
+                error = None
+                latency_ms = None
+                if failed_request:
+                    error = "Skipped because an earlier model request failed"
+                    response = ""
+                else:
+                    try:
+                        response, latency_ms = self.provider.generate_messages(history)
+                    except ProviderError as failure:
+                        error = str(failure)
+                        response = ""
+                        failed_request = True
+                checks = score_response(response, turn["checks"])
+                if not error:
+                    history.append({"role": "assistant", "content": response})
+                passed = not error and all(check["passed"] for check in checks)
+                rows.append({
+                    "turn_number": index,
+                    "user": turn["user"],
+                    "response": response,
+                    "latency_ms": round(latency_ms, 1) if latency_ms is not None else None,
+                    "checks": checks,
+                    "passed": passed,
+                    "history": [dict(message) for message in history],
+                    **({"error": error} if error else {}),
+                })
+            passed_turns = sum(row["passed"] for row in rows)
+            successful = [row for row in rows if row["latency_ms"] is not None]
+            results.append({
+                "name": candidate["name"],
+                "system_prompt": candidate["system_prompt"],
+                "turns": rows,
+                "passed_turns": passed_turns,
+                "turn_count": len(rows),
+                "pass_rate": round(passed_turns / len(rows), 4),
+                "passed": passed_turns == len(rows),
+                "final_passed": rows[-1]["passed"],
+                "avg_latency_ms": round(sum(row["latency_ms"] for row in successful) / len(successful), 1) if successful else None,
+            })
+        leaderboard = sorted(
+            ({key: candidate[key] for key in ("name", "passed_turns", "turn_count", "pass_rate", "passed", "final_passed", "avg_latency_ms")}
+             for candidate in results),
+            key=lambda item: (-item["pass_rate"], item["avg_latency_ms"] if item["avg_latency_ms"] is not None else float("inf")),
+        )
+        conversation_run = {
+            "id": str(uuid.uuid4()),
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "model": self.provider.model,
+            "provider": self.provider.kind,
+            "temperature": self.provider.temperature,
+            "turn_count": len(shared_turns),
+            "candidate_count": len(results),
+            "turns": shared_turns,
+            "leaderboard": leaderboard,
+            "candidates": results,
+        }
+        path = self.storage_dir / f"{conversation_run['id']}.json"
+        pending = path.with_suffix(".tmp")
+        pending.write_text(json.dumps(conversation_run, ensure_ascii=False, indent=2), encoding="utf-8")
+        pending.replace(path)
+        return conversation_run

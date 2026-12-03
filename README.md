@@ -4,7 +4,7 @@ Prompt Arena is a small local workbench for comparing prompt variants on your ow
 
 ## Quick start with Ollama
 
-Install [uv](https://docs.astral.sh/uv/) and [Ollama](https://ollama.com/), then fetch the example model and start Ollama:
+Install [uv](https://docs.astral.sh/uv/) and [Ollama](https://ollama.com/). Start Ollama (open its desktop app, or run `ollama serve` in another terminal), then fetch the example model:
 
 ```sh
 ollama pull llama3.2
@@ -17,7 +17,7 @@ uv sync
 uv run prompt-arena serve --config examples/ollama.yaml
 ```
 
-Open <http://127.0.0.1:8000>, select the bundled invoice cases and the two extraction templates, and run the evaluation. The leaderboard shows case pass rate and average model latency. Select a variant and case to inspect the actual response and each check. Use **Export HTML** to save a standalone report with the leaderboard, inputs, responses, latency, and failed checks.
+Open <http://127.0.0.1:8000>. The six bundled invoice cases and two reusable extraction prompts are ready to run; click **Run shootout**. The leaderboard ranks prompts by case pass rate, then average measured latency. Choose a case under **Inspect answers** to compare actual responses and failed checks side by side. Reopen a previous evaluation from **Saved runs**, or use **Export HTML report** to download a self-contained report you can view offline.
 
 The run makes live requests to the configured model; Prompt Arena does not supply or simulate model answers. Ollama must be running and the selected model must be available.
 
@@ -31,17 +31,19 @@ uv run prompt-arena serve --config examples/openai-compatible.yaml
 
 The default URL and model target OpenAI's chat completions API. Keep credentials in environment variables; do not put secrets in a checked-in config file.
 
-The Ollama example also accepts `PROMPT_ARENA_PROVIDER`, `PROMPT_ARENA_BASE_URL`, `PROMPT_ARENA_MODEL`, `PROMPT_ARENA_API_KEY`, and `PROMPT_ARENA_PORT` overrides. Its defaults continue to use local Ollama on port 8000.
+The Ollama example also accepts `PROMPT_ARENA_PROVIDER`, `PROMPT_ARENA_BASE_URL`, `PROMPT_ARENA_MODEL`, `PROMPT_ARENA_API_KEY`, and `PROMPT_ARENA_PORT` overrides. By default, Ollama is contacted on port 11434 and the workbench is served on port 8000.
 
 ## Your own cases and templates
 
-The JSONL benchmark at `examples/cases/extraction.jsonl` is a small invoice extraction task. Each non-empty line is one JSON object with an `id`, an `input` object, an optional `expected` value for reference, and a list of `checks`. Supported check types are `exact`, `contains`, `regex`, and `json_parse`:
+The six-case JSONL benchmark at `examples/cases/extraction.jsonl` covers invoice extraction with varied date formats, a missing due date, and subtotal/tax distractors. Its checks require all five output fields and compare the values, including the final amount payable. Each non-empty line is one JSON object with an `id`, an `input` object, an optional `expected` value for reference, and a list of `checks`. Supported check types are `exact`, `contains`, `regex`, and `json_parse`:
 
 ```json
 {"id":"invoice-1","input":{"text":"Invoice A-17 from Cedar, total $39.00"},"expected":{"invoice_number":"A-17"},"checks":[{"type":"json_parse"},{"type":"contains","expected":"A-17"}]}
 ```
 
-A case can have several checks; the case passes only when every check passes. Prompt templates are reusable `.txt`, `.md`, or `.prompt` files in `examples/templates`. Placeholders such as `{{text}}` read from the case input; nested values can use paths such as `{{customer.name}}`. Add, edit, or remove templates there; the app picks up changes when it lists templates.
+A case passes only when every check passes. The top-level `expected` value is shown for reference; only `checks` affect the score. `exact` compares text after stripping leading and trailing whitespace; `contains` is a case-sensitive substring check; `regex` searches the response (set `ignore_case: true` when needed); and `json_parse` requires valid JSON, so markdown fences fail.
+
+Prompt templates are reusable `.txt`, `.md`, or `.prompt` files in `examples/templates`. Placeholders such as `{{text}}` read from the case input; nested values can use paths such as `{{customer.name}}`. A missing placeholder value stops the run with a useful error before model requests are sent. Add, edit, or remove templates there; the app picks up changes when it lists templates.
 
 To use a different benchmark, copy `examples/ollama.yaml` and set `cases` to your JSONL file and `templates_dir` to your templates folder. Paths are resolved from the directory where you launch Prompt Arena. Results are stored as JSON under `.prompt-arena/results` by default, and the HTML export is self-contained.
 

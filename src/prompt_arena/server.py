@@ -1,0 +1,156 @@
+"""HTTP interface and browser app for Prompt Arena."""
+
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import html
+import json
+from pathlib import Path
+from urllib.parse import unquote, urlparse
+from typing import Any
+
+from .runner import EvaluationRunner, load_cases
+from .templates import load_templates
+
+
+def _expand(value: Any) -> Any:
+    if isinstance(value, str):
+        import os
+        import re
+        return re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", lambda m: os.environ.get(m.group(1), ""), value)
+    if isinstance(value, list):
+        return [_expand(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _expand(item) for key, item in value.items()}
+    return value
+
+
+def load_config(config_path: Path) -> tuple[dict[str, Any], Path]:
+    import yaml
+    raw = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+    config = _expand(raw)
+    root = Path.cwd()
+
+    def resolve(setting: str, default: str) -> Path:
+        path = Path(config.get(setting, default)).expanduser()
+        return path.resolve() if path.is_absolute() else (root / path).resolve()
+
+    config["cases_path"] = resolve("cases", "examples/cases.jsonl")
+    config["templates_path"] = resolve("templates_dir", "examples/templates")
+    config["storage_path"] = resolve("storage_dir", ".prompt-arena/results")
+    config.setdefault("provider", {})
+    return config, config_path.resolve()
+
+
+def export_report(evaluation: dict[str, Any]) -> str:
+    escape = html.escape
+    leaderboard = "".join(
+        f"<tr><td>{escape(item['name'])}</td><td>{item['passed_cases']}/{item['case_count']} ({item['pass_rate']:.0%})</td>"
+        f"<td>{item['avg_latency_ms'] if item['avg_latency_ms'] is not None else '—'} ms</td></tr>"
+        for item in evaluation["leaderboard"]
+    )
+    sections = []
+    for variant in evaluation["variants"]:
+        rows = []
+        for row in variant["rows"]:
+            checks = "".join(f"<li class={'pass' if check['passed'] else 'fail'}>{'PASS' if check['passed'] else 'FAIL'} · {escape(check['detail'])}</li>" for check in row["checks"])
+            error = f"<p class='fail'>{escape(row['error'])}</p>" if row.get("error") else ""
+            rows.append(f"<article><h3>{escape(row['case_id'])} — {'PASS' if row['passed'] else 'FAIL'}</h3>"
+                        f"<p>Latency: {row['latency_ms'] if row['latency_ms'] is not None else '—'} ms</p>{error}"
+                        f"<h4>Input</h4><pre>{escape(json.dumps(row.get('input'), ensure_ascii=False, indent=2))}</pre>"
+                        f"<h4>Expected</h4><pre>{escape(json.dumps(row.get('expected'), ensure_ascii=False, indent=2))}</pre>"
+                        f"<h4>Response</h4><pre>{escape(row['response'])}</pre><ul>{checks}</ul></article>")
+        sections.append(f"<section><h2>{escape(variant['name'])}</h2>{''.join(rows)}</section>")
+    return ("<!doctype html><html lang='en'><meta charset='utf-8'><meta name='viewport' content='width=device-width'>"
+            f"<title>Prompt Arena results</title><style>body{{font:16px/1.5 system-ui;max-width:980px;margin:2rem auto;padding:0 1rem;color:#182230}}"
+            f"table{{border-collapse:collapse;width:100%}}td,th{{border:1px solid #ccd3dc;padding:.6rem;text-align:left}}article{{border:1px solid #d8dee7;border-radius:8px;padding:1rem;margin:1rem 0}}"
+            f"pre{{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f5f8;padding:.8rem;border-radius:6px}}.pass{{color:#087443}}.fail{{color:#b42318}}li{{margin:.3rem 0}}</style>"
+            f"<body><h1>Prompt Arena results</h1><p>Model: {escape(evaluation['model'])} · {escape(evaluation['created_at'])}</p>"
+            f"<h2>Leaderboard</h2><table><thead><tr><th>Prompt</th><th>Pass rate</th><th>Average latency</th></tr></thead><tbody>{leaderboard}</tbody></table>"
+            f"{''.join(sections)}</body></html>")
+
+
+def create_handler(config: dict[str, Any], runner: EvaluationRunner):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:
+            print(f"{self.log_date_time_string()} {format % args}")
+
+        def _send(self, status: int, body: bytes, content_type: str = "application/json; charset=utf-8") -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, status: int, value: Any) -> None:
+            self._send(status, json.dumps(value, ensure_ascii=False).encode("utf-8"))
+
+        def do_GET(self) -> None:
+            path = unquote(urlparse(self.path).path)
+            if path == "/api/config":
+                provider = config["provider"]
+                self._json(200, {"model": provider.get("model", ""), "provider": provider.get("type", "openai-compatible"),
+                                 "case_count": len(runner.cases), "templates": load_templates(config["templates_path"])})
+            elif path == "/api/cases":
+                self._json(200, [{key: value for key, value in case.items() if key != "checks"} | {"checks": case["checks"]} for case in runner.cases])
+            elif path == "/api/templates":
+                self._json(200, load_templates(config["templates_path"]))
+            elif path == "/api/evaluations":
+                self._json(200, runner.list_evaluations())
+            elif path.startswith("/api/evaluations/") and path.endswith("/report.html"):
+                evaluation_id = path[len("/api/evaluations/"):-len("/report.html")].strip("/")
+                evaluation = runner.get_evaluation(evaluation_id)
+                if evaluation is None:
+                    self._json(404, {"error": "Evaluation not found"})
+                else:
+                    self._send(200, export_report(evaluation).encode("utf-8"), "text/html; charset=utf-8")
+            elif path.startswith("/api/evaluations/"):
+                evaluation = runner.get_evaluation(path.rsplit("/", 1)[-1])
+                self._json(200, evaluation) if evaluation else self._json(404, {"error": "Evaluation not found"})
+            elif path == "/" or path.startswith("/"):
+                asset = path.lstrip("/")
+                if not asset:
+                    asset = "index.html"
+                static = Path(__file__).parent / "static"
+                target = (static / asset).resolve()
+                if static.resolve() not in target.parents and target != static.resolve():
+                    self._json(404, {"error": "Not found"})
+                elif target.is_file():
+                    kind = "text/html; charset=utf-8" if target.suffix == ".html" else "text/plain; charset=utf-8"
+                    if target.suffix == ".css": kind = "text/css; charset=utf-8"
+                    if target.suffix == ".js": kind = "text/javascript; charset=utf-8"
+                    self._send(200, target.read_bytes(), kind)
+                else:
+                    self._json(404, {"error": "Not found"})
+            else:
+                self._json(404, {"error": "Not found"})
+
+        def do_POST(self) -> None:
+            if urlparse(self.path).path != "/api/evaluations":
+                self._json(404, {"error": "Not found"})
+                return
+            try:
+                payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                variants = payload.get("variants", payload.get("prompt_variants", []))
+                result = runner.run(variants, payload.get("case_ids"))
+                self._json(201, result)
+            except (ValueError, KeyError, json.JSONDecodeError) as error:
+                self._json(400, {"error": str(error)})
+
+    return Handler
+
+
+def serve(config_path: Path) -> None:
+    config, _ = load_config(config_path)
+    cases = load_cases(config["cases_path"])
+    runner = EvaluationRunner(config, cases, config["storage_path"])
+    host = config.get("server", {}).get("host", "127.0.0.1")
+    port = int(config.get("server", {}).get("port", 8000))
+    server = ThreadingHTTPServer((host, port), create_handler(config, runner))
+    print(f"Prompt Arena using {runner.provider.kind}/{runner.provider.model} with {len(cases)} cases")
+    print(f"Open http://{host}:{port}")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("Stopping Prompt Arena")
+    finally:
+        server.server_close()

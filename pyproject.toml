@@ -1,0 +1,25 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "prompt-arena"
+version = "1.0.0"
+description = "A small workbench for comparing prompts against your own cases."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+dependencies = ["PyYAML>=6.0"]
+
+[dependency-groups]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+prompt-arena = "prompt_arena.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/prompt_arena"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

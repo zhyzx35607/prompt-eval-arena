@@ -53,3 +53,12 @@ To use a different benchmark, copy `examples/ollama.yaml` and set `cases` to you
 uv run --with pytest pytest -q
 uv build
 ```
+
+With the app and its real model running, optionally reproduce the browser workflow:
+
+```sh
+uv run --with playwright playwright install chromium
+uv run --with playwright python scripts/browser_smoke.py
+```
+
+The smoke script runs both bundled extraction templates over every loaded case, inspects responses and checks, downloads an HTML report, reopens the saved run, and checks the mobile layout. Provider errors fail the check; a model's scoring failures do not. Use `--url` for another app address and `--output` for another artifact directory (default: `.prompt-arena/browser-smoke`). It saves the real evaluation, a readable JSON summary, the report, and a mobile screenshot.

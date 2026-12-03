@@ -1,5 +1,5 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { config: {}, cases: [], templates: [], selected: new Set(), variants: [], result: null };
+const state = { config: {}, cases: [], templates: [], evaluations: [], selected: new Set(), variants: [], result: null };
 const draftKey = 'prompt-arena-variants-v1';
 const starterPrompt = 'Extract the requested fields from this record. Return only valid JSON.\n\nRecord:\n{{input.text}}';
 
@@ -71,6 +71,32 @@ function renderCases() {
   updateCaseSelection();
 }
 
+function renderSavedEvaluations() {
+  const host = $('#saved-runs');
+  const select = $('#saved-evaluation');
+  if (!state.evaluations.length) {
+    host.hidden = true;
+    return;
+  }
+  host.hidden = false;
+  select.innerHTML = `<option value="">Choose a saved run…</option>${[...state.evaluations].sort((a, b) => b.created_at.localeCompare(a.created_at)).map((item) => {
+    const date = item.created_at ? new Date(item.created_at).toLocaleString() : 'saved run';
+    return `<option value="${escapeHTML(item.id)}">${escapeHTML(date)} · ${item.case_count} ${item.case_count === 1 ? 'case' : 'cases'}</option>`;
+  }).join('')}`;
+}
+
+async function openEvaluation(evaluationId) {
+  if (!evaluationId) return;
+  $('#setup-error').hidden = true;
+  try {
+    const result = await api(`/api/evaluations/${encodeURIComponent(evaluationId)}`);
+    renderResult(result);
+    $('#results-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (error) {
+    showError(`Could not open the saved evaluation: ${error.message}`);
+  }
+}
+
 function updateCaseSelection() {
   const selected = state.selected.size;
   $('#case-selection-hint').textContent = `${selected} of ${state.cases.length} ${selected === 1 ? 'case' : 'cases'} selected`;
@@ -127,7 +153,9 @@ function renderLeaderboard(result) {
   const leaderboard = [...(result.leaderboard || [])].sort((a, b) => {
     const passA = Number(a.pass_rate ?? (a.case_count ? a.passed_cases / a.case_count : 0));
     const passB = Number(b.pass_rate ?? (b.case_count ? b.passed_cases / b.case_count : 0));
-    return passB - passA || Number(a.avg_latency_ms || 0) - Number(b.avg_latency_ms || 0);
+    const latencyA = a.avg_latency_ms == null ? Infinity : Number(a.avg_latency_ms);
+    const latencyB = b.avg_latency_ms == null ? Infinity : Number(b.avg_latency_ms);
+    return passB - passA || latencyA - latencyB;
   });
   $('#leaderboard').innerHTML = `<div class="leaderboard-head"><span>Prompt</span><span>Pass rate</span><span class="latency">Avg. time</span></div>${leaderboard.map((item, index) => {
     const rate = Number(item.pass_rate ?? (item.case_count ? item.passed_cases / item.case_count : 0));
@@ -148,6 +176,11 @@ function findCase(caseId) {
 function renderAnswers() {
   const result = state.result;
   if (!result) return;
+  if (!$('#inspect-case').value) {
+    $('#inspect-context').innerHTML = '';
+    $('#answer-grid').innerHTML = '<p class="empty-inline">All variants passed every case.</p>';
+    return;
+  }
   const rowsByVariant = (result.variants || []).map((variant) => ({ variant, row: (variant.rows || []).find((item) => item.case_id === $('#inspect-case').value) }));
   const caseData = findCase($('#inspect-case').value);
   const caseRow = rowsByVariant.find(({ row }) => row)?.row;
@@ -174,17 +207,39 @@ function renderAnswers() {
   }).join('');
 }
 
+function renderInspectCases() {
+  const result = state.result;
+  if (!result) return;
+  const selected = $('#inspect-case').value;
+  const caseIds = [];
+  for (const variant of result.variants || []) {
+    for (const row of variant.rows || []) if (!caseIds.includes(row.case_id)) caseIds.push(row.case_id);
+  }
+  const options = caseIds.map((id) => {
+    const rows = (result.variants || []).map((variant) => (variant.rows || []).find((row) => row.case_id === id));
+    const passed = rows.every((row) => row && rowPassed(row));
+    return { id, item: findCase(id), passed };
+  }).filter(({ passed }) => !$('#inspect-failures').checked || !passed);
+  $('#inspect-case').innerHTML = options.map(({ id, item, passed }) => `<option value="${escapeHTML(id)}">${passed ? '✓' : '×'} ${escapeHTML(item ? caseLabel(item) : id)}</option>`).join('');
+  if (options.some(({ id }) => id === selected)) $('#inspect-case').value = selected;
+  $('#inspect-case').disabled = options.length === 0;
+  renderAnswers();
+}
+
 function renderResult(result) {
   state.result = result;
+  if (!state.evaluations.some((item) => item.id === result.id)) {
+    state.evaluations.unshift({ id: result.id, created_at: result.created_at, case_count: result.case_count });
+    renderSavedEvaluations();
+  }
+  $('#saved-evaluation').value = result.id;
   const caseCount = Number(result.case_count || 0);
   const date = result.created_at ? new Date(result.created_at).toLocaleString() : 'just now';
   $('#run-meta').textContent = `${result.model || state.config.model || 'Configured model'} · ${caseCount} ${caseCount === 1 ? 'case' : 'cases'} · ${date}`;
   $('#export-link').href = `/api/evaluations/${encodeURIComponent(result.id)}/report.html`;
   renderLeaderboard(result);
-  const options = (result.variants?.[0]?.rows || []).map((row) => ({ id: row.case_id, item: findCase(row.case_id), passed: rowPassed(row) }));
-  $('#inspect-case').innerHTML = options.map(({ id, item, passed }) => `<option value="${escapeHTML(id)}">${passed ? '✓' : '×'} ${escapeHTML(item ? caseLabel(item) : id)}</option>`).join('');
-  $('#inspect-case').onchange = renderAnswers;
-  renderAnswers();
+  renderInspectCases();
+  history.replaceState({}, '', `${location.pathname}${location.search}#evaluation=${encodeURIComponent(result.id)}`);
   $('#results-section').hidden = false;
   $('#empty-results').hidden = true;
 }
@@ -197,17 +252,21 @@ function showError(message) {
 
 async function load() {
   try {
-    const [config, cases, templates] = await Promise.all([api('/api/config'), api('/api/cases'), api('/api/templates')]);
+    const [config, cases, templates, evaluations] = await Promise.all([api('/api/config'), api('/api/cases'), api('/api/templates'), api('/api/evaluations')]);
     state.config = config;
     state.cases = Array.isArray(cases) ? cases : cases.cases || [];
     state.templates = Array.isArray(templates) ? templates : templates.templates || [];
+    state.evaluations = Array.isArray(evaluations) ? evaluations : [];
     state.selected = new Set(state.cases.map((item) => item.id));
     const providerName = [config.provider, config.model].filter(Boolean).join(' · ');
     $('#provider-label').textContent = providerName || 'Runner connected';
     $('#config-summary').innerHTML = `<span class="config-badge">${escapeHTML(config.provider || 'provider')} / ${escapeHTML(config.model || 'model')}</span>`;
     renderCases();
+    renderSavedEvaluations();
     state.variants = loadDraft();
     renderVariants();
+    const savedId = new URLSearchParams(location.hash.replace(/^#/, '')).get('evaluation');
+    if (savedId) await openEvaluation(savedId);
   } catch (error) {
     $('#provider-label').textContent = 'Runner unavailable';
     $('#config-summary').textContent = 'Could not load runner configuration';
@@ -216,6 +275,10 @@ async function load() {
     $('#run-button').disabled = true;
   }
 }
+
+$('#load-evaluation').addEventListener('click', () => openEvaluation($('#saved-evaluation').value));
+$('#inspect-failures').addEventListener('change', renderInspectCases);
+$('#inspect-case').addEventListener('change', renderAnswers);
 
 $('#toggle-cases').addEventListener('click', () => {
   if (state.selected.size === state.cases.length) state.selected.clear();

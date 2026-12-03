@@ -27,7 +27,14 @@
     <section class="panel setup-panel" id="setup">
       <div class="section-head">
         <div><p class="eyebrow">01 / SET UP</p><h2>Choose cases and prompts</h2></div>
-        <span class="subtle" id="config-summary">Loading configuration…</span>
+        <div class="setup-meta">
+          <span class="subtle" id="config-summary">Loading configuration…</span>
+          <div class="saved-runs" id="saved-runs" hidden>
+            <label for="saved-evaluation">Saved run</label>
+            <select id="saved-evaluation" aria-label="Saved evaluation"></select>
+            <button class="text-button" id="load-evaluation" type="button">Open</button>
+          </div>
+        </div>
       </div>
       <div class="setup-grid">
         <div class="case-column">
@@ -57,7 +64,7 @@
         </div>
         <div class="panel inspect-panel">
           <div class="panel-title-row"><div><h3>Inspect answers</h3><p>Actual responses and individual checks</p></div><span class="table-label">CASE BY CASE</span></div>
-          <div class="inspect-controls"><label for="inspect-case">Case</label><select id="inspect-case"></select></div>
+          <div class="inspect-controls"><label for="inspect-case">Case</label><select id="inspect-case"></select><label class="checkbox-control"><input id="inspect-failures" type="checkbox"> Failures only</label></div>
           <div class="inspect-context" id="inspect-context"></div>
           <div class="answer-grid" id="answer-grid"></div>
         </div>

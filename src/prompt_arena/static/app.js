@@ -113,6 +113,7 @@ function renumberVariants() {
 }
 
 function displayLatency(value) {
+  if (value === null || value === undefined) return '—';
   const milliseconds = Number(value || 0);
   return milliseconds >= 1000 ? `${(milliseconds / 1000).toFixed(2)} s` : `${Math.round(milliseconds)} ms`;
 }
@@ -149,6 +150,17 @@ function renderAnswers() {
   if (!result) return;
   const rowsByVariant = (result.variants || []).map((variant) => ({ variant, row: (variant.rows || []).find((item) => item.case_id === $('#inspect-case').value) }));
   const caseData = findCase($('#inspect-case').value);
+  const caseRow = rowsByVariant.find(({ row }) => row)?.row;
+  const caseInput = caseRow?.input ?? caseData?.input;
+  const expected = caseRow?.expected ?? caseData?.expected;
+  $('#inspect-context').innerHTML = (caseInput !== undefined || expected !== undefined) ? `
+    <details class="case-context">
+      <summary>Show full case input and expected output</summary>
+      <div class="context-grid">
+        ${caseInput !== undefined ? `<div><strong>Input</strong><pre>${escapeHTML(JSON.stringify(caseInput, null, 2))}</pre></div>` : ''}
+        ${expected !== undefined ? `<div><strong>Expected</strong><pre>${escapeHTML(JSON.stringify(expected, null, 2))}</pre></div>` : ''}
+      </div>
+    </details>` : '';
   $('#answer-grid').innerHTML = rowsByVariant.map(({ variant, row }) => {
     if (!row) return `<article class="answer-card"><div class="answer-head"><strong>${escapeHTML(variant.name)}</strong></div><p class="empty-inline">No result for this case.</p></article>`;
     const passed = rowPassed(row);
@@ -158,7 +170,6 @@ function renderAnswers() {
       <div class="answer-meta"><span>MODEL RESPONSE</span><span>${displayLatency(row.latency_ms)}</span></div>
       <pre class="response">${escapeHTML(row.response || row.error || '(empty response)')}</pre>
       <div class="checks">${checks}</div>
-      ${caseData ? `<div class="case-input"><strong>Input</strong><br>${escapeHTML(casePreview(caseData))}</div>` : ''}
     </article>`;
   }).join('');
 }

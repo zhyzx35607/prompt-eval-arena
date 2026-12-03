@@ -203,6 +203,7 @@ function renderAnswers() {
       <div class="answer-meta"><span>MODEL RESPONSE</span><span>${displayLatency(row.latency_ms)}</span></div>
       <pre class="response">${escapeHTML(row.response || row.error || '(empty response)')}</pre>
       <div class="checks">${checks}</div>
+      ${row.prompt !== undefined ? `<details class="case-context"><summary>Rendered prompt</summary><pre class="response">${escapeHTML(row.prompt)}</pre></details>` : ''}
     </article>`;
   }).join('');
 }

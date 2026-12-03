@@ -15,7 +15,10 @@ def main() -> None:
     if args.command == "serve":
         if not args.config.is_file():
             parser.error(f"Config file not found: {args.config}")
-        serve(args.config)
+        try:
+            serve(args.config)
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
 
 
 if __name__ == "__main__":

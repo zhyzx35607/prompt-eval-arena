@@ -6,3 +6,6 @@ venv/
 build/
 dist/
 .prompt-arena/
+.worktrees/
+.verification-*/
+node_modules/

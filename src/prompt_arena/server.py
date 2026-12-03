@@ -37,7 +37,7 @@ def load_config(config_path: Path) -> tuple[dict[str, Any], Path]:
         path = Path(config.get(setting, default)).expanduser()
         return path.resolve() if path.is_absolute() else (root / path).resolve()
 
-    config["cases_path"] = resolve("cases", "examples/cases.jsonl")
+    config["cases_path"] = resolve("cases", "examples/cases/extraction.jsonl")
     config["templates_path"] = resolve("templates_dir", "examples/templates")
     config["storage_path"] = resolve("storage_dir", ".prompt-arena/results")
     config.setdefault("provider", {})
@@ -46,30 +46,50 @@ def load_config(config_path: Path) -> tuple[dict[str, Any], Path]:
 
 def export_report(evaluation: dict[str, Any]) -> str:
     escape = html.escape
+
+    def latency(value: float | None) -> str:
+        return f"{value} ms" if value is not None else "Not measured"
+
     leaderboard = "".join(
         f"<tr><td>{escape(item['name'])}</td><td>{item['passed_cases']}/{item['case_count']} ({item['pass_rate']:.0%})</td>"
-        f"<td>{item['avg_latency_ms'] if item['avg_latency_ms'] is not None else '—'} ms</td></tr>"
+        f"<td>{latency(item['avg_latency_ms'])}</td></tr>"
         for item in evaluation["leaderboard"]
     )
+    templates = "".join(
+        f"<details><summary>{escape(variant['name'])} — prompt template</summary><pre>{escape(variant['template'])}</pre></details>"
+        for variant in evaluation["variants"]
+    )
+    rows_by_variant = [{row["case_id"]: row for row in variant["rows"]} for variant in evaluation["variants"]]
     sections = []
-    for variant in evaluation["variants"]:
-        rows = []
-        for row in variant["rows"]:
-            checks = "".join(f"<li class={'pass' if check['passed'] else 'fail'}>{'PASS' if check['passed'] else 'FAIL'} · {escape(check['detail'])}</li>" for check in row["checks"])
+    for case in evaluation["variants"][0]["rows"]:
+        answers = []
+        for variant, indexed in zip(evaluation["variants"], rows_by_variant):
+            row = indexed[case["case_id"]]
+            checks = "".join(
+                f"<li class={'pass' if check['passed'] else 'fail'}>{'PASS' if check['passed'] else 'FAIL'} · "
+                f"{escape(check['type'])}: {escape(check['detail'])}</li>" for check in row["checks"]
+            )
             error = f"<p class='fail'>{escape(row['error'])}</p>" if row.get("error") else ""
-            rows.append(f"<article><h3>{escape(row['case_id'])} — {'PASS' if row['passed'] else 'FAIL'}</h3>"
-                        f"<p>Latency: {row['latency_ms'] if row['latency_ms'] is not None else '—'} ms</p>{error}"
-                        f"<h4>Input</h4><pre>{escape(json.dumps(row.get('input'), ensure_ascii=False, indent=2))}</pre>"
-                        f"<h4>Expected</h4><pre>{escape(json.dumps(row.get('expected'), ensure_ascii=False, indent=2))}</pre>"
-                        f"<h4>Response</h4><pre>{escape(row['response'])}</pre><ul>{checks}</ul></article>")
-        sections.append(f"<section><h2>{escape(variant['name'])}</h2>{''.join(rows)}</section>")
-    return ("<!doctype html><html lang='en'><meta charset='utf-8'><meta name='viewport' content='width=device-width'>"
-            f"<title>Prompt Arena results</title><style>body{{font:16px/1.5 system-ui;max-width:980px;margin:2rem auto;padding:0 1rem;color:#182230}}"
-            f"table{{border-collapse:collapse;width:100%}}td,th{{border:1px solid #ccd3dc;padding:.6rem;text-align:left}}article{{border:1px solid #d8dee7;border-radius:8px;padding:1rem;margin:1rem 0}}"
-            f"pre{{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f5f8;padding:.8rem;border-radius:6px}}.pass{{color:#087443}}.fail{{color:#b42318}}li{{margin:.3rem 0}}</style>"
+            prompt = f"<details><summary>Rendered prompt</summary><pre>{escape(row['prompt'])}</pre></details>" if "prompt" in row else ""
+            answers.append(f"<article><h3>{escape(variant['name'])} — {'PASS' if row['passed'] else 'FAIL'}</h3>"
+                           f"<p>Latency: {latency(row['latency_ms'])}</p>{error}"
+                           f"<h4>Actual response</h4><pre>{escape(row['response'])}</pre><ul>{checks}</ul>{prompt}</article>")
+        sections.append(f"<section><h2>{escape(case['case_id'])}</h2><div class='comparison'>"
+                        f"<div><h4>Input</h4><pre>{escape(json.dumps(case.get('input'), ensure_ascii=False, indent=2))}</pre></div>"
+                        f"<div><h4>Expected reference</h4><pre>{escape(json.dumps(case.get('expected'), ensure_ascii=False, indent=2))}</pre></div></div>"
+                        f"<div class='comparison'>{''.join(answers)}</div></section>")
+    return ("<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'>"
+            "<title>Prompt Arena results</title><style>body{font:16px/1.5 system-ui;max-width:1200px;margin:2rem auto;padding:0 1rem;color:#182230}"
+            "table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccd3dc;padding:.6rem;text-align:left}"
+            "article{border:1px solid #d8dee7;border-radius:8px;padding:1rem;min-width:0}section{margin:2rem 0}"
+            "pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f5f8;padding:.8rem;border-radius:6px}"
+            ".comparison{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:1rem}"
+            ".comparison>div{min-width:0}.pass{color:#087443}.fail{color:#b42318}li{margin:.3rem 0}summary{cursor:pointer}"
+            "@media print{body{font-size:11px}article{break-inside:avoid}}</style></head>"
             f"<body><h1>Prompt Arena results</h1><p>Model: {escape(evaluation['model'])} · {escape(evaluation['created_at'])}</p>"
+            "<p>Cases pass when every check passes. Latency is measured wall time for each completed model request.</p>"
             f"<h2>Leaderboard</h2><table><thead><tr><th>Prompt</th><th>Pass rate</th><th>Average latency</th></tr></thead><tbody>{leaderboard}</tbody></table>"
-            f"{''.join(sections)}</body></html>")
+            f"<h2>Prompt templates</h2>{templates}{''.join(sections)}</body></html>")
 
 
 def create_handler(config: dict[str, Any], runner: EvaluationRunner):
@@ -77,11 +97,13 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner):
         def log_message(self, format: str, *args: Any) -> None:
             print(f"{self.log_date_time_string()} {format % args}")
 
-        def _send(self, status: int, body: bytes, content_type: str = "application/json; charset=utf-8") -> None:
+        def _send(self, status: int, body: bytes, content_type: str = "application/json; charset=utf-8", download: str | None = None) -> None:
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("X-Content-Type-Options", "nosniff")
+            if download:
+                self.send_header("Content-Disposition", f'attachment; filename="{download}"')
             self.end_headers()
             self.wfile.write(body)
 
@@ -106,7 +128,7 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner):
                 if evaluation is None:
                     self._json(404, {"error": "Evaluation not found"})
                 else:
-                    self._send(200, export_report(evaluation).encode("utf-8"), "text/html; charset=utf-8")
+                    self._send(200, export_report(evaluation).encode("utf-8"), "text/html; charset=utf-8", f"prompt-arena-{evaluation_id}.html")
             elif path.startswith("/api/evaluations/"):
                 evaluation = runner.get_evaluation(path.rsplit("/", 1)[-1])
                 self._json(200, evaluation) if evaluation else self._json(404, {"error": "Evaluation not found"})
@@ -134,6 +156,8 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner):
                 return
             try:
                 payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                if not isinstance(payload, dict):
+                    raise ValueError("Request body must be a JSON object")
                 variants = payload.get("variants", payload.get("prompt_variants", []))
                 result = runner.run(variants, payload.get("case_ids"))
                 self._json(201, result)

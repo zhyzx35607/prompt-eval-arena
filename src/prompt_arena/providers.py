@@ -1,6 +1,7 @@
 """Direct clients for Ollama and OpenAI-compatible chat completion APIs."""
 
 import json
+from http.client import HTTPException
 import time
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -42,9 +43,9 @@ class Provider:
         except HTTPError as error:
             body = error.read().decode("utf-8", "replace")[:1000]
             raise ProviderError(f"Provider returned HTTP {error.code}: {body}") from None
-        except (URLError, TimeoutError, OSError) as error:
+        except (URLError, TimeoutError, OSError, HTTPException) as error:
             raise ProviderError(f"Could not reach {self.kind} provider at {self.base_url}: {error}") from None
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, UnicodeDecodeError):
             raise ProviderError("Provider returned invalid JSON") from None
         try:
             if self.kind == "ollama":
@@ -53,4 +54,6 @@ class Provider:
                 content = data["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError):
             raise ProviderError("Provider response did not include a chat message") from None
-        return str(content), (time.perf_counter() - started) * 1000
+        if not isinstance(content, str):
+            raise ProviderError("Provider response did not include text content")
+        return content, (time.perf_counter() - started) * 1000

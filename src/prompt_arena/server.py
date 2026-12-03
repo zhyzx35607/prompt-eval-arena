@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 from typing import Any
 
+from .dataset import clone_result_case
 from .runner import EvaluationRunner, load_cases
 from .templates import load_templates
 
@@ -117,7 +118,7 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner):
                 self._json(200, {"model": provider.get("model", ""), "provider": provider.get("type", "openai-compatible"),
                                  "case_count": len(runner.cases), "templates": load_templates(config["templates_path"])})
             elif path == "/api/cases":
-                self._json(200, [{key: value for key, value in case.items() if key != "checks"} | {"checks": case["checks"]} for case in runner.cases])
+                self._json(200, runner.cases)
             elif path == "/api/templates":
                 self._json(200, load_templates(config["templates_path"]))
             elif path == "/api/evaluations":
@@ -151,7 +152,41 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner):
                 self._json(404, {"error": "Not found"})
 
         def do_POST(self) -> None:
-            if urlparse(self.path).path != "/api/evaluations":
+            path = urlparse(self.path).path
+            if path == "/api/cases":
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if not isinstance(payload, dict):
+                        raise ValueError("Case must be a JSON object")
+                    self._json(201, runner.add_case(payload))
+                except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+                    self._json(400, {"error": str(error)})
+                return
+            if path == "/api/cases/from-result":
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if not isinstance(payload, dict):
+                        raise ValueError("Request body must be a JSON object")
+                    evaluation_id = payload.get("evaluation_id")
+                    variant_name = payload.get("variant_name")
+                    case_id = payload.get("case_id")
+                    if not all(isinstance(value, str) and value for value in (evaluation_id, variant_name, case_id)):
+                        raise ValueError("Choose a saved evaluation, prompt variant, and case")
+                    evaluation = runner.get_evaluation(evaluation_id)
+                    if evaluation is None:
+                        self._json(404, {"error": "Evaluation not found"})
+                        return
+                    variant = next((item for item in evaluation.get("variants", []) if item.get("name") == variant_name), None)
+                    row = next((item for item in (variant or {}).get("rows", []) if item.get("case_id") == case_id), None)
+                    if row is None:
+                        self._json(404, {"error": "Saved answer not found"})
+                        return
+                    case = clone_result_case(evaluation, evaluation_id, variant_name, row, payload.get("tags"))
+                    self._json(201, case)
+                except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+                    self._json(400, {"error": str(error)})
+                return
+            if path != "/api/evaluations":
                 self._json(404, {"error": "Not found"})
                 return
             try:
@@ -159,9 +194,23 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner):
                 if not isinstance(payload, dict):
                     raise ValueError("Request body must be a JSON object")
                 variants = payload.get("variants", payload.get("prompt_variants", []))
-                result = runner.run(variants, payload.get("case_ids"))
+                result = runner.run(variants, payload.get("case_ids"), payload.get("tags"), payload.get("tag_match", "any"))
                 self._json(201, result)
             except (ValueError, KeyError, json.JSONDecodeError) as error:
+                self._json(400, {"error": str(error)})
+
+        def do_PUT(self) -> None:
+            path = unquote(urlparse(self.path).path)
+            if not path.startswith("/api/cases/"):
+                self._json(404, {"error": "Not found"})
+                return
+            case_id = path.removeprefix("/api/cases/")
+            try:
+                payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                if not isinstance(payload, dict) or payload.get("id") != case_id:
+                    raise ValueError("Case id in the URL and body must match")
+                self._json(200, runner.save_case(payload))
+            except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
                 self._json(400, {"error": str(error)})
 
     return Handler

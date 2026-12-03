@@ -47,6 +47,22 @@ Prompt templates are reusable `.txt`, `.md`, or `.prompt` files in `examples/tem
 
 To use a different benchmark, copy `examples/ollama.yaml` and set `cases` to your JSONL file and `templates_dir` to your templates folder. Paths are resolved from the directory where you launch Prompt Arena. Results are stored as JSON under `.prompt-arena/results` by default, and the HTML export is self-contained.
 
+## Save answers as evaluation cases
+
+After opening a saved run, choose a case under **Inspect answers** and click **Add to Dataset** on a response. The editor starts with that response as the expected answer and an exact-match check. Edit the input or expected answer, choose exact, contains, regex, or valid-JSON scoring, add comma-separated tags, and save. The case is appended to the configured JSONL dataset with a link back to its original run. Existing cases can also be edited from the case list.
+
+Use the tag filters above the case list to choose a subset for a browser run. The CLI can clone the same saved response and run the tagged subset:
+
+```sh
+uv run prompt-arena cases clone-result --config examples/ollama.yaml \
+  --evaluation-id 00000000-0000-0000-0000-000000000000 \
+  --variant "Extract Concise" --case-id invoice-1 --tag regression
+uv run prompt-arena run --config examples/ollama.yaml \
+  --template "Extract Concise" --template "Extract Careful" --tag regression
+```
+
+Replace the example evaluation and case IDs with those from a saved run. Repeat `--tag` to select more tags; by default cases matching any selected tag are included. Use `--tag-match all` when a case must carry every selected tag. The run output includes its selected case IDs and evaluation ID.
+
 ## Development
 
 ```sh

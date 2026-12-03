@@ -39,6 +39,7 @@
       <div class="setup-grid">
         <div class="case-column">
           <div class="field-head"><label>Evaluation cases</label><button class="text-button" id="toggle-cases" type="button">Select all</button></div>
+          <div class="tag-filter-wrap"><span class="filter-label">Filter by tag</span><div id="tag-filter" class="tag-filter" aria-label="Filter cases by tag"></div></div>
           <div class="case-list" id="case-list" aria-live="polite"><div class="loading-line">Loading cases…</div></div>
           <p class="field-hint" id="case-selection-hint">Select cases to include in this run.</p>
         </div>
@@ -50,6 +51,20 @@
       </div>
       <div class="error-banner" id="setup-error" role="alert" hidden></div>
       <div class="progress-wrap" id="progress-wrap" hidden><div class="progress-track"><div class="progress-fill"></div></div><span id="progress-label">Sending prompts to the configured model…</span></div>
+    </section>
+
+    <section class="case-editor panel" id="case-editor" hidden>
+      <div class="editor-heading"><div><p class="eyebrow">SAVE A REUSABLE CASE</p><h2 id="editor-title">Add to dataset</h2></div><button class="text-button" id="close-editor" type="button">Close</button></div>
+      <p class="editor-source" id="editor-source"></p>
+      <div class="editor-grid">
+        <label>Case name<input id="editor-name" maxlength="120" placeholder="What should this case be called?"></label>
+        <label>Tags<input id="editor-tags" placeholder="e.g. regression, invoice (comma separated)"></label>
+        <label class="wide">Input preview and edit<textarea id="editor-input" rows="6" spellcheck="false"></textarea></label>
+        <label class="wide">Expected answer<textarea id="editor-expected" rows="6" spellcheck="false"></textarea></label>
+        <label>Scoring check<select id="editor-check-type"><option value="exact">Exact match</option><option value="contains">Contains</option><option value="regex">Regular expression</option><option value="json_parse">Valid JSON</option></select></label>
+        <label id="editor-check-value-wrap">Check value<input id="editor-check-value" placeholder="Expected text or regular expression"></label>
+      </div>
+      <div class="editor-footer"><span class="editor-message" id="editor-message"></span><button class="primary-button" id="save-case" type="button">Save case</button></div>
     </section>
 
     <section class="results-section" id="results-section" hidden>

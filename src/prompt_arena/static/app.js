@@ -1,5 +1,5 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { config: {}, cases: [], templates: [], evaluations: [], selected: new Set(), variants: [], result: null };
+const state = { config: {}, cases: [], templates: [], evaluations: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, editingCase: null, editorIsNew: false };
 const draftKey = 'prompt-arena-variants-v1';
 const starterPrompt = 'Extract the requested fields from this record. Return only valid JSON.\n\nRecord:\n{{input.text}}';
 
@@ -50,24 +50,61 @@ function saveDraft() {
   localStorage.setItem(draftKey, JSON.stringify(state.variants));
 }
 
+function matchesTagFilter(item) {
+  if (!state.tagFilter.size) return true;
+  const tags = new Set(Array.isArray(item.tags) ? item.tags : []);
+  return [...state.tagFilter].some((tag) => tags.has(tag));
+}
+
+function renderTagFilter() {
+  const tags = [...new Set(state.cases.flatMap((item) => Array.isArray(item.tags) ? item.tags : []))].sort((a, b) => a.localeCompare(b));
+  const available = new Set(tags);
+  state.tagFilter = new Set([...state.tagFilter].filter((tag) => available.has(tag)));
+  const host = $('#tag-filter');
+  if (!tags.length) {
+    state.tagFilter.clear();
+    host.innerHTML = '<span class="no-tags">No tags yet</span>';
+    return;
+  }
+  host.innerHTML = tags.map((tag) => `<label class="tag-filter-option"><input type="checkbox" value="${escapeHTML(tag)}" ${state.tagFilter.has(tag) ? 'checked' : ''}><span>${escapeHTML(tag)}</span></label>`).join('');
+  host.querySelectorAll('input').forEach((input) => input.addEventListener('change', () => {
+    if (input.checked) state.tagFilter.add(input.value); else state.tagFilter.delete(input.value);
+    renderCases();
+  }));
+}
+
 function renderCases() {
   const list = $('#case-list');
   if (!state.cases.length) {
     list.innerHTML = '<div class="empty-inline">No cases were found in the configured JSONL file.</div>';
     $('#case-count').textContent = '0';
-    $('#case-selection-hint').textContent = 'Add cases to the configured JSONL file and restart the runner.';
+    $('#case-selection-hint').textContent = 'Save a response as a case to start building this dataset.';
+    renderTagFilter();
     return;
   }
-  list.innerHTML = state.cases.map((item, index) => `
-    <label class="case-option">
-      <input type="checkbox" value="${escapeHTML(item.id)}" ${state.selected.has(item.id) ? 'checked' : ''}>
-      <span><strong>${escapeHTML(caseLabel(item))}</strong><small>${escapeHTML(casePreview(item))}</small></span>
-    </label>`).join('');
-  list.querySelectorAll('input').forEach((input) => input.addEventListener('change', () => {
+  const visible = state.cases.filter((item) => matchesTagFilter(item));
+  if (!visible.length) {
+    list.innerHTML = '<div class="empty-inline">No cases match the selected tags.</div>';
+    renderTagFilter();
+    updateCaseSelection();
+    return;
+  }
+  list.innerHTML = visible.map((item) => `
+    <div class="case-option">
+      <input id="case-${escapeHTML(item.id)}" type="checkbox" value="${escapeHTML(item.id)}" ${state.selected.has(item.id) ? 'checked' : ''}>
+      <label for="case-${escapeHTML(item.id)}" class="case-option-copy"><strong>${escapeHTML(caseLabel(item))}</strong><small>${escapeHTML(casePreview(item))}</small>${item.tags?.length ? `<span class="case-tags">${item.tags.map((tag) => `<span class="tag-chip">${escapeHTML(tag)}</span>`).join('')}</span>` : ''}</label>
+      <button class="edit-case text-button" type="button" data-case-id="${escapeHTML(item.id)}">Edit</button>
+    </div>`).join('');
+  list.querySelectorAll('input[type="checkbox"]').forEach((input) => input.addEventListener('change', () => {
     if (input.checked) state.selected.add(input.value); else state.selected.delete(input.value);
     updateCaseSelection();
   }));
+  list.querySelectorAll('.edit-case').forEach((button) => button.addEventListener('click', () => {
+    const item = state.cases.find((candidate) => candidate.id === button.dataset.caseId);
+    if (item) openCaseEditor(item, false);
+  }));
   $('#case-count').textContent = String(state.cases.length);
+  renderTagFilter();
   updateCaseSelection();
 }
 
@@ -85,12 +122,16 @@ function renderSavedEvaluations() {
   }).join('')}`;
 }
 
-async function openEvaluation(evaluationId) {
+async function openEvaluation(evaluationId, caseId = '') {
   if (!evaluationId) return;
   $('#setup-error').hidden = true;
   try {
     const result = await api(`/api/evaluations/${encodeURIComponent(evaluationId)}`);
     renderResult(result);
+    if (caseId && [...$('#inspect-case').options].some((option) => option.value === caseId)) {
+      $('#inspect-case').value = caseId;
+      renderAnswers();
+    }
     $('#results-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (error) {
     showError(`Could not open the saved evaluation: ${error.message}`);
@@ -98,9 +139,11 @@ async function openEvaluation(evaluationId) {
 }
 
 function updateCaseSelection() {
-  const selected = state.selected.size;
-  $('#case-selection-hint').textContent = `${selected} of ${state.cases.length} ${selected === 1 ? 'case' : 'cases'} selected`;
-  $('#toggle-cases').textContent = selected === state.cases.length ? 'Clear all' : 'Select all';
+  const visible = state.cases.filter((item) => matchesTagFilter(item));
+  const selected = visible.filter((item) => state.selected.has(item.id)).length;
+  const tagCount = state.tagFilter.size ? ` matching ${[...state.tagFilter].join(', ')} · ` : ' · ';
+  $('#case-selection-hint').textContent = `${selected} selected${tagCount}${visible.length} shown of ${state.cases.length}`;
+  $('#toggle-cases').textContent = visible.length && selected === visible.length ? 'Clear shown' : 'Select shown';
 }
 
 function renderVariants(variants = state.variants) {
@@ -193,19 +236,101 @@ function renderAnswers() {
         ${caseInput !== undefined ? `<div><strong>Input</strong><pre>${escapeHTML(JSON.stringify(caseInput, null, 2))}</pre></div>` : ''}
         ${expected !== undefined ? `<div><strong>Expected</strong><pre>${escapeHTML(JSON.stringify(expected, null, 2))}</pre></div>` : ''}
       </div>
-    </details>` : '';
+    </details>${caseData?.source ? `<p class="source-link">Created from <a href="/#evaluation=${encodeURIComponent(caseData.source.evaluation_id)}&case_id=${encodeURIComponent(caseData.source.case_id)}">${escapeHTML(caseData.source.variant)} · ${escapeHTML(caseData.source.case_id)}</a></p>` : ''}` : '';
   $('#answer-grid').innerHTML = rowsByVariant.map(({ variant, row }) => {
     if (!row) return `<article class="answer-card"><div class="answer-head"><strong>${escapeHTML(variant.name)}</strong></div><p class="empty-inline">No result for this case.</p></article>`;
     const passed = rowPassed(row);
     const checks = (row.checks || []).map((check) => `<div class="check-line ${check.passed ? 'pass' : 'fail'}"><span class="check-mark">${check.passed ? '✓' : '×'}</span><span>${escapeHTML(check.type || 'check')}${check.detail ? `<span class="check-detail"> — ${escapeHTML(check.detail)}</span>` : ''}</span></div>`).join('');
     return `<article class="answer-card ${passed ? 'pass' : 'fail'}">
-      <div class="answer-head"><strong title="${escapeHTML(variant.name)}">${escapeHTML(variant.name)}</strong><span class="status-pill ${passed ? 'pass' : 'fail'}">${passed ? '✓ PASS' : '× FAIL'}</span></div>
+      <div class="answer-head"><strong title="${escapeHTML(variant.name)}">${escapeHTML(variant.name)}</strong><div class="answer-actions"><span class="status-pill ${passed ? 'pass' : 'fail'}">${passed ? '✓ PASS' : '× FAIL'}</span><button class="add-case-button" type="button" data-variant="${escapeHTML(variant.name)}" data-case-id="${escapeHTML(row.case_id)}" ${row.error || !row.response ? 'disabled title="No model response to save"' : ''}>＋ Add to Dataset</button></div></div>
       <div class="answer-meta"><span>MODEL RESPONSE</span><span>${displayLatency(row.latency_ms)}</span></div>
       <pre class="response">${escapeHTML(row.response || row.error || '(empty response)')}</pre>
       <div class="checks">${checks}</div>
       ${row.prompt !== undefined ? `<details class="case-context"><summary>Rendered prompt</summary><pre class="response">${escapeHTML(row.prompt)}</pre></details>` : ''}
     </article>`;
   }).join('');
+  $('#answer-grid').querySelectorAll('.add-case-button:not(:disabled)').forEach((button) => button.addEventListener('click', () => {
+    const variant = button.dataset.variant;
+    const row = (state.result.variants || []).find((item) => item.name === variant)?.rows.find((item) => item.case_id === button.dataset.caseId);
+    if (row) createCaseFromResult(variant, row);
+  }));
+}
+
+function textOf(value) {
+  return typeof value === 'string' ? value : JSON.stringify(value ?? null, null, 2);
+}
+
+function parseEditorValue(value, original) {
+  if (value === textOf(original)) return original;
+  const trimmed = value.trim();
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('[') && !trimmed.startsWith('"')) return value;
+  try { return JSON.parse(value); } catch (_) { return value; }
+}
+
+function openCaseEditor(item, isNew) {
+  state.editingCase = JSON.parse(JSON.stringify(item));
+  state.editorIsNew = isNew;
+  const checks = Array.isArray(item.checks) ? item.checks : [];
+  const check = checks[0] || { type: 'exact', value: typeof item.expected === 'string' ? item.expected : JSON.stringify(item.expected ?? '') };
+  const kind = String(check.type || 'exact').toLowerCase().replace('-', '_');
+  const kindForUI = ['json', 'valid_json', 'json_parse'].includes(kind) ? 'json_parse' : ['regex'].includes(kind) ? 'regex' : kind === 'contains' ? 'contains' : 'exact';
+  $('#editor-title').textContent = isNew ? 'Add answer to dataset' : 'Edit evaluation case';
+  $('#editor-name').value = item.name || item.title || (isNew ? `${item.source?.case_id || 'response'} — ${item.source?.variant || 'saved answer'}` : item.id);
+  $('#editor-tags').value = (item.tags || []).join(', ');
+  $('#editor-input').value = textOf(item.input);
+  $('#editor-expected').value = textOf(item.expected);
+  $('#editor-check-type').value = kindForUI;
+  const checkValue = kindForUI === 'regex' ? (check.pattern || '') : (check.expected ?? check.value ?? (typeof item.expected === 'string' ? item.expected : JSON.stringify(item.expected ?? '')));
+  $('#editor-check-value').value = typeof checkValue === 'string' ? checkValue : JSON.stringify(checkValue);
+  $('#editor-check-value-wrap').hidden = kindForUI === 'json_parse';
+  const source = item.source;
+  $('#editor-source').innerHTML = source ? `Based on <a href="/#evaluation=${encodeURIComponent(source.evaluation_id)}&case_id=${encodeURIComponent(source.case_id)}">${escapeHTML(source.variant)} · ${escapeHTML(source.case_id)}</a> in the original saved result. The original answer remains unchanged.` : 'Edit the input, expected answer, and scoring check before saving.';
+  $('#editor-message').textContent = '';
+  $('#save-case').textContent = isNew ? 'Save case' : 'Update case';
+  $('#case-editor').hidden = false;
+  $('#case-editor').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+async function createCaseFromResult(variantName, row) {
+  try {
+    const item = await api('/api/cases/from-result', { method: 'POST', body: JSON.stringify({ evaluation_id: state.result.id, variant_name: variantName, case_id: row.case_id }) });
+    openCaseEditor(item, true);
+  } catch (error) {
+    showError(`Could not prepare this answer as a case: ${error.message}`);
+  }
+}
+
+async function saveCase() {
+  const item = state.editingCase;
+  if (!item) return;
+  const type = $('#editor-check-type').value;
+  const checkValue = $('#editor-check-value').value;
+  const primaryCheck = type === 'json_parse' ? { type } : type === 'regex' ? { type, pattern: checkValue } : { type, value: checkValue };
+  const checks = [primaryCheck, ...(Array.isArray(item.checks) ? item.checks.slice(1) : [])];
+  const caseToSave = {
+    ...item,
+    name: $('#editor-name').value.trim() || item.id,
+    tags: [...new Set($('#editor-tags').value.split(',').map((tag) => tag.trim()).filter(Boolean))],
+    input: parseEditorValue($('#editor-input').value, item.input),
+    expected: parseEditorValue($('#editor-expected').value, item.expected),
+    checks,
+  };
+  $('#save-case').disabled = true;
+  $('#editor-message').textContent = 'Saving to the configured JSONL dataset…';
+  try {
+    const url = state.editorIsNew ? '/api/cases' : `/api/cases/${encodeURIComponent(item.id)}`;
+    const saved = await api(url, { method: state.editorIsNew ? 'POST' : 'PUT', body: JSON.stringify(caseToSave) });
+    const index = state.cases.findIndex((candidate) => candidate.id === saved.id);
+    if (index < 0) state.cases.push(saved); else state.cases[index] = saved;
+    state.selected.add(saved.id);
+    renderCases();
+    $('#editor-message').textContent = 'Saved. This case is ready for the next evaluation.';
+    $('#case-editor').hidden = true;
+  } catch (error) {
+    $('#editor-message').textContent = error.message;
+  } finally {
+    $('#save-case').disabled = false;
+  }
 }
 
 function renderInspectCases() {
@@ -266,8 +391,9 @@ async function load() {
     renderSavedEvaluations();
     state.variants = loadDraft();
     renderVariants();
-    const savedId = new URLSearchParams(location.hash.replace(/^#/, '')).get('evaluation');
-    if (savedId) await openEvaluation(savedId);
+    const savedParams = new URLSearchParams(location.hash.replace(/^#/, ''));
+    const savedId = savedParams.get('evaluation');
+    if (savedId) await openEvaluation(savedId, savedParams.get('case_id') || '');
   } catch (error) {
     $('#provider-label').textContent = 'Runner unavailable';
     $('#config-summary').textContent = 'Could not load runner configuration';
@@ -281,9 +407,23 @@ $('#load-evaluation').addEventListener('click', () => openEvaluation($('#saved-e
 $('#inspect-failures').addEventListener('change', renderInspectCases);
 $('#inspect-case').addEventListener('change', renderAnswers);
 
+$('#close-editor').addEventListener('click', () => { $('#case-editor').hidden = true; });
+$('#save-case').addEventListener('click', saveCase);
+$('#editor-check-type').addEventListener('change', () => {
+  $('#editor-check-value-wrap').hidden = $('#editor-check-type').value === 'json_parse';
+});
+$('#editor-expected').addEventListener('input', () => {
+  const type = $('#editor-check-type').value;
+  if (type !== 'exact' && type !== 'contains') return;
+  const value = parseEditorValue($('#editor-expected').value);
+  $('#editor-check-value').value = typeof value === 'string' ? value : JSON.stringify(value);
+});
+
 $('#toggle-cases').addEventListener('click', () => {
-  if (state.selected.size === state.cases.length) state.selected.clear();
-  else state.cases.forEach((item) => state.selected.add(item.id));
+  const visible = state.cases.filter((item) => matchesTagFilter(item));
+  const selected = visible.filter((item) => state.selected.has(item.id)).length;
+  if (visible.length && selected === visible.length) visible.forEach((item) => state.selected.delete(item.id));
+  else visible.forEach((item) => state.selected.add(item.id));
   renderCases();
 });
 
@@ -299,15 +439,18 @@ $('#run-button').addEventListener('click', async () => {
   $('#setup-error').hidden = true;
   const cards = [...document.querySelectorAll('.variant-card')];
   const variants = cards.map((card) => ({ name: card.querySelector('.variant-name').value.trim(), template: card.querySelector('.variant-prompt').value.trim() }));
-  if (state.selected.size === 0) return showError('Select at least one case before running the shootout.');
+  const selectedIds = state.cases.filter((item) => state.selected.has(item.id) && matchesTagFilter(item)).map((item) => item.id);
+  if (selectedIds.length === 0) return showError('Select at least one case in the current tag filter before running the shootout.');
   if (variants.length < 2) return showError('Add at least two prompt variants to compare.');
   if (variants.some((item) => !item.name || !item.template)) return showError('Every variant needs a name and prompt template.');
   saveDraft();
   $('#run-button').disabled = true;
   $('#progress-wrap').hidden = false;
-  $('#progress-label').textContent = `Running ${variants.length} prompts across ${state.selected.size} cases. Waiting for real model responses…`;
+  $('#progress-label').textContent = `Running ${variants.length} prompts across ${selectedIds.length} cases. Waiting for real model responses…`;
   try {
-    const result = await api('/api/evaluations', { method: 'POST', body: JSON.stringify({ variants, case_ids: [...state.selected] }) });
+    const request = { variants, case_ids: selectedIds };
+    if (state.tagFilter.size) request.tags = [...state.tagFilter];
+    const result = await api('/api/evaluations', { method: 'POST', body: JSON.stringify(request) });
     renderResult(result);
     $('#results-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (error) {

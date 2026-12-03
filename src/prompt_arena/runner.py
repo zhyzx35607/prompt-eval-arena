@@ -27,6 +27,8 @@ def load_cases(path: Path) -> list[dict[str, Any]]:
                 raise ValueError(f"Each case at {path}:{line_number} needs a nonempty string id")
             if case["id"] in seen:
                 raise ValueError(f"Duplicate case id {case['id']!r} at {path}:{line_number}")
+            if "tags" in case and (not isinstance(case["tags"], list) or any(not isinstance(tag, str) or not tag.strip() for tag in case["tags"])):
+                raise ValueError(f"Case {case['id']!r} tags must be a list of nonempty strings")
             if not isinstance(case.get("checks"), list) or not case["checks"]:
                 raise ValueError(f"Case {case['id']!r} needs at least one check")
             try:
@@ -46,6 +48,57 @@ class EvaluationRunner:
         self.provider = Provider(config["provider"])
         self.storage_dir.mkdir(parents=True, exist_ok=True)
 
+    def save_case(self, case: dict[str, Any]) -> dict[str, Any]:
+        """Persist an added or edited case and refresh the live dataset."""
+        from .dataset import upsert_case
+
+        saved = upsert_case(self.config["cases_path"], case)
+        self.cases = load_cases(self.config["cases_path"])
+        return saved
+
+    def add_case(self, case: dict[str, Any]) -> dict[str, Any]:
+        """Append a new case without allowing an id collision to replace one."""
+        from .dataset import add_case
+
+        saved = add_case(self.config["cases_path"], case)
+        self.cases = load_cases(self.config["cases_path"])
+        return saved
+
+    def select_cases(self, case_ids: list[str] | None = None, tags: list[str] | None = None,
+                     tag_match: str = "any") -> list[dict[str, Any]]:
+        """Apply the same id and tag filters used by the browser and CLI."""
+        if case_ids is not None and (not isinstance(case_ids, list) or any(not isinstance(item, str) for item in case_ids)):
+            raise ValueError("case_ids must be a list of case ids")
+        if tags is not None and (not isinstance(tags, list) or any(not isinstance(tag, str) or not tag.strip() for tag in tags)):
+            raise ValueError("tags must be a list of nonempty tag names")
+        if tag_match not in {"any", "all"}:
+            raise ValueError("tag_match must be 'any' or 'all'")
+
+        wanted_ids = set(case_ids) if case_ids is not None else None
+        wanted_tags = {tag.strip() for tag in tags} if tags else None
+        known_ids = {case["id"] for case in self.cases}
+        if wanted_ids is not None:
+            unknown = wanted_ids - known_ids
+            if unknown:
+                raise ValueError(f"Unknown case ids: {', '.join(sorted(unknown))}")
+        known_tags = {tag for case in self.cases for tag in case.get("tags", [])}
+        if wanted_tags is not None:
+            unknown_tags = wanted_tags - known_tags
+            if unknown_tags:
+                raise ValueError(f"Unknown tags: {', '.join(sorted(unknown_tags))}")
+
+        selected = []
+        for case in self.cases:
+            if wanted_ids is not None and case["id"] not in wanted_ids:
+                continue
+            if wanted_tags is not None:
+                case_tags = set(case.get("tags", []))
+                matches_tags = bool(wanted_tags.intersection(case_tags)) if tag_match == "any" else wanted_tags.issubset(case_tags)
+                if not matches_tags:
+                    continue
+            selected.append(case)
+        return selected
+
     def list_evaluations(self) -> list[dict[str, Any]]:
         summaries = []
         for path in self.storage_dir.glob("*.json"):
@@ -64,7 +117,8 @@ class EvaluationRunner:
             return None
         return json.loads(path.read_text(encoding="utf-8"))
 
-    def run(self, variants: list[dict[str, str]], case_ids: list[str] | None = None) -> dict[str, Any]:
+    def run(self, variants: list[dict[str, str]], case_ids: list[str] | None = None,
+            tags: list[str] | None = None, tag_match: str = "any") -> dict[str, Any]:
         if not isinstance(variants, list) or not variants:
             raise ValueError("Add at least one prompt variant")
         if any(not isinstance(item, dict) or any(not isinstance(item.get(key), str) or not item[key].strip()
@@ -72,15 +126,7 @@ class EvaluationRunner:
             raise ValueError("Each prompt variant needs a name and template")
         if len({item["name"].strip() for item in variants}) != len(variants):
             raise ValueError("Give each prompt variant a different name")
-        cases = self.cases
-        if case_ids is not None:
-            if not isinstance(case_ids, list) or any(not isinstance(item, str) for item in case_ids):
-                raise ValueError("case_ids must be a list of case ids")
-            wanted = set(case_ids)
-            unknown = wanted - {case["id"] for case in cases}
-            if unknown:
-                raise ValueError(f"Unknown case ids: {', '.join(sorted(unknown))}")
-            cases = [case for case in cases if case["id"] in wanted]
+        cases = self.select_cases(case_ids, tags, tag_match)
         if not cases:
             raise ValueError("Select at least one case")
 
@@ -114,7 +160,9 @@ class EvaluationRunner:
         )
         evaluation = {"id": str(uuid.uuid4()), "created_at": datetime.now(timezone.utc).isoformat(), "model": self.provider.model,
                       "provider": self.provider.kind, "temperature": self.provider.temperature,
-                      "case_count": len(cases), "leaderboard": leaderboard, "variants": results}
+                      "case_count": len(cases), "selected_case_ids": [case["id"] for case in cases],
+                      "selected_tags": sorted({tag.strip() for tag in tags}) if tags else [], "tag_match": tag_match,
+                      "leaderboard": leaderboard, "variants": results}
         path = self.storage_dir / f"{evaluation['id']}.json"
         pending = path.with_suffix(".tmp")
         pending.write_text(json.dumps(evaluation, ensure_ascii=False, indent=2), encoding="utf-8")

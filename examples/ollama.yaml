@@ -3,9 +3,10 @@ templates_dir: examples/templates
 storage_dir: .prompt-arena/results
 
 provider:
-  type: ollama
-  base_url: http://localhost:11434
-  model: llama3.2
+  type: ${PROMPT_ARENA_PROVIDER:-ollama}
+  base_url: ${PROMPT_ARENA_BASE_URL:-http://localhost:11434}
+  model: ${PROMPT_ARENA_MODEL:-llama3.2}
+  api_key: ${PROMPT_ARENA_API_KEY:-}
   temperature: 0
   timeout: 120
 

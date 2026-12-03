@@ -15,7 +15,11 @@ def _expand(value: Any) -> Any:
     if isinstance(value, str):
         import os
         import re
-        return re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", lambda m: os.environ.get(m.group(1), ""), value)
+        return re.sub(
+            r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}",
+            lambda match: os.environ.get(match.group(1)) or match.group(2) or "",
+            value,
+        )
     if isinstance(value, list):
         return [_expand(item) for item in value]
     if isinstance(value, dict):

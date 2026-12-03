@@ -32,7 +32,7 @@ class Provider:
         else:
             raise ProviderError(f"Unsupported provider type: {self.kind}")
 
-        headers = {"Content-Type": "application/json"}
+        headers = {"Content-Type": "application/json", "User-Agent": "PromptArena/1.0"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
         request = Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")

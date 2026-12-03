@@ -23,13 +23,15 @@ The run makes live requests to the configured model; Prompt Arena does not suppl
 
 ## OpenAI-compatible servers
 
-Set `OPENAI_API_KEY` (and optionally `OPENAI_BASE_URL` for another compatible endpoint), then run:
+Set `OPENAI_API_KEY` (and optionally `OPENAI_BASE_URL` or `OPENAI_MODEL` for another compatible endpoint or model), then run:
 
 ```sh
 uv run prompt-arena serve --config examples/openai-compatible.yaml
 ```
 
 The default URL and model target OpenAI's chat completions API. Keep credentials in environment variables; do not put secrets in a checked-in config file.
+
+The Ollama example also accepts `PROMPT_ARENA_PROVIDER`, `PROMPT_ARENA_BASE_URL`, `PROMPT_ARENA_MODEL`, and `PROMPT_ARENA_API_KEY` overrides. Its defaults continue to use local Ollama.
 
 ## Your own cases and templates
 

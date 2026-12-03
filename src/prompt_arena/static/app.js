@@ -1,5 +1,5 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { config: {}, cases: [], templates: [], evaluations: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, editingCase: null, editorIsNew: false };
+const state = { config: {}, cases: [], templates: [], evaluations: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, editingCase: null, editorIsNew: false, blindSession: null, blindCriterion: 'correctness', blindComparisonId: '' };
 const draftKey = 'prompt-arena-variants-v1';
 const starterPrompt = 'Extract the requested fields from this record. Return only valid JSON.\n\nRecord:\n{{input.text}}';
 
@@ -354,6 +354,11 @@ function renderInspectCases() {
 
 function renderResult(result) {
   state.result = result;
+  state.blindSession = null;
+  $('#setup').hidden = false;
+  $('#results-section').hidden = false;
+  $('#blind-section').hidden = true;
+  $('#empty-results').hidden = true;
   if (!state.evaluations.some((item) => item.id === result.id)) {
     state.evaluations.unshift({ id: result.id, created_at: result.created_at, case_count: result.case_count });
     renderSavedEvaluations();
@@ -368,6 +373,157 @@ function renderResult(result) {
   history.replaceState({}, '', `${location.pathname}${location.search}#evaluation=${encodeURIComponent(result.id)}`);
   $('#results-section').hidden = false;
   $('#empty-results').hidden = true;
+  refreshBlindAction(result.id);
+}
+
+async function refreshBlindAction(evaluationId) {
+  const button = $('#blind-judge-button');
+  button.hidden = true;
+  try {
+    const status = await api(`/api/evaluations/${encodeURIComponent(evaluationId)}/blind-judging`);
+    if (!status.available) return;
+    const session = status.session;
+    button.textContent = session?.revealed ? 'View blind results' : session ? 'Resume blind judging' : 'Blind judge answers';
+    button.hidden = false;
+  } catch (_) {
+    button.hidden = false;
+    button.textContent = 'Blind judge answers';
+  }
+}
+
+function blindVote(comparisonId, criterion) {
+  return (state.blindSession?.votes || []).find((vote) => vote.comparison_id === comparisonId && vote.criterion === criterion);
+}
+
+function nextUnvotedComparison(session, criterion) {
+  const comparisons = session?.comparisons || [];
+  return comparisons.find((comparison) => !blindVote(comparison.id, criterion)) || comparisons[0];
+}
+
+function showBlindSession(session) {
+  state.blindSession = session;
+  state.blindComparisonId = state.blindComparisonId && session.comparisons.some((item) => item.id === state.blindComparisonId)
+    ? state.blindComparisonId
+    : (nextUnvotedComparison(session, state.blindCriterion)?.id || '');
+  $('#setup').hidden = true;
+  $('#results-section').hidden = true;
+  $('#empty-results').hidden = true;
+  $('#blind-section').hidden = false;
+  $('#provider-label').textContent = 'Blind judging';
+  if (!session.revealed) {
+    $('#variants').replaceChildren();
+    $('#leaderboard').replaceChildren();
+    $('#answer-grid').replaceChildren();
+    $('#inspect-context').replaceChildren();
+    $('#run-meta').textContent = '';
+  }
+  $('#blind-title').textContent = session.revealed ? 'Judging results revealed' : 'Compare answers without identities';
+  $('#blind-summary').textContent = session.revealed
+    ? `Answer identities are visible. Model: ${session.model || 'unknown'}. Counts describe this judging session.`
+    : 'Model and prompt identities stay hidden until every comparison has a decision for each criterion.';
+  $('#blind-export').hidden = !session.revealed;
+  $('#blind-voting').hidden = session.revealed;
+  $('#blind-results').hidden = !session.revealed;
+  if (session.revealed) {
+    $('#blind-votes-export').href = `/api/blind-judging/${encodeURIComponent(session.id)}/votes.json`;
+    $('#blind-report-export').href = `/api/blind-judging/${encodeURIComponent(session.id)}/report.html`;
+    renderBlindResults(session);
+  } else {
+    renderBlindVoting(session);
+  }
+  $('#blind-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function renderBlindVoting(session) {
+  const criterionSelect = $('#blind-criterion');
+  criterionSelect.value = state.blindCriterion;
+  const comparisons = session.comparisons || [];
+  const selected = comparisons.find((item) => item.id === state.blindComparisonId) || nextUnvotedComparison(session, state.blindCriterion);
+  state.blindComparisonId = selected?.id || '';
+  $('#blind-comparison').innerHTML = comparisons.map((item, index) => `<option value="${escapeHTML(item.id)}">${escapeHTML(item.label || `Example ${index + 1}`)} · Pair ${item.number || index + 1}</option>`).join('');
+  $('#blind-comparison').value = state.blindComparisonId;
+  const progress = session.progress?.by_criterion?.[state.blindCriterion] || { voted: 0, total: comparisons.length };
+  $('#blind-progress').textContent = `${progress.voted} of ${progress.total} decided for ${state.blindCriterion} · ${session.progress?.voted || 0} of ${session.progress?.total || 0} overall`;
+  const choice = selected && blindVote(selected.id, state.blindCriterion)?.choice;
+  if (!selected) {
+    $('#blind-pair').innerHTML = '<p class="empty-inline">This run has no answer pairs to compare.</p>';
+  } else {
+    const caseInput = selected.input === undefined ? '' : `<details class="case-context"><summary>Case input</summary><pre>${escapeHTML(JSON.stringify(selected.input, null, 2))}</pre></details>`;
+    $('#blind-pair').innerHTML = `${caseInput}<div class="blind-answer-grid">
+      <article class="blind-answer"><div class="blind-answer-label">Answer A</div><pre>${escapeHTML(selected.left?.response || '(empty response)')}</pre><button id="blind-left" class="secondary-button blind-vote ${choice === 'left' ? 'selected' : ''}" data-choice="left" type="button">Choose A</button></article>
+      <article class="blind-answer"><div class="blind-answer-label">Answer B</div><pre>${escapeHTML(selected.right?.response || '(empty response)')}</pre><button id="blind-right" class="secondary-button blind-vote ${choice === 'right' ? 'selected' : ''}" data-choice="right" type="button">Choose B</button></article>
+    </div><div class="blind-tie-actions"><button id="blind-tie" class="secondary-button blind-vote ${choice === 'tie' ? 'selected' : ''}" data-choice="tie" type="button">Tie</button><button id="blind-skip" class="secondary-button blind-vote ${choice === 'skip' ? 'selected' : ''}" data-choice="skip" type="button">Skip this pair</button></div>`;
+    $('#blind-pair').querySelectorAll('.blind-vote').forEach((button) => button.addEventListener('click', () => submitBlindVote(button.dataset.choice)));
+  }
+  $('#blind-message').textContent = '';
+  $('#blind-reveal').disabled = (session.progress?.voted || 0) < (session.progress?.total || 0) || !session.progress?.total;
+}
+
+function renderBlindResults(session) {
+  const criterion = $('#blind-results-criterion').value || state.blindCriterion;
+  state.blindCriterion = criterion;
+  const leaderboard = session.leaderboards?.[criterion] || [];
+  $('#blind-leaderboard').innerHTML = `<div class="blind-table-wrap"><table class="blind-table"><thead><tr><th>Rank</th><th>Prompt</th><th>Wins</th><th>Ties</th><th>Losses</th><th>Skips</th><th>Votes</th><th>Comparisons</th><th>Points</th></tr></thead><tbody>${leaderboard.map((item) => `<tr><td>${item.place}</td><th scope="row">${escapeHTML(item.name)}</th><td>${item.wins}</td><td>${item.ties}</td><td>${item.losses}</td><td>${item.skips}</td><td>${item.votes}</td><td>${item.comparisons}</td><td>${item.points}</td></tr>`).join('')}</tbody></table></div>`;
+  $('#blind-revealed').innerHTML = (session.comparisons || []).map((comparison) => {
+    const votes = (session.votes || []).filter((vote) => vote.comparison_id === comparison.id);
+    const voteSummary = ['correctness', 'usefulness', 'preference'].map((key) => {
+      const vote = votes.find((item) => item.criterion === key);
+      const outcome = vote?.choice === 'left' ? comparison.left?.name
+        : vote?.choice === 'right' ? comparison.right?.name
+          : vote?.choice === 'tie' ? 'Tie' : vote?.choice === 'skip' ? 'Skipped' : '—';
+      return `<span><strong>${key}</strong> ${escapeHTML(outcome)}</span>`;
+    }).join('');
+    return `<article class="revealed-comparison"><div class="revealed-comparison-head"><h4>${escapeHTML(comparison.case_id || comparison.label)}</h4><div class="revealed-votes">${voteSummary}</div></div>
+      <div class="blind-answer-grid"><article class="blind-answer"><div class="blind-answer-label">${escapeHTML(comparison.left?.name || 'Answer A')}</div><pre>${escapeHTML(comparison.left?.response || '(empty response)')}</pre><details><summary>Prompt template</summary><pre>${escapeHTML(comparison.left?.template || '')}</pre></details></article>
+      <article class="blind-answer"><div class="blind-answer-label">${escapeHTML(comparison.right?.name || 'Answer B')}</div><pre>${escapeHTML(comparison.right?.response || '(empty response)')}</pre><details><summary>Prompt template</summary><pre>${escapeHTML(comparison.right?.template || '')}</pre></details></article></div></article>`;
+  }).join('');
+}
+
+async function submitBlindVote(choice) {
+  const session = state.blindSession;
+  if (!session || !state.blindComparisonId) return;
+  const currentIndex = session.comparisons.findIndex((item) => item.id === state.blindComparisonId);
+  $('#blind-message').textContent = 'Saving vote…';
+  try {
+    const updated = await api(`/api/blind-judging/${encodeURIComponent(session.id)}/votes`, {
+      method: 'POST', body: JSON.stringify({ comparison_id: state.blindComparisonId, criterion: state.blindCriterion, choice }),
+    });
+    state.blindSession = updated;
+    state.blindComparisonId = nextUnvotedComparison(updated, state.blindCriterion)?.id
+      || updated.comparisons[Math.min(currentIndex + 1, updated.comparisons.length - 1)]?.id || '';
+    renderBlindVoting(updated);
+  } catch (error) {
+    $('#blind-message').textContent = error.message;
+  }
+}
+
+async function beginBlindJudging() {
+  if (!state.result) return;
+  const button = $('#blind-judge-button');
+  button.disabled = true;
+  try {
+    const session = await api('/api/blind-judging', { method: 'POST', body: JSON.stringify({ evaluation_id: state.result.id }) });
+    state.blindCriterion = 'correctness';
+    state.blindComparisonId = '';
+    showBlindSession(session);
+  } catch (error) {
+    showError(`Could not open blind judging: ${error.message}`);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function revealBlindResults() {
+  const session = state.blindSession;
+  if (!session) return;
+  $('#blind-reveal').disabled = true;
+  try {
+    const revealed = await api(`/api/blind-judging/${encodeURIComponent(session.id)}/reveal`, { method: 'POST', body: '{}' });
+    showBlindSession(revealed);
+  } catch (error) {
+    $('#blind-message').textContent = error.message;
+    renderBlindVoting(session);
+  }
 }
 
 function showError(message) {
@@ -404,6 +560,20 @@ async function load() {
 }
 
 $('#load-evaluation').addEventListener('click', () => openEvaluation($('#saved-evaluation').value));
+$('#blind-judge-button').addEventListener('click', beginBlindJudging);
+$('#blind-criterion').addEventListener('change', () => {
+  state.blindCriterion = $('#blind-criterion').value;
+  state.blindComparisonId = nextUnvotedComparison(state.blindSession, state.blindCriterion)?.id || state.blindSession?.comparisons[0]?.id || '';
+  if (state.blindSession) renderBlindVoting(state.blindSession);
+});
+$('#blind-comparison').addEventListener('change', () => {
+  state.blindComparisonId = $('#blind-comparison').value;
+  if (state.blindSession) renderBlindVoting(state.blindSession);
+});
+$('#blind-reveal').addEventListener('click', revealBlindResults);
+$('#blind-results-criterion').addEventListener('change', () => {
+  if (state.blindSession?.revealed) renderBlindResults(state.blindSession);
+});
 $('#inspect-failures').addEventListener('change', renderInspectCases);
 $('#inspect-case').addEventListener('change', renderAnswers);
 

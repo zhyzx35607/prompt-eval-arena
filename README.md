@@ -21,6 +21,18 @@ Open <http://127.0.0.1:8000>. The six bundled invoice cases and two reusable ext
 
 The run makes live requests to the configured model; Prompt Arena does not supply or simulate model answers. Ollama must be running and the selected model must be available.
 
+## Blind-judge saved answers
+
+Open a saved run with at least two successful prompt variants, then choose **Blind judge answers**. Each pair hides the prompt variant and model identities and varies answer placement. Vote on correctness, usefulness, and preference, or record a tie or skip. Votes are saved locally as you go, so reopening the run resumes the same session. Reveal the identities and review the per-criterion wins, ties, losses, skips, votes, and comparison counts when every pair has a decision for each criterion. The counts describe this judging session.
+
+The bundled saved run can be judged without an API key or a running model:
+
+```sh
+uv run prompt-arena serve --config examples/blind_judging.yaml
+```
+
+Choose the December 3, 2026 run from **Saved runs**. After revealing, use **Export votes** for JSON or **Export results report** for a self-contained HTML report.
+
 ## OpenAI-compatible servers
 
 Set `OPENAI_API_KEY` (and optionally `OPENAI_BASE_URL` or `OPENAI_MODEL` for another compatible endpoint or model), then run:
@@ -75,6 +87,13 @@ With the app and its real model running, optionally reproduce the browser workfl
 ```sh
 uv run --with playwright playwright install chromium
 uv run --with playwright python scripts/browser_smoke.py
+```
+
+The credential-free blind-judging smoke launches the app with the shipped run, votes, restarts the server, resumes, reveals, and downloads both exports:
+
+```sh
+uv run --with playwright python -m playwright install chromium
+uv run --with playwright python -m prompt_eval_arena.blind_judging.smoke
 ```
 
 The smoke script runs both bundled extraction templates over every loaded case, inspects responses and checks, downloads an HTML report, reopens the saved run, and checks the mobile layout. Provider errors fail the check; a model's scoring failures do not. Use `--url` for another app address and `--output` for another artifact directory (default: `.prompt-arena/browser-smoke`). It saves the real evaluation, a readable JSON summary, the report, and a mobile screenshot.

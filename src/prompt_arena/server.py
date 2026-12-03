@@ -7,6 +7,8 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 from typing import Any
 
+from prompt_eval_arena.blind_judging.store import BlindJudgingStore, render_blind_report
+
 from .dataset import clone_result_case
 from .runner import EvaluationRunner, load_cases
 from .templates import load_templates
@@ -94,6 +96,8 @@ def export_report(evaluation: dict[str, Any]) -> str:
 
 
 def create_handler(config: dict[str, Any], runner: EvaluationRunner):
+    blind_judging = BlindJudgingStore(runner.storage_dir)
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
             print(f"{self.log_date_time_string()} {format % args}")
@@ -123,6 +127,44 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner):
                 self._json(200, load_templates(config["templates_path"]))
             elif path == "/api/evaluations":
                 self._json(200, runner.list_evaluations())
+            elif path.startswith("/api/evaluations/") and path.endswith("/blind-judging"):
+                evaluation_id = path[len("/api/evaluations/"):-len("/blind-judging")].strip("/")
+                evaluation = runner.get_evaluation(evaluation_id)
+                if evaluation is None:
+                    self._json(404, {"error": "Evaluation not found"})
+                else:
+                    variants = evaluation.get("variants", [])
+                    case_counts: dict[str, int] = {}
+                    if isinstance(variants, list) and len(variants) >= 2:
+                        for variant in variants:
+                            if not isinstance(variant, dict):
+                                continue
+                            for row in variant.get("rows", []):
+                                if isinstance(row, dict) and isinstance(row.get("case_id"), str) and isinstance(row.get("response"), str) and not row.get("error"):
+                                    case_counts[row["case_id"]] = case_counts.get(row["case_id"], 0) + 1
+                    available = any(count >= 2 for count in case_counts.values())
+                    self._json(200, {"available": available,
+                                     "session": blind_judging.get_for_evaluation(evaluation_id)})
+            elif path.startswith("/api/blind-judging/") and path.endswith("/votes.json"):
+                session_id = path[len("/api/blind-judging/"):-len("/votes.json")].strip("/")
+                try:
+                    exported = blind_judging.export_votes(session_id)
+                    self._send(200, json.dumps(exported, ensure_ascii=False, indent=2).encode("utf-8"),
+                               "application/json; charset=utf-8", f"blind-judging-votes-{session_id}.json")
+                except ValueError as error:
+                    status = 404 if blind_judging.get(session_id) is None else 409
+                    self._json(status, {"error": str(error)})
+            elif path.startswith("/api/blind-judging/") and path.endswith("/report.html"):
+                session_id = path[len("/api/blind-judging/"):-len("/report.html")].strip("/")
+                session = blind_judging.get(session_id)
+                if session is None:
+                    self._json(404, {"error": "Judging session not found"})
+                elif not session["revealed"]:
+                    self._json(409, {"error": "Reveal the judging session before exporting its report"})
+                else:
+                    report = render_blind_report(session)
+                    self._send(200, report.encode("utf-8"), "text/html; charset=utf-8",
+                               f"blind-judging-{session_id}.html")
             elif path.startswith("/api/evaluations/") and path.endswith("/report.html"):
                 evaluation_id = path[len("/api/evaluations/"):-len("/report.html")].strip("/")
                 evaluation = runner.get_evaluation(evaluation_id)
@@ -152,7 +194,40 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner):
                 self._json(404, {"error": "Not found"})
 
         def do_POST(self) -> None:
-            path = urlparse(self.path).path
+            path = unquote(urlparse(self.path).path)
+            if path == "/api/blind-judging":
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    evaluation_id = payload.get("evaluation_id") if isinstance(payload, dict) else None
+                    if not isinstance(evaluation_id, str) or not evaluation_id:
+                        raise ValueError("Choose a saved evaluation")
+                    evaluation = runner.get_evaluation(evaluation_id)
+                    if evaluation is None:
+                        self._json(404, {"error": "Evaluation not found"})
+                        return
+                    self._json(200, blind_judging.get_or_create(evaluation))
+                except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+                    self._json(400, {"error": str(error)})
+                return
+            if path.startswith("/api/blind-judging/") and path.endswith("/votes"):
+                session_id = path[len("/api/blind-judging/"):-len("/votes")].strip("/")
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if not isinstance(payload, dict):
+                        raise ValueError("Vote must be a JSON object")
+                    session = blind_judging.vote(session_id, payload.get("comparison_id"),
+                                                 payload.get("criterion"), payload.get("choice"))
+                    self._json(200, session)
+                except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+                    self._json(400, {"error": str(error)})
+                return
+            if path.startswith("/api/blind-judging/") and path.endswith("/reveal"):
+                session_id = path[len("/api/blind-judging/"):-len("/reveal")].strip("/")
+                try:
+                    self._json(200, blind_judging.reveal(session_id))
+                except ValueError as error:
+                    self._json(404, {"error": str(error)})
+                return
             if path == "/api/cases":
                 try:
                     payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))

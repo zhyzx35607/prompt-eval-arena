@@ -1,0 +1,321 @@
+{
+  "id": "3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641",
+  "created_at": "2026-12-03T12:00:00+00:00",
+  "model": "example-model",
+  "provider": "example",
+  "temperature": 0,
+  "case_count": 3,
+  "selected_case_ids": [
+    "invoice-example-1",
+    "invoice-example-2",
+    "invoice-example-3"
+  ],
+  "selected_tags": [],
+  "tag_match": "any",
+  "leaderboard": [
+    {
+      "name": "Exact Field Extractor",
+      "passed_cases": 3,
+      "case_count": 3,
+      "pass_rate": 1.0,
+      "check_pass_rate": 1.0,
+      "avg_latency_ms": 482.3
+    },
+    {
+      "name": "Contextual Extractor",
+      "passed_cases": 2,
+      "case_count": 3,
+      "pass_rate": 0.6667,
+      "check_pass_rate": 0.9333,
+      "avg_latency_ms": 536.7
+    }
+  ],
+  "variants": [
+    {
+      "name": "Exact Field Extractor",
+      "template": "Extract the requested invoice fields. Return only JSON with invoice_number, vendor, invoice_date, due_date, and total.\n\n{{input.text}}",
+      "passed_cases": 3,
+      "case_count": 3,
+      "pass_rate": 1.0,
+      "check_pass_rate": 1.0,
+      "avg_latency_ms": 482.3,
+      "rows": [
+        {
+          "case_id": "invoice-example-1",
+          "input": {
+            "text": "Invoice A-17 from Cedar Studio dated 2026-03-02. Due 2026-03-30. Total $390.00."
+          },
+          "expected": {
+            "invoice_number": "A-17",
+            "vendor": "Cedar Studio",
+            "invoice_date": "2026-03-02",
+            "due_date": "2026-03-30",
+            "total": 390.0
+          },
+          "prompt": "Extract the requested invoice fields. Return only JSON with invoice_number, vendor, invoice_date, due_date, and total.\n\nInvoice A-17 from Cedar Studio dated 2026-03-02. Due 2026-03-30. Total $390.00.",
+          "response": "{\"invoice_number\":\"A-17\",\"vendor\":\"Cedar Studio\",\"invoice_date\":\"2026-03-02\",\"due_date\":\"2026-03-30\",\"total\":390.0}",
+          "latency_ms": 470.2,
+          "checks": [
+            {
+              "type": "exact",
+              "passed": true,
+              "detail": "invoice_number matches"
+            },
+            {
+              "type": "exact",
+              "passed": true,
+              "detail": "vendor matches"
+            },
+            {
+              "type": "exact",
+              "passed": true,
+              "detail": "invoice_date matches"
+            },
+            {
+              "type": "exact",
+              "passed": true,
+              "detail": "due_date matches"
+            },
+            {
+              "type": "exact",
+              "passed": true,
+              "detail": "total matches"
+            }
+          ],
+          "passed": true
+        },
+        {
+          "case_id": "invoice-example-2",
+          "input": {
+            "text": "Northwind Parts invoice NW-204, issued April 12, 2026. Payment due May 12, 2026. Amount due $1,208.40."
+          },
+          "expected": {
+            "invoice_number": "NW-204",
+            "vendor": "Northwind Parts",
+            "invoice_date": "2026-04-12",
+            "due_date": "2026-05-12",
+            "total": 1208.4
+          },
+          "prompt": "Extract the requested invoice fields. Return only JSON with invoice_number, vendor, invoice_date, due_date, and total.\n\nNorthwind Parts invoice NW-204, issued April 12, 2026. Payment due May 12, 2026. Amount due $1,208.40.",
+          "response": "{\"invoice_number\":\"NW-204\",\"vendor\":\"Northwind Parts\",\"invoice_date\":\"2026-04-12\",\"due_date\":\"2026-05-12\",\"total\":1208.4}",
+          "latency_ms": 489.7,
+          "checks": [
+            {
+              "type": "exact",
+              "passed": true,
+              "detail": "invoice_number matches"
+            },
+            {
+              "type": "exact",
+              "passed": true,
+              "detail": "vendor matches"
+            },
+            {
+              "type": "exact",
+              "passed": true,
+              "detail": "invoice_date matches"
+            },
+            {
+              "type": "exact",
+              "passed": true,
+              "detail": "due_date matches"
+            },
+            {
+              "type": "exact",
+              "passed": true,
+              "detail": "total matches"
+            }
+          ],
+          "passed": true
+        },
+        {
+          "case_id": "invoice-example-3",
+          "input": {
+            "text": "Bright Office invoice BO-9 dated 2026-05-01. Net $200, tax $16, total payable $216. Due date not listed."
+          },
+          "expected": {
+            "invoice_number": "BO-9",
+            "vendor": "Bright Office",
+            "invoice_date": "2026-05-01",
+            "due_date": null,
+            "total": 216.0
+          },
+          "prompt": "Extract the requested invoice fields. Return only JSON with invoice_number, vendor, invoice_date, due_date, and total.\n\nBright Office invoice BO-9 dated 2026-05-01. Net $200, tax $16, total payable $216. Due date not listed.",
+          "response": "{\"invoice_number\":\"BO-9\",\"vendor\":\"Bright Office\",\"invoice_date\":\"2026-05-01\",\"due_date\":null,\"total\":216.0}",
+          "latency_ms": 487.0,
+          "checks": [
+            {
+              "type": "exact",
+              "passed": true,
+              "detail": "invoice_number matches"
+            },
+            {
+              "type": "exact",
+              "passed": true,
+              "detail": "vendor matches"
+            },
+            {
+              "type": "exact",
+              "passed": true,
+              "detail": "invoice_date matches"
+            },
+            {
+              "type": "exact",
+              "passed": true,
+              "detail": "due_date matches"
+            },
+            {
+              "type": "exact",
+              "passed": true,
+              "detail": "total matches"
+            }
+          ],
+          "passed": true
+        }
+      ]
+    },
+    {
+      "name": "Contextual Extractor",
+      "template": "Read the full invoice and return the five requested values as JSON. Treat missing dates as null.\n\n{{input.text}}",
+      "passed_cases": 2,
+      "case_count": 3,
+      "pass_rate": 0.6667,
+      "check_pass_rate": 0.9333,
+      "avg_latency_ms": 536.7,
+      "rows": [
+        {
+          "case_id": "invoice-example-1",
+          "input": {
+            "text": "Invoice A-17 from Cedar Studio dated 2026-03-02. Due 2026-03-30. Total $390.00."
+          },
+          "expected": {
+            "invoice_number": "A-17",
+            "vendor": "Cedar Studio",
+            "invoice_date": "2026-03-02",
+            "due_date": "2026-03-30",
+            "total": 390.0
+          },
+          "prompt": "Read the full invoice and return the five requested values as JSON. Treat missing dates as null.\n\nInvoice A-17 from Cedar Studio dated 2026-03-02. Due 2026-03-30. Total $390.00.",
+          "response": "{\"invoice_number\":\"A-17\",\"vendor\":\"Cedar Studio\",\"invoice_date\":\"2026-03-02\",\"due_date\":\"2026-03-30\",\"total\":390.0}",
+          "latency_ms": 521.0,
+          "checks": [
+            {
+              "type": "exact",
+              "passed": true,
+              "detail": "invoice_number matches"
+            },
+            {
+              "type": "exact",
+              "passed": true,
+              "detail": "vendor matches"
+            },
+            {
+              "type": "exact",
+              "passed": true,
+              "detail": "invoice_date matches"
+            },
+            {
+              "type": "exact",
+              "passed": true,
+              "detail": "due_date matches"
+            },
+            {
+              "type": "exact",
+              "passed": true,
+              "detail": "total matches"
+            }
+          ],
+          "passed": true
+        },
+        {
+          "case_id": "invoice-example-2",
+          "input": {
+            "text": "Northwind Parts invoice NW-204, issued April 12, 2026. Payment due May 12, 2026. Amount due $1,208.40."
+          },
+          "expected": {
+            "invoice_number": "NW-204",
+            "vendor": "Northwind Parts",
+            "invoice_date": "2026-04-12",
+            "due_date": "2026-05-12",
+            "total": 1208.4
+          },
+          "prompt": "Read the full invoice and return the five requested values as JSON. Treat missing dates as null.\n\nNorthwind Parts invoice NW-204, issued April 12, 2026. Payment due May 12, 2026. Amount due $1,208.40.",
+          "response": "{\"invoice_number\":\"NW-204\",\"vendor\":\"Northwind Parts\",\"invoice_date\":\"2026-04-12\",\"due_date\":\"2026-05-12\",\"total\":1208.4}",
+          "latency_ms": 532.4,
+          "checks": [
+            {
+              "type": "exact",
+              "passed": true,
+              "detail": "invoice_number matches"
+            },
+            {
+              "type": "exact",
+              "passed": true,
+              "detail": "vendor matches"
+            },
+            {
+              "type": "exact",
+              "passed": true,
+              "detail": "invoice_date matches"
+            },
+            {
+              "type": "exact",
+              "passed": true,
+              "detail": "due_date matches"
+            },
+            {
+              "type": "exact",
+              "passed": true,
+              "detail": "total matches"
+            }
+          ],
+          "passed": true
+        },
+        {
+          "case_id": "invoice-example-3",
+          "input": {
+            "text": "Bright Office invoice BO-9 dated 2026-05-01. Net $200, tax $16, total payable $216. Due date not listed."
+          },
+          "expected": {
+            "invoice_number": "BO-9",
+            "vendor": "Bright Office",
+            "invoice_date": "2026-05-01",
+            "due_date": null,
+            "total": 216.0
+          },
+          "prompt": "Read the full invoice and return the five requested values as JSON. Treat missing dates as null.\n\nBright Office invoice BO-9 dated 2026-05-01. Net $200, tax $16, total payable $216. Due date not listed.",
+          "response": "{\"invoice_number\":\"BO-9\",\"vendor\":\"Bright Office\",\"invoice_date\":\"2026-05-01\",\"due_date\":\"2026-05-01\",\"total\":216.0}",
+          "latency_ms": 556.7,
+          "checks": [
+            {
+              "type": "exact",
+              "passed": true,
+              "detail": "invoice_number matches"
+            },
+            {
+              "type": "exact",
+              "passed": true,
+              "detail": "vendor matches"
+            },
+            {
+              "type": "exact",
+              "passed": true,
+              "detail": "invoice_date matches"
+            },
+            {
+              "type": "exact",
+              "passed": false,
+              "detail": "due_date differs from expected"
+            },
+            {
+              "type": "exact",
+              "passed": true,
+              "detail": "total matches"
+            }
+          ],
+          "passed": false
+        }
+      ]
+    }
+  ]
+}

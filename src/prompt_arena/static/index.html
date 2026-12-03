@@ -70,7 +70,10 @@
     <section class="results-section" id="results-section" hidden>
       <div class="section-head results-heading">
         <div><p class="eyebrow">02 / RESULTS</p><h2>How they performed</h2><p class="subtle" id="run-meta"></p></div>
-        <a class="secondary-button export-button" id="export-link" href="#" target="_blank" rel="noopener">↧ Export HTML report</a>
+        <div class="result-actions">
+          <button class="secondary-button" id="blind-judge-button" type="button" hidden>Blind judge answers</button>
+          <a class="secondary-button export-button" id="export-link" href="#" target="_blank" rel="noopener">↧ Export HTML report</a>
+        </div>
       </div>
       <div class="results-grid">
         <div class="panel leaderboard-panel">
@@ -83,6 +86,39 @@
           <div class="inspect-context" id="inspect-context"></div>
           <div class="answer-grid" id="answer-grid"></div>
         </div>
+      </div>
+    </section>
+
+    <section class="blind-section" id="blind-section" hidden>
+      <div class="section-head blind-heading">
+        <div><p class="eyebrow">BLIND REVIEW</p><h2 id="blind-title">Compare answers without identities</h2><p class="subtle" id="blind-summary">Model and prompt identities stay hidden until every comparison has a decision for each criterion.</p></div>
+        <div class="blind-export" id="blind-export" hidden>
+          <a class="secondary-button" id="blind-votes-export" href="#">Export votes</a>
+          <a class="secondary-button" id="blind-report-export" href="#" target="_blank" rel="noopener">Export results report</a>
+        </div>
+      </div>
+      <div class="panel blind-panel" id="blind-voting">
+        <div class="blind-controls">
+          <label for="blind-criterion">Criterion</label>
+          <select id="blind-criterion">
+            <option value="correctness">Correctness</option>
+            <option value="usefulness">Usefulness</option>
+            <option value="preference">Preference</option>
+          </select>
+          <label for="blind-comparison">Comparison</label>
+          <select id="blind-comparison"></select>
+          <span class="blind-progress" id="blind-progress" aria-live="polite"></span>
+        </div>
+        <div id="blind-pair"></div>
+        <p class="blind-message" id="blind-message" role="status"></p>
+        <div class="blind-footer"><span class="subtle">A tie records equal answers. Skip records an unjudged pair.</span><button class="primary-button" id="blind-reveal" type="button" disabled>Reveal identities and results</button></div>
+      </div>
+      <div class="panel blind-results" id="blind-results" hidden>
+        <div class="blind-results-head"><div><h3>Human judging leaderboard</h3><p>Counts reflect this session’s votes and comparisons.</p></div><label for="blind-results-criterion">Criterion<select id="blind-results-criterion"><option value="correctness">Correctness</option><option value="usefulness">Usefulness</option><option value="preference">Preference</option></select></label></div>
+        <p class="blind-ranking-note">Ranks use 1 point for a win and 0.5 for a tie. Counts describe this session.</p>
+        <div id="blind-leaderboard"></div>
+        <h3 class="blind-inspection-title">Reviewed answers</h3>
+        <div class="blind-revealed" id="blind-revealed"></div>
       </div>
     </section>
 

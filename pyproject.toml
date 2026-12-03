@@ -18,7 +18,7 @@ dev = ["pytest>=8.0"]
 prompt-arena = "prompt_arena.cli:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/prompt_arena"]
+packages = ["src/prompt_arena", "src/prompt_eval_arena"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

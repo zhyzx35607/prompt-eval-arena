@@ -182,5 +182,58 @@ h1 { font: 600 clamp(32px, 4vw, 45px)/1.07 'Space Grotesk', sans-serif; letter-s
 footer { display: flex; justify-content: space-between; color: #969c94; font-size: 10px; padding: 34px 2px 0; }
 .loading-line { padding: 12px 8px; color: var(--muted); font-size: 11px; }
 .empty-inline { color: var(--muted); font-size: 11px; padding: 12px 0; }
+.result-actions, .blind-export { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.blind-section { max-width: 1240px; margin: 34px auto 0; }
+.blind-heading { align-items: center; margin: 0 2px 16px; }
+.blind-heading h2 { margin-bottom: 6px; }
+.blind-heading .subtle { margin: 0; }
+.blind-panel, .blind-results { padding: 20px; }
+.blind-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-bottom: 16px; }
+.blind-controls label, .blind-results-head label { color: var(--muted); font-size: 11px; }
+.blind-controls select, .blind-results-head select { min-width: 140px; height: 32px; border: 1px solid var(--line); border-radius: 6px; padding: 0 9px; color: #30362f; background: white; font-size: 11px; }
+.blind-controls label[for="blind-comparison"] { margin-left: 8px; }
+.blind-progress { margin-left: auto; color: #687066; font: 10px 'DM Mono', monospace; }
+.blind-answer-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.blind-answer { min-width: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: white; }
+.blind-answer-label { padding: 10px 12px; border-bottom: 1px solid #eff0ed; color: #455047; background: #fafbf9; font-size: 11px; font-weight: 700; }
+.blind-answer pre { max-height: 360px; min-height: 110px; overflow: auto; margin: 0; padding: 14px; color: #343c34; white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.6 'DM Mono', monospace; }
+.blind-vote { width: 100%; border-radius: 0; border: 0; border-top: 1px solid #eff0ed; }
+.blind-vote.selected { color: var(--green); background: var(--green-pale); }
+.blind-tie-actions { display: flex; justify-content: center; gap: 8px; margin-top: 12px; }
+.blind-tie-actions .secondary-button { min-height: 34px; }
+.blind-message { min-height: 16px; margin: 10px 0 0; color: var(--red); font-size: 11px; }
+.blind-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 4px; }
+.blind-footer .primary-button { white-space: nowrap; }
+.blind-results-head { display: flex; justify-content: space-between; align-items: start; gap: 15px; margin-bottom: 14px; }
+.blind-results-head h3 { margin-bottom: 4px; font: 600 16px/1.2 'Space Grotesk', sans-serif; }
+.blind-results-head p { margin: 0; color: var(--muted); font-size: 11px; }
+.blind-results-head label { display: grid; gap: 5px; }
+.blind-table-wrap { overflow-x: auto; }
+.blind-ranking-note { margin: 0 0 10px; color: var(--muted); font-size: 11px; }
+.blind-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 11px; }
+.blind-table th, .blind-table td { padding: 10px; border-bottom: 1px solid #eef0ec; white-space: nowrap; }
+.blind-table thead { color: #8c928a; font: 500 9px 'DM Mono', monospace; text-transform: uppercase; }
+.blind-table tbody th { font-size: 11px; font-weight: 700; }
+.blind-inspection-title { margin: 22px 0 10px; font: 600 15px 'Space Grotesk', sans-serif; }
+.blind-revealed { display: grid; gap: 12px; }
+.revealed-comparison { border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+.revealed-comparison-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
+.revealed-comparison-head h4 { margin: 0; font-size: 12px; }
+.revealed-votes { display: flex; flex-wrap: wrap; gap: 8px; color: #687066; font-size: 10px; }
+.revealed-votes strong { color: #39423a; text-transform: capitalize; }
+@media (max-width: 650px) {
+  .blind-section { margin: 24px 16px 0; }
+  .result-actions { width: 100%; }
+  .result-actions .secondary-button { flex: 1; }
+  .blind-panel, .blind-results { padding: 15px 12px; }
+  .blind-controls { align-items: start; }
+  .blind-controls label { width: calc(50% - 7px); }
+  .blind-controls select { width: calc(50% - 7px); }
+  .blind-controls label[for="blind-comparison"] { margin-left: 0; }
+  .blind-progress { flex-basis: 100%; margin-left: 0; }
+  .blind-answer-grid { grid-template-columns: 1fr; }
+  .blind-footer, .blind-results-head { align-items: stretch; flex-direction: column; }
+  .blind-footer .primary-button { width: 100%; }
+}
 @media (max-width: 900px) { .setup-grid { grid-template-columns: 230px minmax(0,1fr); gap: 20px; } .variants { grid-template-columns: 1fr; } .variant-prompt { min-height: 110px; } .results-grid { grid-template-columns: 1fr; } }
 @media (max-width: 650px) { .topbar { padding: 0 18px; } .top-meta { font-size: 0; } .top-meta span:not(.live-dot) { display: none; } .top-meta a { font-size: 12px; } main { padding: 34px 16px 18px; } .hero { align-items: start; gap: 15px; padding-bottom: 25px; } .hero-stat { min-width: auto; padding: 8px 10px; } .hero-stat-icon { display: none; } .hero-stat strong { font-size: 15px; } .hero-stat small { font-size: 9px; white-space: nowrap; } .setup-panel { padding: 18px 15px; } .section-head { flex-direction: column; gap: 9px; } .setup-grid { grid-template-columns: 1fr; gap: 22px; } .case-list { max-height: 180px; } .variants { grid-template-columns: 1fr; } .run-row { align-items: start; flex-direction: column; } .primary-button { width: 100%; } .results-heading { flex-direction: row; align-items: center; } .export-button { padding: 0 10px; min-height: 34px; font-size: 10px; } .leaderboard-panel, .inspect-panel { padding: 16px 13px; } .case-editor { padding: 16px 13px; } .editor-grid { grid-template-columns: 1fr; } .editor-grid .wide { grid-column: auto; } .editor-footer { align-items: start; flex-direction: column; } .context-grid { grid-template-columns: 1fr; } .answer-grid { grid-template-columns: 1fr; } .answer-head { align-items: start; flex-direction: column; } .answer-actions { width: 100%; justify-content: space-between; } footer { gap: 10px; flex-direction: column; } }

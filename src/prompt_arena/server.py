@@ -7,9 +7,11 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
 
-from .conversation import ConversationRunner, load_scenario
+from .conversation import ConversationRunner as ScenarioConversationRunner
+from .conversation import load_scenario
 from .dataset import clone_result_case
-from .runner import ConversationRunner, EvaluationRunner, load_cases
+from .runner import ConversationRunner as ConversationRunRunner
+from .runner import EvaluationRunner, load_cases
 from .templates import load_templates
 
 
@@ -158,8 +160,9 @@ def load_conversation_scenarios(directory: Path) -> list[dict[str, Any]]:
     return scenarios
 
 
-def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversation_runner: ConversationRunner | None = None):
-    conversation_runner = conversation_runner or ConversationRunner(config, config["storage_path"])
+def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversation_runner: ScenarioConversationRunner | None = None):
+    conversation_runner = conversation_runner or ScenarioConversationRunner(config, config["storage_path"])
+    conversations = ConversationRunRunner(config, config["storage_path"])
     scenarios = load_conversation_scenarios(config["conversation_scenarios_path"])
     scenarios_by_id = {scenario["id"]: scenario for scenario in scenarios}
 
@@ -228,8 +231,10 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     self._json(404, {"error": "Not found"})
                 elif target.is_file():
                     kind = "text/html; charset=utf-8" if target.suffix == ".html" else "text/plain; charset=utf-8"
-                    if target.suffix == ".css": kind = "text/css; charset=utf-8"
-                    if target.suffix == ".js": kind = "text/javascript; charset=utf-8"
+                    if target.suffix == ".css":
+                        kind = "text/css; charset=utf-8"
+                    if target.suffix == ".js":
+                        kind = "text/javascript; charset=utf-8"
                     self._send(200, target.read_bytes(), kind)
                 else:
                     self._json(404, {"error": "Not found"})
@@ -375,7 +380,7 @@ def serve(config_path: Path) -> None:
     config, _ = load_config(config_path)
     cases = load_cases(config["cases_path"])
     runner = EvaluationRunner(config, cases, config["storage_path"])
-    conversation_runner = ConversationRunner(config, config["storage_path"])
+    conversation_runner = ScenarioConversationRunner(config, config["storage_path"])
     host = config.get("server", {}).get("host", "127.0.0.1")
     port = int(config.get("server", {}).get("port", 8000))
     server = ThreadingHTTPServer((host, port), create_handler(config, runner, conversation_runner))

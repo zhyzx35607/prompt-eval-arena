@@ -7,8 +7,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .providers import Provider, ProviderError
 from prompt_eval_arena.regression_baselines import BaselineStore, compare_evaluations
+
+from .providers import Provider, ProviderError
 from .scoring import score_response
 from .templates import render_template
 
@@ -171,7 +172,8 @@ class EvaluationRunner:
     def run(self, variants: list[dict[str, str]], case_ids: list[str] | None = None,
             tags: list[str] | None = None, tag_match: str = "any", *,
             case_snapshots: list[dict[str, Any]] | None = None, model: str | None = None,
-            baseline_id: str | None = None, baseline_name: str | None = None) -> dict[str, Any]:
+            baseline_id: str | None = None, baseline_name: str | None = None,
+            dataset_id: str | None = None) -> dict[str, Any]:
         if not isinstance(variants, list) or not variants:
             raise ValueError("Add at least one prompt variant")
         if any(not isinstance(item, dict) or any(not isinstance(item.get(key), str) or not item[key].strip()
@@ -205,14 +207,14 @@ class EvaluationRunner:
                 row = {"case_id": case["id"], "input": case.get("input"), "expected": case.get("expected"),
                        "tags": list(case.get("tags", [])), "case": case, "prompt": prompt}
                 try:
-                    response, latency_ms, usage = provider.generate_with_usage([{"role": "user", "content": prompt}])
+                    response, latency_ms, usage = provider.generate_messages([{"role": "user", "content": prompt}])
                 except ProviderError as error:
                     rows.append(row | {"response": "", "latency_ms": None, "input_tokens": None, "output_tokens": None,
                                        "checks": [], "passed": False, "error": str(error)})
                     continue
                 checks = score_response(response, case["checks"])
                 rows.append(row | {"response": response, "latency_ms": round(latency_ms, 1),
-                                   "input_tokens": usage["input_tokens"], "output_tokens": usage["output_tokens"], "checks": checks,
+                                   "input_tokens": usage["prompt_tokens"], "output_tokens": usage["completion_tokens"], "checks": checks,
                                    "passed": all(check["passed"] for check in checks)})
             successful = [row for row in rows if row["latency_ms"] is not None]
             passing = sum(row["passed"] for row in rows)
@@ -236,6 +238,8 @@ class EvaluationRunner:
         if baseline_id:
             evaluation["baseline_id"] = baseline_id
             evaluation["baseline_name"] = baseline_name
+        if dataset_id:
+            evaluation["dataset_id"] = dataset_id
         path = self.storage_dir / f"{evaluation['id']}.json"
         pending = path.with_suffix(".tmp")
         pending.write_text(json.dumps(evaluation, ensure_ascii=False, indent=2), encoding="utf-8")

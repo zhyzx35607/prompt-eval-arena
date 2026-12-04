@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Failure review — Prompt Arena</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/failure-workbench.css">
+  <script src="/failure-workbench.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Prompt Arena home"><span class="brand-mark">P</span><span>prompt arena</span></a>
+    <div class="top-meta">
+      <span class="live-dot"></span><span id="provider-label">Connecting to runner…</span>
+      <span class="top-divider"></span><a href="/">Prompt shootouts</a><a class="active-link" href="/failure-workbench.html">Failure review</a>
+    </div>
+  </header>
+
+  <main class="failure-main">
+    <section class="failure-hero">
+      <div>
+        <p class="eyebrow">PROMPT EVALUATION WORKBENCH / FAILURE REVIEW</p>
+        <h1>Turn weak answers into better cases.</h1>
+        <p class="intro">Open a saved run, label the failure, and write the reference answer you want future prompts to meet.</p>
+      </div>
+      <a class="secondary-button" href="/">← Back to prompt shootouts</a>
+    </section>
+
+    <section class="panel failure-review-panel">
+      <div class="failure-toolbar">
+        <div class="failure-run-select">
+          <label for="failure-run">Saved evaluation</label>
+          <select id="failure-run"><option value="">Loading saved runs…</option></select>
+          <button class="secondary-button" id="open-failure-run" type="button">Open run</button>
+        </div>
+        <p class="failure-run-meta" id="failure-run-meta">Select a saved run to review its answers.</p>
+      </div>
+
+      <div class="failure-filters" aria-label="Filter saved answers">
+        <label>Case<input id="filter-case" type="search" placeholder="Find case or input text"></label>
+        <label>Score
+          <select id="filter-score"><option value="all">Any score</option><option value="failed">Failed checks</option><option value="passed">All checks passed</option></select>
+        </label>
+        <label>Minimum score<input id="filter-min-score" type="number" min="0" max="1" step="0.05" placeholder="0.00"></label>
+        <label>Model<select id="filter-model"><option value="">All models</option></select></label>
+        <label>Category<select id="filter-category"><option value="">All categories</option><option value="__unassigned">Unassigned</option></select></label>
+      </div>
+
+      <div class="failure-summary-row">
+        <span id="failure-count">No answers loaded</span>
+        <span class="subtle">Select answers to include, assign a category, and edit the reference.</span>
+      </div>
+      <div class="failure-answer-list" id="failure-answer-list" aria-live="polite">
+        <div class="empty-inline">Choose a saved run to start reviewing.</div>
+      </div>
+
+      <div class="failure-save-row">
+        <label class="failure-dataset-name">Repair dataset name<input id="dataset-name" maxlength="100" placeholder="e.g. Billing answer repairs"></label>
+        <span class="run-note" id="selected-failure-count">0 answers selected</span>
+        <button class="primary-button" id="save-failure-dataset" type="button" disabled>Save repair dataset</button>
+      </div>
+      <div class="error-banner" id="failure-error" role="alert" hidden></div>
+      <div class="failure-saved-dataset" id="saved-dataset-result" hidden></div>
+    </section>
+
+    <section class="panel saved-datasets-panel">
+      <div class="panel-title-row"><div><h2>Saved repair datasets</h2><p>Export a JSONL file or load the dataset into the regular evaluation screen.</p></div></div>
+      <div class="saved-dataset-list" id="saved-dataset-list"><div class="loading-line">Loading datasets…</div></div>
+    </section>
+  </main>
+</body>
+</html>

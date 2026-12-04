@@ -7,9 +7,19 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
 
-from .conversation import ConversationRunner, load_scenario
+from prompt_eval_arena.blind_judging import BlindJudgingStore
+from prompt_eval_arena.failure_workbench import (
+    build_repair_cases,
+    list_datasets,
+    load_dataset,
+    save_dataset,
+)
+
+from .conversation import ConversationRunner as ScenarioConversationRunner
+from .conversation import load_scenario
 from .dataset import clone_result_case
-from .runner import ConversationRunner, EvaluationRunner, load_cases
+from .runner import ConversationRunner as LegacyConversationRunner
+from .runner import EvaluationRunner, load_cases
 from .templates import load_templates
 
 
@@ -43,6 +53,7 @@ def load_config(config_path: Path) -> tuple[dict[str, Any], Path]:
     config["templates_path"] = resolve("templates_dir", "examples/templates")
     config["conversation_scenarios_path"] = resolve("conversation_scenarios_dir", "examples/conversation_scenarios")
     config["storage_path"] = resolve("storage_dir", ".prompt-arena/results")
+    config["failure_workbench_path"] = resolve("failure_workbench_dir", ".prompt-arena/failure-workbench")
     config.setdefault("provider", {})
     return config, config_path.resolve()
 
@@ -158,8 +169,10 @@ def load_conversation_scenarios(directory: Path) -> list[dict[str, Any]]:
     return scenarios
 
 
-def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversation_runner: ConversationRunner | None = None):
-    conversation_runner = conversation_runner or ConversationRunner(config, config["storage_path"])
+def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversation_runner: ScenarioConversationRunner | None = None):
+    conversation_runner = conversation_runner or ScenarioConversationRunner(config, config["storage_path"])
+    conversations = LegacyConversationRunner(config, config["storage_path"])
+    blind_judging = BlindJudgingStore(config["storage_path"])
     scenarios = load_conversation_scenarios(config["conversation_scenarios_path"])
     scenarios_by_id = {scenario["id"]: scenario for scenario in scenarios}
 
@@ -193,6 +206,23 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                 self._json(200, load_templates(config["templates_path"]))
             elif path == "/api/evaluations":
                 self._json(200, runner.list_evaluations())
+            elif path == "/api/budget-picker":
+                self._json(200, {"cases": runner.cases, "evaluations": runner.list_saved_evaluations()})
+            elif path == "/api/failure-workbench/datasets":
+                self._json(200, list_datasets(config["failure_workbench_path"]))
+            elif path.startswith("/api/failure-workbench/datasets/"):
+                dataset_route = path.removeprefix("/api/failure-workbench/datasets/")
+                try:
+                    if dataset_route.endswith(".jsonl"):
+                        dataset_id = dataset_route.removesuffix(".jsonl")
+                        dataset = load_dataset(config["failure_workbench_path"], dataset_id)
+                        body = "".join(json.dumps(case, ensure_ascii=False) + "\n" for case in dataset["cases"])
+                        self._send(200, body.encode("utf-8"), "application/x-ndjson; charset=utf-8",
+                                   f"{dataset_id}.jsonl")
+                    else:
+                        self._json(200, load_dataset(config["failure_workbench_path"], dataset_route))
+                except ValueError as error:
+                    self._json(404, {"error": str(error)})
             elif path == "/api/conversation-scenarios":
                 self._json(200, scenarios)
             elif path == "/api/conversations":
@@ -311,6 +341,24 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                 except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
                     self._json(400, {"error": str(error)})
                 return
+            if path == "/api/failure-workbench/datasets":
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if not isinstance(payload, dict):
+                        raise TypeError("Request body must be a JSON object")
+                    evaluation_id = payload.get("evaluation_id")
+                    if not isinstance(evaluation_id, str) or not evaluation_id:
+                        raise ValueError("Choose a saved evaluation")
+                    evaluation = runner.get_evaluation(evaluation_id)
+                    if evaluation is None:
+                        self._json(404, {"error": "Evaluation not found"})
+                        return
+                    cases = build_repair_cases(evaluation, payload.get("reviews"))
+                    dataset = save_dataset(config["failure_workbench_path"], payload.get("name", "Failure repairs"), cases)
+                    self._json(201, load_dataset(config["failure_workbench_path"], dataset["id"]))
+                except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+                    self._json(400, {"error": str(error)})
+                return
             if path == "/api/conversations":
                 try:
                     payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
@@ -334,7 +382,27 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                 if not isinstance(payload, dict):
                     raise TypeError("Request body must be a JSON object")
                 variants = payload.get("variants", payload.get("prompt_variants", []))
-                result = runner.run(variants, payload.get("case_ids"), payload.get("tags"), payload.get("tag_match", "any"))
+                dataset_id = payload.get("dataset_id")
+                if dataset_id is not None:
+                    if not isinstance(dataset_id, str) or not dataset_id:
+                        raise ValueError("Choose a saved repair dataset")
+                    if payload.get("tags"):
+                        raise ValueError("Choose cases from the repair dataset")
+                    dataset = load_dataset(config["failure_workbench_path"], dataset_id)
+                    cases = dataset["cases"]
+                    case_ids = payload.get("case_ids")
+                    if case_ids is not None:
+                        if not isinstance(case_ids, list) or any(not isinstance(case_id, str) for case_id in case_ids):
+                            raise ValueError("case_ids must be a list of case ids")
+                        wanted = set(case_ids)
+                        known = {case["id"] for case in cases}
+                        unknown = wanted - known
+                        if unknown:
+                            raise ValueError(f"Unknown case ids: {', '.join(sorted(unknown))}")
+                        cases = [case for case in cases if case["id"] in wanted]
+                    result = runner.run(variants, case_snapshots=cases, dataset_id=dataset_id)
+                else:
+                    result = runner.run(variants, payload.get("case_ids"), payload.get("tags"), payload.get("tag_match", "any"))
                 self._json(201, result)
             except (ValueError, KeyError, json.JSONDecodeError) as error:
                 self._json(400, {"error": str(error)})
@@ -375,7 +443,7 @@ def serve(config_path: Path) -> None:
     config, _ = load_config(config_path)
     cases = load_cases(config["cases_path"])
     runner = EvaluationRunner(config, cases, config["storage_path"])
-    conversation_runner = ConversationRunner(config, config["storage_path"])
+    conversation_runner = ScenarioConversationRunner(config, config["storage_path"])
     host = config.get("server", {}).get("host", "127.0.0.1")
     port = int(config.get("server", {}).get("port", 8000))
     server = ThreadingHTTPServer((host, port), create_handler(config, runner, conversation_runner))

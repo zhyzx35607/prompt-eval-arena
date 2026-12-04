@@ -1,5 +1,5 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { config: {}, cases: [], templates: [], evaluations: [], scenarios: [], conversations: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, conversationResult: null, conversationVariants: [], editingCase: null, editorIsNew: false };
+const state = { config: {}, cases: [], templates: [], evaluations: [], scenarios: [], conversations: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, conversationResult: null, conversationVariants: [], editingCase: null, editorIsNew: false, datasetId: '' };
 const draftKey = 'prompt-arena-variants-v1';
 const conversationDraftKey = 'prompt-arena-conversation-variants-v1';
 const starterPrompt = 'Extract the requested fields from this record. Return only valid JSON.\n\nRecord:\n{{input.text}}';
@@ -1422,10 +1422,17 @@ async function load() {
     state.evaluations = Array.isArray(evaluations) ? evaluations : [];
     state.scenarios = Array.isArray(scenarios) ? scenarios : scenarios.scenarios || [];
     state.conversations = Array.isArray(conversations) ? conversations : conversations.conversations || [];
+    const requestedDatasetId = new URLSearchParams(location.search).get('dataset');
+    if (requestedDatasetId) {
+      const dataset = await api(`/api/failure-workbench/datasets/${encodeURIComponent(requestedDatasetId)}`);
+      state.cases = Array.isArray(dataset.cases) ? dataset.cases : [];
+      state.datasetId = dataset.id;
+    }
     state.selected = new Set(state.cases.map((item) => item.id));
     const providerName = [config.provider, config.model].filter(Boolean).join(' · ');
     $('#provider-label').textContent = providerName || 'Runner connected';
-    $('#config-summary').innerHTML = `<span class="config-badge">${escapeHTML(config.provider || 'provider')} / ${escapeHTML(config.model || 'model')}</span>`;
+    const datasetBadge = state.datasetId ? ' · Repair dataset loaded' : '';
+    $('#config-summary').innerHTML = `<span class="config-badge">${escapeHTML(config.provider || 'provider')} / ${escapeHTML(config.model || 'model')}${escapeHTML(datasetBadge)}</span>`;
     renderCases();
     renderSavedEvaluations();
     renderSavedConversationRuns();
@@ -1568,7 +1575,8 @@ $('#run-button').addEventListener('click', async () => {
   $('#progress-label').textContent = `Running ${variants.length} prompts across ${selectedIds.length} cases. Waiting for real model responses…`;
   try {
     const request = { variants, case_ids: selectedIds };
-    if (state.tagFilter.size) request.tags = [...state.tagFilter];
+    if (state.datasetId) request.dataset_id = state.datasetId;
+    if (state.tagFilter.size && !state.datasetId) request.tags = [...state.tagFilter];
     const result = await api('/api/evaluations', { method: 'POST', body: JSON.stringify(request) });
     renderResult(result);
     $('#results-section').scrollIntoView({ behavior: 'smooth', block: 'start' });

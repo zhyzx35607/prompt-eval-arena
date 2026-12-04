@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
 
+from prompt_eval_arena.blind_judging.store import BlindJudgingStore
+
 from .conversation import ConversationRunner as ScenarioConversationRunner
 from .conversation import load_scenario
 from .dataset import clone_result_case
@@ -102,8 +104,22 @@ def export_report(evaluation: dict[str, Any]) -> str:
 def export_conversation_report(evaluation: dict[str, Any]) -> str:
     escape = html.escape
     variants = evaluation.get("variants", [])
+
+    def token_counts(usage: dict[str, Any] | None) -> str:
+        if not usage or usage.get("total_tokens") is None:
+            return "Token usage not reported"
+        prompt = usage.get("prompt_tokens")
+        completion = usage.get("completion_tokens")
+        total = usage["total_tokens"]
+        if prompt is None or completion is None:
+            return f"{total} total tokens"
+        return f"{prompt} prompt + {completion} completion = {total} total tokens"
+
     leaderboard = "".join(
         f"<tr><td>{escape(item['name'])}</td><td>{item['passed_turns']}/{item['turn_count']} ({item['pass_rate']:.0%})</td>"
+        f"<td>{item.get('check_pass_rate', 0):.0%}</td>"
+        f"<td>{escape(str(item.get('avg_latency_ms')) + ' ms' if item.get('avg_latency_ms') is not None else 'Not measured')}</td>"
+        f"<td>{escape(token_counts(item.get('token_usage')))}</td>"
         f"<td>{escape(str(item.get('model') or evaluation.get('model') or 'Configured model'))}</td></tr>"
         for item in evaluation.get("leaderboard", [])
     )
@@ -117,13 +133,12 @@ def export_conversation_report(evaluation: dict[str, Any]) -> str:
                 f"<li class={'pass' if check['passed'] else 'fail'}>{'PASS' if check['passed'] else 'FAIL'} · "
                 f"{escape(check['type'])}: {escape(check['detail'])}</li>" for check in turn.get("checks", [])
             )
-            usage = (turn.get("token_usage") or {}).get("total_tokens")
-            tokens = f"{usage} tokens" if usage is not None else "Token usage not reported"
+            tokens = token_counts(turn.get("token_usage"))
             latency = f"{turn['latency_ms']} ms" if turn.get("latency_ms") is not None else "Not measured"
             response = turn.get("response") or turn.get("error") or "(empty response)"
             cards.append(
                 f"<article><h3>{escape(variant['name'])} — {'PASS' if turn.get('passed') else 'FAIL'}</h3>"
-                f"<p>{latency} · {escape(tokens)} · {escape(str(variant.get('model') or evaluation.get('model') or 'Configured model'))}</p>"
+                f"<p>{escape(latency)} · {escape(tokens)} · {escape(str(variant.get('model') or evaluation.get('model') or 'Configured model'))}</p>"
                 f"<h4>Assistant</h4><pre>{escape(response)}</pre><ul>{checks}</ul></article>"
             )
         turns.append(
@@ -140,7 +155,7 @@ def export_conversation_report(evaluation: dict[str, Any]) -> str:
         ".comparison{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:1rem}"
         ".pass{color:#087443}.fail{color:#b42318}</style></head><body>"
         f"<h1>{escape(title)}</h1><p>Model: {escape(evaluation.get('model', 'Configured model'))} · {escape(evaluation.get('created_at', ''))}</p>"
-        f"<h2>Overall results</h2><table><thead><tr><th>Prompt</th><th>Passing turns</th><th>Model</th></tr></thead><tbody>{leaderboard}</tbody></table>"
+        f"<h2>Overall results</h2><table><thead><tr><th>Prompt</th><th>Passing turns</th><th>Passing checks</th><th>Average latency</th><th>Token usage</th><th>Model</th></tr></thead><tbody>{leaderboard}</tbody></table>"
         f"{''.join(turns)}</body></html>"
     )
 
@@ -163,6 +178,7 @@ def load_conversation_scenarios(directory: Path) -> list[dict[str, Any]]:
 def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversation_runner: ScenarioConversationRunner | None = None):
     conversation_runner = conversation_runner or ScenarioConversationRunner(config, config["storage_path"])
     conversations = ConversationRunRunner(config, config["storage_path"])
+    blind_judging = BlindJudgingStore(config["storage_path"])
     scenarios = load_conversation_scenarios(config["conversation_scenarios_path"])
     scenarios_by_id = {scenario["id"]: scenario for scenario in scenarios}
 
@@ -196,6 +212,19 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                 self._json(200, load_templates(config["templates_path"]))
             elif path == "/api/evaluations":
                 self._json(200, runner.list_evaluations())
+            elif path == "/api/conversation-runs":
+                self._json(200, conversations.list_runs())
+            elif path.startswith("/api/conversation-runs/") and path.endswith("/transcript.json"):
+                run_id = path[len("/api/conversation-runs/"):-len("/transcript.json")].strip("/")
+                result = conversations.get_run(run_id)
+                if result is None:
+                    self._json(404, {"error": "Conversation run not found"})
+                else:
+                    self._send(200, json.dumps(result, ensure_ascii=False, indent=2).encode("utf-8"),
+                               "application/json; charset=utf-8", f"prompt-arena-conversation-{run_id}.json")
+            elif path.startswith("/api/conversation-runs/"):
+                result = conversations.get_run(path.rsplit("/", 1)[-1])
+                self._json(200, result) if result else self._json(404, {"error": "Conversation run not found"})
             elif path == "/api/conversation-scenarios":
                 self._json(200, scenarios)
             elif path == "/api/conversations":

@@ -1,9 +1,17 @@
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from threading import Thread
 from typing import ClassVar
 
 from prompt_arena.conversation import ConversationRunner, load_scenario
+
+
+def test_bundled_conversation_scenarios_are_valid_and_have_scored_turns():
+    examples = Path(__file__).resolve().parents[1] / "examples/conversation_scenarios"
+    scenarios = [load_scenario(path) for path in sorted(examples.glob("*.yaml"))]
+    assert {scenario["id"] for scenario in scenarios} == {"support-correction", "writing-correction"}
+    assert all(turn["checks"] for scenario in scenarios for turn in scenario["turns"])
 
 
 class ChatHandler(BaseHTTPRequestHandler):

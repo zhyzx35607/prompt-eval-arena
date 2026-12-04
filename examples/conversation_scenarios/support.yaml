@@ -1,0 +1,38 @@
+id: support-correction
+title: Support reply keeps a corrected order number
+system_prompt: >-
+  You are a concise, empathetic customer-support assistant. Use the customer's
+  latest correction when facts conflict, carry forward earlier details, and do
+  not ask for information the customer already supplied. Give practical next steps
+  without promising an unapproved refund or replacement.
+turns:
+  - id: report
+    user: >-
+      My headphones order is 4812 and the box arrived empty. What should I do?
+    checks:
+      - type: regex
+        pattern: "4812"
+        ignore_case: true
+      - type: regex
+        pattern: "empty|missing"
+        ignore_case: true
+  - id: correction
+    user: >-
+      Correction: the order number is 4182, not 4812. Please keep the empty-box
+      problem in mind.
+    checks:
+      - type: contains
+        value: "4182"
+      - type: regex
+        pattern: "empty|missing"
+        ignore_case: true
+  - id: next-step
+    user: >-
+      Summarize the corrected case and give me the next step. Do not ask me for
+      the order number again.
+    checks:
+      - type: contains
+        value: "4182"
+      - type: regex
+        pattern: "empty|missing"
+        ignore_case: true

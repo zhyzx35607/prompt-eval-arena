@@ -134,7 +134,7 @@ function renderConversationSavedRuns() {
   select.innerHTML = `<option value="">Choose a saved conversation…</option>${[...state.conversations].sort((a, b) => (b.created_at || '').localeCompare(a.created_at || '')).map((item) => {
     const date = item.created_at ? new Date(item.created_at).toLocaleString() : 'saved run';
     const title = item.scenario?.title || item.scenario_title || item.title || 'Conversation';
-    const count = item.variant_count || item.variants?.length || 0;
+    const count = item.variant_count || item.variants?.length || item.variant_names?.length || 0;
     return `<option value="${escapeHTML(item.id)}">${escapeHTML(date)} · ${escapeHTML(title)} · ${count} ${count === 1 ? 'variant' : 'variants'}</option>`;
   }).join('')}`;
 }
@@ -320,9 +320,10 @@ function renderLeaderboard(result) {
 }
 
 function turnTokenSummary(turn) {
-  const prompt = turn.prompt_tokens;
-  const completion = turn.completion_tokens;
-  const total = turn.total_tokens ?? ((prompt != null && completion != null) ? Number(prompt) + Number(completion) : null);
+  const usage = turn.token_usage || turn;
+  const prompt = usage.prompt_tokens;
+  const completion = usage.completion_tokens;
+  const total = usage.total_tokens ?? ((prompt != null && completion != null) ? Number(prompt) + Number(completion) : null);
   if (total == null && prompt == null && completion == null) return 'Tokens not reported';
   const parts = [];
   if (prompt != null) parts.push(`${prompt} in`);
@@ -342,19 +343,21 @@ function renderConversationResult(result) {
   const date = result.created_at ? new Date(result.created_at).toLocaleString() : 'just now';
   $('#conversation-result-title').textContent = scenario.title ? `${scenario.title} transcripts` : 'Transcript comparison';
   $('#conversation-run-meta').textContent = `${result.model || state.config.model || 'Configured model'} · ${result.variants?.length || 0} variants · ${date}`;
+  $('#conversation-export-link').href = `/api/conversations/${encodeURIComponent(result.id)}/report.html`;
   const variants = result.variants || [];
   const summaries = variants.map((variant) => {
     const rate = Number(variant.pass_rate ?? (variant.turn_count ? variant.passed_turns / variant.turn_count : 0));
     const turns = variant.turns || [];
-    const totalTokens = turns.reduce((total, turn) => total + Number(turn.total_tokens || 0), 0);
+    const totalTokens = turns.reduce((total, turn) => total + Number((turn.token_usage || turn).total_tokens || 0), 0);
+    const measuredTokens = turns.some((turn) => (turn.token_usage || turn).total_tokens != null);
     const latency = turns.reduce((total, turn) => total + Number(turn.latency_ms || 0), 0);
-    return { ...variant, rate, totalTokens, latency };
+    return { ...variant, rate, totalTokens, measuredTokens, latency };
   }).sort((a, b) => b.rate - a.rate || a.latency - b.latency);
   $('#conversation-leaderboard').innerHTML = `<div class="conversation-leaderboard-heading"><div><strong>Scenario score</strong><span>Pass rate across all scored turns</span></div><strong>Tokens and time</strong></div>${summaries.map((variant, index) => {
     const passed = Number(variant.passed_turns || 0);
     const count = Number(variant.turn_count || (variant.turns || []).length);
     const percent = Math.max(0, Math.min(100, variant.rate <= 1 ? variant.rate * 100 : variant.rate));
-    return `<div class="conversation-score-row"><div class="conversation-score-name"><span class="rank">${index === 0 ? '★' : index + 1}</span><strong>${escapeHTML(variant.name)}</strong><span class="status-pill ${percent === 100 ? 'pass' : 'fail'}">${passed}/${count} turns · ${displayRate(variant.rate)}</span></div><div class="conversation-score-meta"><span>${variant.totalTokens ? `${variant.totalTokens} tokens` : 'Token usage unavailable'}</span><span>${displayLatency(variant.latency_ms ?? variant.avg_latency_ms ?? variant.latency)}</span></div><div class="score-track"><div class="score-fill" style="width:${percent}%"></div></div></div>`;
+    return `<div class="conversation-score-row"><div class="conversation-score-name"><span class="rank">${index === 0 ? '★' : index + 1}</span><strong>${escapeHTML(variant.name)}</strong><span class="status-pill ${percent === 100 ? 'pass' : 'fail'}">${passed}/${count} turns · ${displayRate(variant.rate)}</span></div><div class="conversation-score-meta"><span>${variant.measuredTokens ? `${variant.totalTokens} tokens` : 'Token usage unavailable'}</span><span>${displayLatency(variant.latency_ms ?? variant.avg_latency_ms ?? variant.latency)}</span></div><div class="score-track"><div class="score-fill" style="width:${percent}%"></div></div></div>`;
   }).join('')}`;
   $('#transcript-grid').innerHTML = variants.map((variant) => {
     const turns = variant.turns || [];

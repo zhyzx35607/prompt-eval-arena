@@ -63,6 +63,29 @@ uv run prompt-arena run --config examples/ollama.yaml \
 
 Replace the example evaluation and case IDs with those from a saved run. Repeat `--tag` to select more tags; by default cases matching any selected tag are included. Use `--tag-match all` when a case must carry every selected tag. The run output includes its selected case IDs and evaluation ID.
 
+## Compare prompts across conversations
+
+Conversation scenarios are readable YAML files in `examples/conversation_scenarios`. Each one defines a system prompt, ordered user turns, and checks for each answer. The support example corrects an order number in a later turn; the writing-assistant example revises a quantity. Run a scenario from the CLI with two system-prompt versions:
+
+```sh
+uv run prompt-arena run-conversation --config examples/ollama.yaml \
+  --scenario examples/conversation_scenarios/support.yaml \
+  --variant Concise=examples/conversation_prompts/support_concise.txt \
+  --variant Empathetic=examples/conversation_prompts/support_empathetic.txt
+```
+
+Each prompt variant gets an independent conversation history. Repeat `--model` to compare configured provider models against the same prompts; Prompt Arena runs every prompt/model combination. The command prints a conversation result ID. In the browser workspace, choose **Conversations**, select a scenario, edit the prompt variants, and run it. Saved conversations show side-by-side transcripts, per-turn checks, overall scores, measured latency, and token usage reported by the provider. Reopen a conversation from the saved-run list or its result link. Providers that omit usage data are shown as not reporting token counts.
+
+Scenario files require a unique `id`, a `title`, a `system_prompt`, and at least one turn. Each turn has an `id`, `user` message, and one or more checks using the same `exact`, `contains`, `regex`, and `json_parse` checks as regular evaluation cases. The browser loads YAML files from `examples/conversation_scenarios` by default; set `conversation_scenarios_dir` in your config to use another folder.
+
+With a configured live provider, run the conversation smoke through the same HTTP endpoints used by the workspace:
+
+```sh
+python scripts/smoke-conversation-scenarios.py --config examples/ollama.yaml
+```
+
+The script runs both support prompt variants, checks that later requests contain earlier turns, reopens the saved result and verifies the exported results page contains the provider's actual answers. It opens the saved HTML report when a browser is available.
+
 ## Development
 
 ```sh

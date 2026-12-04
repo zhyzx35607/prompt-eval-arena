@@ -1,0 +1,34 @@
+id: writing-correction
+title: Writing assistant applies a revised quantity
+system_prompt: >-
+  You are a careful writing assistant. Rewrite the user's message clearly and
+  briefly, preserve all stated facts, and apply corrections from later turns.
+  Do not invent details or retain a value the user has corrected.
+turns:
+  - id: first-draft
+    user: >-
+      Rewrite this as a clear delivery note: We need 14 cartons by Friday.
+    checks:
+      - type: contains
+        value: "14"
+      - type: regex
+        pattern: "Friday"
+        ignore_case: true
+  - id: correction
+    user: >-
+      Correction: make that 18 cartons, not 14. Keep the Friday delivery date.
+    checks:
+      - type: contains
+        value: "18"
+      - type: regex
+        pattern: "Friday"
+        ignore_case: true
+  - id: final-version
+    user: >-
+      Give me the final one-sentence version with the corrected quantity and date.
+    checks:
+      - type: contains
+        value: "18"
+      - type: regex
+        pattern: "Friday"
+        ignore_case: true

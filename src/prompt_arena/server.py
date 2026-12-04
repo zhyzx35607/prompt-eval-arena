@@ -1,12 +1,13 @@
 """HTTP interface and browser app for Prompt Arena."""
 
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import html
 import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlparse
 from typing import Any
+from urllib.parse import unquote, urlparse
 
+from .conversation import ConversationRunner, load_scenario
 from .dataset import clone_result_case
 from .runner import EvaluationRunner, load_cases
 from .templates import load_templates
@@ -40,12 +41,15 @@ def load_config(config_path: Path) -> tuple[dict[str, Any], Path]:
 
     config["cases_path"] = resolve("cases", "examples/cases/extraction.jsonl")
     config["templates_path"] = resolve("templates_dir", "examples/templates")
+    config["conversation_scenarios_path"] = resolve("conversation_scenarios_dir", "examples/conversation_scenarios")
     config["storage_path"] = resolve("storage_dir", ".prompt-arena/results")
     config.setdefault("provider", {})
     return config, config_path.resolve()
 
 
 def export_report(evaluation: dict[str, Any]) -> str:
+    if evaluation.get("type") == "conversation":
+        return export_conversation_report(evaluation)
     escape = html.escape
 
     def latency(value: float | None) -> str:
@@ -93,7 +97,72 @@ def export_report(evaluation: dict[str, Any]) -> str:
             f"<h2>Prompt templates</h2>{templates}{''.join(sections)}</body></html>")
 
 
-def create_handler(config: dict[str, Any], runner: EvaluationRunner):
+def export_conversation_report(evaluation: dict[str, Any]) -> str:
+    escape = html.escape
+    variants = evaluation.get("variants", [])
+    leaderboard = "".join(
+        f"<tr><td>{escape(item['name'])}</td><td>{item['passed_turns']}/{item['turn_count']} ({item['pass_rate']:.0%})</td>"
+        f"<td>{escape(str(item.get('model') or evaluation.get('model') or 'Configured model'))}</td></tr>"
+        for item in evaluation.get("leaderboard", [])
+    )
+    turns = []
+    scenario_turns = evaluation.get("scenario", {}).get("turns", [])
+    for index, source in enumerate(scenario_turns):
+        cards = []
+        for variant in variants:
+            turn = variant.get("turns", [])[index]
+            checks = "".join(
+                f"<li class={'pass' if check['passed'] else 'fail'}>{'PASS' if check['passed'] else 'FAIL'} · "
+                f"{escape(check['type'])}: {escape(check['detail'])}</li>" for check in turn.get("checks", [])
+            )
+            usage = (turn.get("token_usage") or {}).get("total_tokens")
+            tokens = f"{usage} tokens" if usage is not None else "Token usage not reported"
+            latency = f"{turn['latency_ms']} ms" if turn.get("latency_ms") is not None else "Not measured"
+            response = turn.get("response") or turn.get("error") or "(empty response)"
+            cards.append(
+                f"<article><h3>{escape(variant['name'])} — {'PASS' if turn.get('passed') else 'FAIL'}</h3>"
+                f"<p>{latency} · {escape(tokens)} · {escape(str(variant.get('model') or evaluation.get('model') or 'Configured model'))}</p>"
+                f"<h4>Assistant</h4><pre>{escape(response)}</pre><ul>{checks}</ul></article>"
+            )
+        turns.append(
+            f"<section><h2>{index + 1}. {escape(source['id'])}</h2><h3>User</h3><pre>{escape(source['user'])}</pre>"
+            f"<div class='comparison'>{''.join(cards)}</div></section>"
+        )
+    title = evaluation.get("scenario", {}).get("title", "Conversation scenario")
+    return (
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'>"
+        "<title>Prompt Arena conversation results</title><style>body{font:16px/1.5 system-ui;max-width:1200px;margin:2rem auto;padding:0 1rem;color:#182230}"
+        "table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccd3dc;padding:.6rem;text-align:left}"
+        "article{border:1px solid #d8dee7;border-radius:8px;padding:1rem;min-width:0}section{margin:2rem 0}"
+        "pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f5f8;padding:.8rem;border-radius:6px}"
+        ".comparison{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:1rem}"
+        ".pass{color:#087443}.fail{color:#b42318}</style></head><body>"
+        f"<h1>{escape(title)}</h1><p>Model: {escape(evaluation.get('model', 'Configured model'))} · {escape(evaluation.get('created_at', ''))}</p>"
+        f"<h2>Overall results</h2><table><thead><tr><th>Prompt</th><th>Passing turns</th><th>Model</th></tr></thead><tbody>{leaderboard}</tbody></table>"
+        f"{''.join(turns)}</body></html>"
+    )
+
+
+def load_conversation_scenarios(directory: Path) -> list[dict[str, Any]]:
+    scenarios = []
+    seen = set()
+    if not directory.is_dir():
+        return scenarios
+    for path in sorted(directory.iterdir()):
+        if path.is_file() and path.suffix.lower() in {".yaml", ".yml"}:
+            scenario = load_scenario(path)
+            if scenario["id"] in seen:
+                raise ValueError(f"Duplicate conversation scenario id: {scenario['id']}")
+            seen.add(scenario["id"])
+            scenarios.append(scenario)
+    return scenarios
+
+
+def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversation_runner: ConversationRunner | None = None):
+    conversation_runner = conversation_runner or ConversationRunner(config, config["storage_path"])
+    scenarios = load_conversation_scenarios(config["conversation_scenarios_path"])
+    scenarios_by_id = {scenario["id"]: scenario for scenario in scenarios}
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
             print(f"{self.log_date_time_string()} {format % args}")
@@ -123,6 +192,21 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner):
                 self._json(200, load_templates(config["templates_path"]))
             elif path == "/api/evaluations":
                 self._json(200, runner.list_evaluations())
+            elif path == "/api/conversation-scenarios":
+                self._json(200, scenarios)
+            elif path == "/api/conversations":
+                self._json(200, conversation_runner.list_conversations())
+            elif path.startswith("/api/conversations/") and path.endswith("/report.html"):
+                conversation_id = path[len("/api/conversations/"):-len("/report.html")].strip("/")
+                evaluation = conversation_runner.get_conversation(conversation_id)
+                if evaluation is None:
+                    self._json(404, {"error": "Conversation result not found"})
+                else:
+                    self._send(200, export_conversation_report(evaluation).encode("utf-8"), "text/html; charset=utf-8",
+                               f"prompt-arena-conversation-{conversation_id}.html")
+            elif path.startswith("/api/conversations/"):
+                evaluation = conversation_runner.get_conversation(path.rsplit("/", 1)[-1])
+                self._json(200, evaluation) if evaluation else self._json(404, {"error": "Conversation result not found"})
             elif path.startswith("/api/evaluations/") and path.endswith("/report.html"):
                 evaluation_id = path[len("/api/evaluations/"):-len("/report.html")].strip("/")
                 evaluation = runner.get_evaluation(evaluation_id)
@@ -157,7 +241,7 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner):
                 try:
                     payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
                     if not isinstance(payload, dict):
-                        raise ValueError("Case must be a JSON object")
+                        raise TypeError("Case must be a JSON object")
                     self._json(201, runner.add_case(payload))
                 except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
                     self._json(400, {"error": str(error)})
@@ -166,7 +250,7 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner):
                 try:
                     payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
                     if not isinstance(payload, dict):
-                        raise ValueError("Request body must be a JSON object")
+                        raise TypeError("Request body must be a JSON object")
                     evaluation_id = payload.get("evaluation_id")
                     variant_name = payload.get("variant_name")
                     case_id = payload.get("case_id")
@@ -186,13 +270,28 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner):
                 except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
                     self._json(400, {"error": str(error)})
                 return
+            if path == "/api/conversations":
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if not isinstance(payload, dict):
+                        raise TypeError("Request body must be a JSON object")
+                    scenario_id = payload.get("scenario_id")
+                    scenario = scenarios_by_id.get(scenario_id) if isinstance(scenario_id, str) else None
+                    if scenario is None:
+                        raise ValueError("Choose a known conversation scenario")
+                    variants = payload.get("variants", [])
+                    result = conversation_runner.run(scenario, variants)
+                    self._json(201, result)
+                except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+                    self._json(400, {"error": str(error)})
+                return
             if path != "/api/evaluations":
                 self._json(404, {"error": "Not found"})
                 return
             try:
                 payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
                 if not isinstance(payload, dict):
-                    raise ValueError("Request body must be a JSON object")
+                    raise TypeError("Request body must be a JSON object")
                 variants = payload.get("variants", payload.get("prompt_variants", []))
                 result = runner.run(variants, payload.get("case_ids"), payload.get("tags"), payload.get("tag_match", "any"))
                 self._json(201, result)
@@ -220,9 +319,10 @@ def serve(config_path: Path) -> None:
     config, _ = load_config(config_path)
     cases = load_cases(config["cases_path"])
     runner = EvaluationRunner(config, cases, config["storage_path"])
+    conversation_runner = ConversationRunner(config, config["storage_path"])
     host = config.get("server", {}).get("host", "127.0.0.1")
     port = int(config.get("server", {}).get("port", 8000))
-    server = ThreadingHTTPServer((host, port), create_handler(config, runner))
+    server = ThreadingHTTPServer((host, port), create_handler(config, runner, conversation_runner))
     print(f"Prompt Arena using {runner.provider.kind}/{runner.provider.model} with {len(cases)} cases")
     print(f"Open http://{host}:{port}")
     try:

@@ -2,8 +2,10 @@
 
 import argparse
 import json
+from itertools import product
 from pathlib import Path
 
+from .conversation import ConversationRunner, load_scenario
 from .dataset import add_case, clone_result_case
 from .runner import EvaluationRunner, load_cases
 from .server import load_config, serve
@@ -61,6 +63,44 @@ def _run(args: argparse.Namespace) -> None:
     }, ensure_ascii=False, indent=2))
 
 
+def _run_conversation(args: argparse.Namespace) -> None:
+    config, _ = load_config(args.config)
+    scenario = load_scenario(args.scenario)
+    prompts = []
+    for value in args.variant or []:
+        name, separator, filename = value.partition("=")
+        if not separator or not name.strip() or not filename.strip():
+            raise ValueError("Each --variant must be NAME=SYSTEM_PROMPT_FILE")
+        prompts.append({"name": name.strip(), "system_prompt": Path(filename).read_text(encoding="utf-8")})
+    if not prompts:
+        prompts = [{"name": "Scenario prompt", "system_prompt": scenario["system_prompt"]}]
+    models = args.model or [None]
+    variants = []
+    for prompt, model in product(prompts, models):
+        name = prompt["name"]
+        if model is not None:
+            name = f"{name} · {model}" if len(prompts) * len(models) > 1 else name
+        variants.append(prompt | {"name": name, "model": model})
+
+    print(f"Running {scenario['title']}: {len(scenario['turns'])} turns × {len(variants)} prompt/model variants…")
+
+    def progress(event: dict[str, object]) -> None:
+        if event["status"] == "started":
+            print(f"  {event['variant']}: turn {event['turn_index']}/{event['turn_count']} ({event['turn_id']})", flush=True)
+        elif event["status"] == "error":
+            print(f"  {event['variant']}: {event['error']}", flush=True)
+
+    result = ConversationRunner(config, config["storage_path"]).run(scenario, variants, progress=progress)
+    print(json.dumps({
+        "conversation_id": result["id"],
+        "scenario": result["scenario"]["title"],
+        "model": result["model"],
+        "turn_count": len(scenario["turns"]),
+        "leaderboard": result["leaderboard"],
+        "provider_errors": [turn["error"] for variant in result["variants"] for turn in variant["turns"] if turn.get("error")],
+    }, ensure_ascii=False, indent=2))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="prompt-arena", description="Compare prompt variants against your own cases")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -84,6 +124,13 @@ def main() -> None:
     run_parser.add_argument("--tag", action="append", help="include cases with this tag; repeat to filter by several tags")
     run_parser.add_argument("--tag-match", choices=("any", "all"), default="any", help="whether a case must match any or all selected tags")
 
+    conversation_parser = commands.add_parser("run-conversation", help="compare prompts or models across ordered conversation turns")
+    conversation_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"))
+    conversation_parser.add_argument("--scenario", type=Path, required=True, help="YAML conversation scenario")
+    conversation_parser.add_argument("--variant", action="append", metavar="NAME=FILE",
+                                     help="system prompt text file; repeat to compare prompt versions (default: scenario prompt)")
+    conversation_parser.add_argument("--model", action="append", help="provider model override; repeat to compare models")
+
     args = parser.parse_args()
     try:
         if args.command == "serve":
@@ -94,7 +141,9 @@ def main() -> None:
             _clone_result(args)
         elif args.command == "run":
             _run(args)
-    except (OSError, ValueError, KeyError, json.JSONDecodeError) as error:
+        elif args.command == "run-conversation":
+            _run_conversation(args)
+    except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
         parser.error(str(error))
 
 

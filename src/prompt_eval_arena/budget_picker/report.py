@@ -20,7 +20,9 @@ def _pretty(value: Any) -> str:
 
 
 def _cohort_label(configuration: dict[str, Any]) -> str:
-    return ", ".join(configuration.get("case_ids", [])) or "No case IDs"
+    cases = ", ".join(configuration.get("case_ids", [])) or "No case IDs"
+    scale = f"{configuration.get('score_metric', 'unknown')} / {configuration.get('score_scale', 'unknown')}"
+    return f"{cases} · score scale: {scale}"
 
 
 def _case_rows(configuration: dict[str, Any]) -> str:
@@ -84,7 +86,9 @@ def render_report(configurations: list[dict[str, Any]]) -> str:
         table_rows = []
         for index, candidate in enumerate(candidates, 1):
             status = "Qualifies" if candidate.get("qualifies") else "Below quality target"
-            if candidate.get("qualifies") and candidate.get("cost_status") == "unknown":
+            if not candidate.get("compatible_score_scale", True):
+                status = f"Incompatible score scale: {candidate.get('score_metric')} / {candidate.get('score_scale')}"
+            elif candidate.get("qualifies") and candidate.get("cost_status") == "unknown":
                 status = "Cost unknown; budget unverified" if candidate.get("request_budget_per_1000") is not None else "Quality qualifies; cost unknown"
             elif candidate.get("request_budget_per_1000") is not None and not candidate.get("within_budget"):
                 status = "Over budget"
@@ -102,7 +106,7 @@ def render_report(configurations: list[dict[str, Any]]) -> str:
             latency = f"{candidate['avg_latency_ms']:.1f} ms" if candidate.get("avg_latency_ms") is not None else "Unknown"
             table_rows.append(
                 f"<tr class={'selected' if candidate is recommendation else ''}><td>{index}</td><td>{_e(candidate.get('model'))}<small>{_e(candidate.get('provider'))} · {_e(candidate.get('variant'))}</small></td>"
-                f"<td>{quality}<small>case pass rate · {candidate.get('passed_cases', 0)}/{candidate.get('case_count', 0)} cases</small></td>"
+                f"<td>{quality}<small>{_e(candidate.get('score_metric', 'case_pass_rate'))} · {candidate.get('passed_cases', 0)}/{candidate.get('case_count', 0)} cases</small></td>"
                 f"<td>{usage}<small>mean input / output tokens per request</small></td><td>{latency}</td><td>{cost}</td><td>{_e(status)}</td></tr>"
             )
         items = []
@@ -138,6 +142,6 @@ def render_report(configurations: list[dict[str, Any]]) -> str:
         ".pass{color:#027a48}.fail{color:#b42318}ul{padding-left:1.5rem}@media print{body{font-size:11px}details{break-inside:avoid}}</style></head><body>"
         f"<h1>Budget Picker</h1><p>Quality target: {min_score:.1%} case pass rate · Request budget: {_e(budget_text)}.</p>"
         f"<p>Entered prices: input {_money(input_price)} / 1M tokens; output {_money(output_price)} / 1M tokens. Cost estimates use recorded usage and represent 1,000 requests with the same case mix. Missing usage or prices remain unknown.</p>"
-        "<p>Each section compares only configurations evaluated on the same case cohort. Quality is the fraction of supporting cases that passed all checks.</p>"
+        "<p>Each section compares only configurations evaluated on the same case cohort and scoring scale. For case pass rate, quality is the fraction of supporting cases that passed all checks.</p>"
         f"{''.join(cohort_sections)}</body></html>"
     )

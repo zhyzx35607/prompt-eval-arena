@@ -50,12 +50,11 @@ def _row_usage(row: dict[str, Any]) -> tuple[float | None, float | None]:
 
 
 def _row_tags(row: dict[str, Any], case_tags: Mapping[str, list[str]] | None) -> list[str]:
-    tags = row.get("tags", row.get("case_tags"))
-    if tags is None and case_tags is not None:
-        tags = case_tags.get(str(row.get("case_id", "")), [])
-    if not isinstance(tags, list):
-        return []
-    return sorted({tag.strip() for tag in tags if isinstance(tag, str) and tag.strip()})
+    sources = [row.get("tags"), row.get("case_tags")]
+    if case_tags is not None:
+        sources.append(case_tags.get(str(row.get("case_id", "")), []))
+    return sorted({tag.strip() for source in sources if isinstance(source, list)
+                   for tag in source if isinstance(tag, str) and tag.strip()})
 
 
 def filter_rows_by_tags(rows: list[dict[str, Any]], tags: list[str] | None = None,
@@ -112,11 +111,15 @@ def build_configurations(runs: list[dict[str, Any]], *, input_price_per_million:
             if not isinstance(variant, dict):
                 continue
             rows = filter_rows_by_tags(variant.get("rows", []), tags, tag_match, case_tags)
+            score_metric = run.get("score_metric") or run.get("quality_metric") or variant.get("score_metric") or "case_pass_rate"
+            raw_score_scale = run.get("score_scale") or variant.get("score_scale") or "0_to_1"
+            score_scale = "0_to_1" if raw_score_scale == "case_pass_rate" and score_metric == "case_pass_rate" else raw_score_scale
+            compatible_scale = score_metric == "case_pass_rate" and score_scale in {"0_to_1", "0-1"}
             outcomes = [row.get("passed") for row in rows]
             case_ids = sorted({row["case_id"] for row in rows if isinstance(row.get("case_id"), str)})
             complete_case_set = bool(rows) and len(case_ids) == len(rows)
             score = (sum(value is True for value in outcomes) / len(outcomes)
-                     if complete_case_set and all(isinstance(value, bool) for value in outcomes) else None)
+                     if compatible_scale and complete_case_set and all(isinstance(value, bool) for value in outcomes) else None)
 
             input_usages = []
             output_usages = []
@@ -159,11 +162,13 @@ def build_configurations(runs: list[dict[str, Any]], *, input_price_per_million:
                 "variant": variant.get("name", "Unnamed configuration"),
                 "template": variant.get("template"),
                 "case_ids": case_ids,
-                "cohort_id": json.dumps(case_ids, ensure_ascii=False, separators=(",", ":")),
+                "cohort_id": json.dumps([score_metric, score_scale, case_ids], ensure_ascii=False, separators=(",", ":")),
                 "case_count": len(rows),
                 "passed_cases": sum(row.get("passed") is True for row in rows),
                 "case_pass_rate": score,
-                "score_scale": "case_pass_rate",
+                "score_metric": score_metric,
+                "score_scale": score_scale,
+                "compatible_score_scale": compatible_scale,
                 "min_score": float(min_score),
                 "qualifies": qualifies,
                 "within_budget": within_budget,

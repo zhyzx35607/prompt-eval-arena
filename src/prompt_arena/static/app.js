@@ -1015,14 +1015,26 @@ function budgetRunLabel(evaluation) {
 }
 
 function budgetCaseTags(row) {
-  if (Array.isArray(row.tags) && row.tags.length) return row.tags;
-  if (Array.isArray(row.case_tags) && row.case_tags.length) return row.case_tags;
-  return state.budgetData.cases.find((item) => item.id === row.case_id)?.tags || row.tags || row.case_tags || [];
+  const caseTags = state.budgetData.cases.find((item) => item.id === row.case_id)?.tags;
+  return [...new Set([
+    ...(Array.isArray(row.tags) ? row.tags : []),
+    ...(Array.isArray(row.case_tags) ? row.case_tags : []),
+    ...(Array.isArray(caseTags) ? caseTags : []),
+  ].filter((tag) => typeof tag === 'string' && tag.trim()))];
 }
 
 function renderBudgetPicker() {
   const cases = state.budgetData.cases.length ? state.budgetData.cases : state.cases;
-  const tags = [...new Set(cases.flatMap((item) => Array.isArray(item.tags) ? item.tags : []))].sort((a, b) => a.localeCompare(b));
+  const evaluations = [...state.budgetData.evaluations].sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  const caseTags = cases.flatMap((item) => Array.isArray(item.tags) ? item.tags : []);
+  const savedResultTags = evaluations.flatMap((evaluation) => (evaluation.variants || []).flatMap((variant) =>
+    (variant.rows || []).flatMap((row) => [
+      ...(Array.isArray(row.tags) ? row.tags : []),
+      ...(Array.isArray(row.case_tags) ? row.case_tags : []),
+    ])));
+  const tags = [...new Set([...caseTags, ...savedResultTags]
+    .filter((tag) => typeof tag === 'string' && tag.trim()).map((tag) => tag.trim()))]
+    .sort((a, b) => a.localeCompare(b));
   const knownTags = new Set(tags);
   state.budgetTags = new Set([...state.budgetTags].filter((tag) => knownTags.has(tag)));
   $('#budget-tags').innerHTML = tags.length ? tags.map((tag) => `<label class="tag-filter-option"><input type="checkbox" value="${escapeHTML(tag)}" ${state.budgetTags.has(tag) ? 'checked' : ''}><span>${escapeHTML(tag)}</span></label>`).join('') : '<span class="no-tags">No saved cases have tags</span>';
@@ -1030,7 +1042,6 @@ function renderBudgetPicker() {
     if (input.checked) state.budgetTags.add(input.value); else state.budgetTags.delete(input.value);
   }));
 
-  const evaluations = [...state.budgetData.evaluations].sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
   $('#budget-runs').innerHTML = evaluations.length ? evaluations.map((evaluation) => {
     const caseCount = evaluation.case_count ?? evaluation.selected_case_ids?.length ?? 0;
     return `<label class="budget-run-option"><input type="checkbox" value="${escapeHTML(evaluation.id)}" ${state.budgetRuns.has(evaluation.id) ? 'checked' : ''}><span><strong>${escapeHTML(budgetRunLabel(evaluation))}</strong><small>${caseCount} ${caseCount === 1 ? 'case' : 'cases'} · ${escapeHTML(evaluation.provider || 'saved result')}</small></span></label>`;
@@ -1066,9 +1077,10 @@ function finiteNumber(value) {
 }
 
 function budgetTokenCount(row, kind) {
-  const direct = kind === 'input' ? row.input_tokens : row.output_tokens;
+  const direct = kind === 'input' ? (row.input_tokens ?? row.prompt_tokens) : (row.output_tokens ?? row.completion_tokens);
   const usage = row.usage || {};
-  const fallback = kind === 'input' ? (usage.input_tokens ?? usage.prompt_tokens) : (usage.output_tokens ?? usage.completion_tokens);
+  const fallback = kind === 'input' ? (usage.input_tokens ?? usage.prompt_tokens ?? usage.prompt_eval_count)
+    : (usage.output_tokens ?? usage.completion_tokens ?? usage.eval_count);
   return finiteNumber(direct ?? fallback);
 }
 
@@ -1094,12 +1106,12 @@ function budgetConfiguration(evaluation, variant, minimumScore, budgetCap, input
   if (!rows.length) return null;
   const caseIds = rows.map((row) => row.case_id).sort();
   const scoredPasses = rows.filter(rowPassed).length;
-  const score = scoredPasses / rows.length;
   const scoreMetric = evaluation.score_metric || evaluation.quality_metric || variant.score_metric || 'case_pass_rate';
   const rawScoreScale = evaluation.score_scale || variant.score_scale || '0_to_1';
   const scoreScale = rawScoreScale === 'case_pass_rate' && scoreMetric === 'case_pass_rate' ? '0_to_1' : rawScoreScale;
   const scale = `${scoreMetric}:${scoreScale}`;
   const compatibleScale = scoreMetric === 'case_pass_rate' && ['0_to_1', '0-1'].includes(scoreScale);
+  const score = compatibleScale ? scoredPasses / rows.length : null;
   const latencies = rows.map((row) => row.latency_ms).filter((value) => value !== null && value !== undefined && Number.isFinite(Number(value))).map(Number);
   const avgLatency = latencies.length ? latencies.reduce((sum, value) => sum + value, 0) / latencies.length : null;
   const inputCounts = rows.map((row) => budgetTokenCount(row, 'input'));
@@ -1108,12 +1120,12 @@ function budgetConfiguration(evaluation, variant, minimumScore, budgetCap, input
   const costKnown = usageKnown && inputPrice !== null && outputPrice !== null;
   const cost = costKnown ? ((inputCounts.reduce((sum, value) => sum + value, 0) / rows.length * 1000 * inputPrice)
     + (outputCounts.reduce((sum, value) => sum + value, 0) / rows.length * 1000 * outputPrice)) / 1_000_000 : null;
-  const scoreQualifies = score >= minimumScore;
+  const scoreQualifies = score !== null && score >= minimumScore;
   const budgetQualifies = budgetCap === null || (cost !== null && cost <= budgetCap);
   return {
     id: `${evaluation.id}\t${variant.name}`, evaluation, variant, rows, caseIds, score, scale, compatibleScale,
     avgLatency, cost, usageKnown, minimumScore, budgetCap, inputPrice, outputPrice,
-    qualifies: scoreQualifies && budgetQualifies,
+    qualifies: compatibleScale && scoreQualifies && budgetQualifies,
     budgetStatus: cost === null ? 'unknown' : budgetCap !== null && cost > budgetCap ? 'over' : 'within',
   };
 }
@@ -1173,14 +1185,13 @@ function renderBudgetResults() {
   host.innerHTML = candidates.map((item) => {
     const costLabel = budgetFormatCost(item.cost);
     const status = item.cost === null || !item.compatibleScale ? 'unknown' : item.budgetStatus === 'over' || item.score < item.minimumScore ? 'over' : 'within';
-    const statusLabel = item.cost === null ? 'Unknown cost' : item.budgetStatus === 'over' ? 'Over budget' : item.recommended ? 'Cheapest qualifying' : item.score < item.minimumScore ? 'Below score' : item.budgetCap === null ? 'Meets score' : 'Within budget';
-    const unavailableScale = !item.compatibleScale;
+    const statusLabel = !item.compatibleScale ? 'Unsupported scoring · not qualified' : item.cost === null ? 'Unknown cost' : item.budgetStatus === 'over' ? 'Over budget' : item.recommended ? 'Cheapest qualifying' : item.score < item.minimumScore ? 'Below score' : item.budgetCap === null ? 'Meets score' : 'Within budget';
     const displayScale = item.scale.replace(/_/g, ' ').replace(':', ' · ');
     const cohortHeading = item.cohortId !== lastCohort ? `<tr class="budget-cohort"><td colspan="6">Same scored cases (${item.caseIds.length}): ${escapeHTML(item.caseIds.join(', '))} · ${escapeHTML(displayScale)}</td></tr>` : '';
     lastCohort = item.cohortId;
     return `${cohortHeading}<tr class="${item.recommended ? 'recommended' : ''}">
       <td class="config-cell"><strong>${escapeHTML(item.variant.name)}</strong><small>${escapeHTML(item.evaluation.provider || 'Provider')} / ${escapeHTML(item.evaluation.model || 'Model')} · ${escapeHTML(budgetRunLabel(item.evaluation))}</small></td>
-      <td class="numeric">${budgetFormatRate(item.score)}</td><td class="numeric">${costLabel}<br><span class="budget-state ${status}">${unavailableScale ? 'Incompatible scale' : escapeHTML(statusLabel)}</span></td>
+      <td class="numeric">${budgetFormatRate(item.score)}</td><td class="numeric">${costLabel}<br><span class="budget-state ${status}">${escapeHTML(statusLabel)}</span></td>
       <td class="numeric">${budgetFormatLatency(item.avgLatency)}</td><td class="numeric">${item.rows.length}</td>
       <td><button class="text-button budget-inspect" type="button" data-config-id="${escapeHTML(item.id)}">${state.budgetSelected === item.id ? 'Selected' : 'Inspect'}</button></td>
     </tr>`;

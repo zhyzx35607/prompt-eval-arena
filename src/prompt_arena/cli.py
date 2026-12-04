@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .conversation import ConversationRunner, load_scenario
 from .dataset import add_case, clone_result_case
+from .regression_baselines import compare_evaluations, render_json, render_markdown
 from .runner import EvaluationRunner, load_cases
 from .server import load_config, serve
 from .templates import load_templates
@@ -101,6 +102,26 @@ def _run_conversation(args: argparse.Namespace) -> None:
     }, ensure_ascii=False, indent=2))
 
 
+def _compare_baseline(args: argparse.Namespace) -> None:
+    if args.baseline:
+        if not args.evaluation_id:
+            raise ValueError("Provide --evaluation-id with --baseline")
+        config, _ = load_config(args.config)
+        runner = EvaluationRunner(config, [], config["storage_path"])
+        summary = runner.compare_baseline(args.baseline, args.evaluation_id, args.variant)
+    else:
+        if not args.baseline_file or not args.candidate_file:
+            raise ValueError("Provide two evaluation JSON files or --baseline and --evaluation-id")
+        baseline = json.loads(args.baseline_file.read_text(encoding="utf-8"))
+        candidate = json.loads(args.candidate_file.read_text(encoding="utf-8"))
+        summary = compare_evaluations(baseline, candidate, args.variant, args.candidate_variant)
+
+    if args.export:
+        rendered = render_markdown(summary) if args.export.suffix.lower() in {".md", ".markdown"} else render_json(summary)
+        args.export.write_text(rendered, encoding="utf-8")
+    print(render_json(summary), end="")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="prompt-arena", description="Compare prompt variants against your own cases")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -124,6 +145,18 @@ def main() -> None:
     run_parser.add_argument("--tag", action="append", help="include cases with this tag; repeat to filter by several tags")
     run_parser.add_argument("--tag-match", choices=("any", "all"), default="any", help="whether a case must match any or all selected tags")
 
+    baseline_parser = commands.add_parser("baseline", help="compare saved evaluations for release regressions")
+    baseline_commands = baseline_parser.add_subparsers(dest="baseline_command", required=True)
+    compare_parser = baseline_commands.add_parser("compare", help="compare two saved evaluations or a named baseline")
+    compare_parser.add_argument("baseline_file", nargs="?", type=Path, help="baseline evaluation JSON file")
+    compare_parser.add_argument("candidate_file", nargs="?", type=Path, help="candidate evaluation JSON file")
+    compare_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"))
+    compare_parser.add_argument("--baseline", help="saved baseline name or id")
+    compare_parser.add_argument("--evaluation-id", help="candidate evaluation id")
+    compare_parser.add_argument("--variant", help="baseline prompt variant name")
+    compare_parser.add_argument("--candidate-variant", help="candidate prompt variant name")
+    compare_parser.add_argument("--export", type=Path, help="write JSON or Markdown summary based on file extension")
+
     conversation_parser = commands.add_parser("run-conversation", help="compare prompts or models across ordered conversation turns")
     conversation_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"))
     conversation_parser.add_argument("--scenario", type=Path, required=True, help="YAML conversation scenario")
@@ -143,6 +176,8 @@ def main() -> None:
             _run(args)
         elif args.command == "run-conversation":
             _run_conversation(args)
+        elif args.command == "baseline" and args.baseline_command == "compare":
+            _compare_baseline(args)
     except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
         parser.error(str(error))
 

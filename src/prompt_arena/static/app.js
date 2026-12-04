@@ -1298,6 +1298,18 @@ $('#load-evaluation').addEventListener('click', () => openEvaluation($('#saved-e
 $('#load-conversation').addEventListener('click', () => openConversationRun($('#saved-conversation').value));
 $('#show-shootouts').addEventListener('click', () => setWorkflowMode('shootouts'));
 $('#show-conversations').addEventListener('click', () => setWorkflowMode('conversation'));
+$('#blind-judge-button').addEventListener('click', beginBlindJudging);
+$('#blind-reveal').addEventListener('click', revealBlindResults);
+$('#blind-criterion').addEventListener('change', () => {
+  state.blindCriterion = $('#blind-criterion').value;
+  state.blindComparisonId = nextUnvotedComparison(state.blindSession, state.blindCriterion)?.id || '';
+  renderBlindVoting(state.blindSession);
+});
+$('#blind-comparison').addEventListener('change', () => {
+  state.blindComparisonId = $('#blind-comparison').value;
+  renderBlindVoting(state.blindSession);
+});
+$('#blind-results-criterion').addEventListener('change', () => renderBlindResults(state.blindSession));
 $('#inspect-failures').addEventListener('change', renderInspectCases);
 $('#inspect-case').addEventListener('change', renderAnswers);
 $('#compare-budget').addEventListener('click', compareBudgetConfigurations);

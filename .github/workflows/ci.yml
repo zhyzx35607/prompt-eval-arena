@@ -7,6 +7,9 @@ on:
 jobs:
   test-and-build:
     runs-on: ubuntu-latest
+    env:
+      UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/venv
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.prompt-arena/playwright-browsers
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -15,3 +18,5 @@ jobs:
           python-version: "3.11"
       - run: uv run --with pytest pytest -q
       - run: uv build
+      - run: uv run --with playwright python -m playwright install --with-deps chromium
+      - run: uv run --with playwright python -m prompt_eval_arena.blind_judging.smoke --output .prompt-arena/blind-judging-smoke

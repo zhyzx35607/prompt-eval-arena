@@ -156,10 +156,17 @@ def main() -> None:
                 session_id = session["id"]
                 comparison_count = len(session["comparisons"])
                 assert comparison_count > 0, "No answer comparisons were created"
-                before_reveal = page.locator("body").inner_text()
-                for identity in variant_names:
+                before_reveal = page.locator("#blind-section").inner_text()
+                hidden_identities = [
+                    *variant_names,
+                    *(variant.get("template", "") for variant in sample["variants"]),
+                    sample.get("model", ""),
+                    sample.get("provider", ""),
+                ]
+                for identity in hidden_identities:
+                    if not identity:
+                        continue
                     assert identity not in before_reveal, f"Identity leaked before reveal: {identity}"
-                assert sample.get("model", "") not in before_reveal
 
                 page.locator("#blind-criterion").select_option("correctness")
                 click_vote(page, "left")
@@ -191,8 +198,12 @@ def main() -> None:
 
                 page.locator("#blind-reveal").click()
                 expect(page.locator("#blind-section")).to_contain_text(variant_names[0])
+                revealed = load_session(page, base_url, evaluation_id)
                 after_reveal = page.locator("#blind-section").inner_text()
                 assert all(identity in after_reveal for identity in variant_names)
+                if comparison_count > 1:
+                    left_identities = {item["left"]["name"] for item in revealed["comparisons"]}
+                    assert len(left_identities) > 1, "Answer placement did not vary across comparisons"
                 summary.update(revealed=True, comparisons=comparison_count, votes=len(completed["votes"]))
 
                 with page.expect_download() as vote_download:
@@ -205,6 +216,8 @@ def main() -> None:
                 report_html = (output / "report.html").read_text(encoding="utf-8")
                 assert len(vote_export["votes"]) == expected_votes
                 assert all(identity in report_html for identity in variant_names)
+                assert all(criterion.title() in report_html for criterion in CRITERIA)
+                assert "Comparisons" in report_html and "Ties" in report_html
                 summary["exports"] = [str(output / "votes.json"), str(output / "report.html")]
                 assert not errors, errors
                 summary["browser_errors"] = errors

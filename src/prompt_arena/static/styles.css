@@ -279,6 +279,55 @@ footer { display: flex; justify-content: space-between; color: #969c94; font-siz
 .conversation-judge-outcome.fail { border-color: #b9463e; background: #fff6f4; color: #9a3b34; }
 .conversation-judge-outcome span { margin-left: 6px; opacity: .75; }
 .conversation-judge-outcome p { margin: 4px 0 0; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.blind-section { padding-top: 46px; }
+.blind-heading { align-items: end; margin: 0 2px 17px; }
+.blind-heading h2 { margin-bottom: 5px; }
+.blind-heading .subtle { margin: 0; }
+.result-actions, .blind-export { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.blind-panel, .blind-results { padding: 20px; }
+.blind-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; color: #697168; font-size: 11px; }
+.blind-controls label, .blind-results-head label { font-size: 10px; font-weight: 700; }
+.blind-controls select, .blind-results-head select { height: 32px; border: 1px solid var(--line); border-radius: 7px; padding: 0 8px; color: #3b443b; background: white; font-size: 11px; }
+.blind-controls select:first-of-type { min-width: 130px; }
+.blind-controls select:nth-of-type(2) { min-width: 170px; }
+.blind-progress { margin-left: auto; color: #737b71; font: 10px 'DM Mono', monospace; }
+.blind-answer-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.blind-answer { min-width: 0; border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: #fcfdfa; }
+.blind-answer-label { margin-bottom: 9px; color: #36433a; font-size: 12px; font-weight: 700; }
+.blind-answer pre { max-height: 360px; min-height: 130px; overflow: auto; margin: 0; padding: 11px; border-radius: 7px; color: #444a42; background: #f5f7f3; white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.55 'DM Mono', monospace; }
+.blind-answer details { margin-top: 10px; color: #697168; font-size: 10px; }
+.blind-answer details summary { cursor: pointer; font-weight: 700; }
+.blind-answer details pre { min-height: 0; max-height: 220px; margin-top: 7px; }
+.case-context { margin: 0 0 12px; color: #737b71; font-size: 10px; }
+.case-context summary { cursor: pointer; font-weight: 700; }
+.case-context pre { max-height: 180px; overflow: auto; margin: 7px 0 0; padding: 9px; border-radius: 7px; background: #f6f8f5; white-space: pre-wrap; overflow-wrap: anywhere; font: 10px/1.5 'DM Mono', monospace; }
+.blind-answer .blind-vote { width: 100%; margin-top: 9px; }
+.blind-vote.selected { border-color: #9dc3a8; color: var(--green); background: var(--green-pale); }
+.blind-tie-actions { display: flex; gap: 8px; margin-top: 10px; }
+.blind-tie-actions .secondary-button { min-height: 34px; font-size: 11px; }
+.blind-message { min-height: 17px; margin: 9px 0 0; color: var(--muted); font-size: 10px; }
+.blind-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding-top: 7px; }
+.blind-footer .subtle { font-size: 10px; }
+.blind-results-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.blind-results-head h3 { margin: 0 0 4px; font: 600 16px 'Space Grotesk', sans-serif; }
+.blind-results-head p { margin: 0; color: var(--muted); font-size: 10px; }
+.blind-results-head label { display: grid; gap: 5px; color: #697168; }
+.blind-ranking-note { margin: 15px 0 8px; color: #778075; font-size: 10px; }
+.blind-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
+.blind-table { width: 100%; border-collapse: collapse; white-space: nowrap; font-size: 10px; }
+.blind-table th, .blind-table td { padding: 9px 10px; border-bottom: 1px solid #edf0eb; text-align: left; }
+.blind-table thead th { color: #7a8278; background: #f8faf7; font-size: 9px; font-weight: 700; }
+.blind-table tbody tr:last-child th, .blind-table tbody tr:last-child td { border-bottom: 0; }
+.blind-table tbody th { color: #354137; font-weight: 700; }
+.blind-inspection-title { margin: 24px 0 10px; font: 600 14px 'Space Grotesk', sans-serif; }
+.blind-revealed { display: grid; gap: 12px; }
+.revealed-comparison { min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.revealed-comparison-head { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
+.revealed-comparison-head h4 { margin: 0; font: 600 12px 'Space Grotesk', sans-serif; }
+.revealed-votes { display: flex; flex-wrap: wrap; gap: 5px; }
+.revealed-votes span { border-radius: 99px; padding: 4px 7px; color: #697168; background: #f5f7f3; font-size: 9px; }
+.revealed-votes strong { margin-right: 3px; color: #3c493e; text-transform: capitalize; }
+@media (max-width: 650px) { .blind-section { padding-top: 32px; } .blind-panel, .blind-results { padding: 15px 12px; } .blind-answer-grid { grid-template-columns: 1fr; } .blind-controls { align-items: start; } .blind-controls select { flex: 1; min-width: 0; } .blind-progress { flex-basis: 100%; margin: 3px 0 0; } .blind-footer { align-items: stretch; flex-direction: column; } .blind-footer .primary-button { width: 100%; } .blind-results-head { align-items: start; flex-direction: column; } .result-actions, .blind-export { width: 100%; } .result-actions .secondary-button, .blind-export .secondary-button { flex: 1; min-width: max-content; font-size: 10px; } }
 @media (max-width: 900px) { .conversation-candidates, .conversation-replies { grid-template-columns: 1fr; } .conversation-turn { grid-template-columns: 26px minmax(0, 1fr); } .conversation-turn > label, .turn-check { grid-column: 2; } }
 @media (max-width: 650px) { .conversation-saved { flex-wrap: wrap; } .conversation-setup { padding: 16px 13px; } .conversation-turn { grid-template-columns: 1fr; } .conversation-turn-index, .conversation-turn > label, .turn-check { grid-column: 1; } .conversation-score-card { align-items: start; flex-direction: column; } .conversation-run-row { align-items: start; flex-direction: column; } }
 @media (max-width: 900px) { .setup-grid { grid-template-columns: 230px minmax(0,1fr); gap: 20px; } .variants { grid-template-columns: 1fr; } .variant-prompt { min-height: 110px; } .results-grid { grid-template-columns: 1fr; } }

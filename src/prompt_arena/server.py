@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
 
-from prompt_eval_arena.blind_judging import BlindJudgingStore
+from prompt_eval_arena.blind_judging import BlindJudgingStore, render_blind_report
 from prompt_eval_arena.failure_workbench import (
     build_repair_cases,
     list_datasets,
@@ -257,6 +257,44 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
             elif path.startswith("/api/conversations/"):
                 evaluation = conversation_runner.get_conversation(path.rsplit("/", 1)[-1])
                 self._json(200, evaluation) if evaluation else self._json(404, {"error": "Conversation result not found"})
+            elif path.startswith("/api/blind-judging/") and path.endswith("/votes.json"):
+                session_id = path[len("/api/blind-judging/"):-len("/votes.json")].strip("/")
+                try:
+                    votes = blind_judging.export_votes(session_id)
+                    self._send(200, json.dumps(votes, ensure_ascii=False, indent=2).encode("utf-8"),
+                               "application/json; charset=utf-8", f"blind-judging-{session_id}-votes.json")
+                except ValueError as error:
+                    self._json(404, {"error": str(error)})
+            elif path.startswith("/api/blind-judging/") and path.endswith("/report.html"):
+                session_id = path[len("/api/blind-judging/"):-len("/report.html")].strip("/")
+                session = blind_judging.get(session_id)
+                if session is None:
+                    self._json(404, {"error": "Judging session not found"})
+                else:
+                    try:
+                        report = render_blind_report(session)
+                        self._send(200, report.encode("utf-8"), "text/html; charset=utf-8",
+                                   f"blind-judging-{session_id}-report.html")
+                    except ValueError as error:
+                        self._json(400, {"error": str(error)})
+            elif path.startswith("/api/evaluations/") and path.endswith("/blind-judging"):
+                evaluation_id = path[len("/api/evaluations/"):-len("/blind-judging")].strip("/")
+                evaluation = runner.get_evaluation(evaluation_id)
+                if evaluation is None:
+                    self._json(404, {"error": "Evaluation not found"})
+                else:
+                    session = blind_judging.get_for_evaluation(evaluation_id)
+                    variants = evaluation.get("variants", [])
+                    variant_count = len(variants) if isinstance(variants, list) else 0
+                    rows_by_variant = [
+                        {row.get("case_id"): row for row in variant.get("rows", [])
+                         if isinstance(row, dict) and isinstance(row.get("case_id"), str)
+                         and not row.get("error") and isinstance(row.get("response"), str)}
+                        for variant in variants if isinstance(variant, dict)
+                    ] if isinstance(variants, list) else []
+                    case_ids = set().union(*(rows.keys() for rows in rows_by_variant)) if rows_by_variant else set()
+                    has_pair = any(sum(case_id in rows for rows in rows_by_variant) >= 2 for case_id in case_ids)
+                    self._json(200, {"available": bool(session or (variant_count >= 2 and has_pair)), "session": session})
             elif path.startswith("/api/evaluations/") and path.endswith("/report.html"):
                 evaluation_id = path[len("/api/evaluations/"):-len("/report.html")].strip("/")
                 evaluation = runner.get_evaluation(evaluation_id)

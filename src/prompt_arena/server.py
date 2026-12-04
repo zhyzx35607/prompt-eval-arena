@@ -4,10 +4,11 @@ import html
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
 from typing import Any
-from urllib.parse import unquote, urlparse
 
 from prompt_eval_arena.blind_judging.store import BlindJudgingStore, render_blind_report
+from prompt_eval_arena.regression_baselines import render_json as render_baseline_json, render_markdown as render_baseline_markdown
 
 from .dataset import clone_result_case
 from .runner import ConversationRunner, EvaluationRunner, load_cases
@@ -117,7 +118,8 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
             self._send(status, json.dumps(value, ensure_ascii=False).encode("utf-8"))
 
         def do_GET(self) -> None:
-            path = unquote(urlparse(self.path).path)
+            parsed = urlparse(self.path)
+            path = unquote(parsed.path)
             if path == "/api/config":
                 provider = config["provider"]
                 self._json(200, {"model": provider.get("model", ""), "provider": provider.get("type", "openai-compatible"),
@@ -128,6 +130,34 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                 self._json(200, load_templates(config["templates_path"]))
             elif path == "/api/evaluations":
                 self._json(200, runner.list_evaluations())
+            elif path == "/api/baselines":
+                self._json(200, runner.list_baselines())
+            elif path.startswith("/api/baselines/"):
+                parts = path.strip("/").split("/")
+                baseline_id = parts[2] if len(parts) > 2 else ""
+                if len(parts) == 3:
+                    baseline = runner.get_baseline(baseline_id)
+                    self._json(200, baseline) if baseline else self._json(404, {"error": "Baseline not found"})
+                elif len(parts) >= 5 and parts[3] == "compare":
+                    candidate_id = parts[4]
+                    try:
+                        summary = runner.compare_baseline(baseline_id, candidate_id, parse_qs(parsed.query).get("variant", [None])[0])
+                        if summary is None:
+                            self._json(404, {"error": "Baseline or evaluation not found"})
+                        elif len(parts) == 6 and parts[5] in {"export.md", "export.json"}:
+                            if parts[5].endswith(".md"):
+                                body, kind = render_baseline_markdown(summary).encode("utf-8"), "text/markdown; charset=utf-8"
+                                filename = f"baseline-{baseline_id}-release.md"
+                            else:
+                                body, kind = render_baseline_json(summary).encode("utf-8"), "application/json; charset=utf-8"
+                                filename = f"baseline-{baseline_id}-release.json"
+                            self._send(200, body, kind, filename)
+                        else:
+                            self._json(200, summary)
+                    except (ValueError, KeyError, TypeError) as error:
+                        self._json(400, {"error": str(error)})
+                else:
+                    self._json(404, {"error": "Not found"})
             elif path.startswith("/api/evaluations/") and path.endswith("/blind-judging"):
                 evaluation_id = path[len("/api/evaluations/"):-len("/blind-judging")].strip("/")
                 evaluation = runner.get_evaluation(evaluation_id)
@@ -284,6 +314,27 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                 except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
                     self._json(400, {"error": str(error)})
                 return
+            if path == "/api/baselines":
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if not isinstance(payload, dict):
+                        raise ValueError("Request body must be a JSON object")
+                    baseline = runner.create_baseline(payload.get("name"), payload.get("evaluation_id"), payload.get("variant_name"))
+                    self._json(201, baseline)
+                except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+                    self._json(400, {"error": str(error)})
+                return
+            if path.startswith("/api/baselines/") and path.endswith("/rerun"):
+                baseline_id = path.removeprefix("/api/baselines/").removesuffix("/rerun").strip("/")
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if not isinstance(payload, dict):
+                        raise ValueError("Request body must be a JSON object")
+                    result = runner.rerun_baseline(baseline_id, payload.get("variant"), payload.get("model"))
+                    self._json(201, result)
+                except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+                    self._json(400, {"error": str(error)})
+                return
             if path != "/api/evaluations":
                 self._json(404, {"error": "Not found"})
                 return
@@ -308,6 +359,21 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                 if not isinstance(payload, dict) or payload.get("id") != case_id:
                     raise ValueError("Case id in the URL and body must match")
                 self._json(200, runner.save_case(payload))
+            except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+                self._json(400, {"error": str(error)})
+
+        def do_PATCH(self) -> None:
+            path = unquote(urlparse(self.path).path)
+            if not path.startswith("/api/baselines/"):
+                self._json(404, {"error": "Not found"})
+                return
+            baseline_id = path.removeprefix("/api/baselines/").strip("/")
+            try:
+                payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                if not isinstance(payload, dict) or payload.get("archived") is not True:
+                    raise ValueError("Set archived to true to archive a baseline")
+                baseline = runner.archive_baseline(baseline_id)
+                self._json(200, baseline) if baseline else self._json(404, {"error": "Baseline not found"})
             except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
                 self._json(400, {"error": str(error)})
 

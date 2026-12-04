@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from .providers import Provider, ProviderError
+from prompt_eval_arena.regression_baselines import BaselineStore, compare_evaluations
 from .scoring import score_response
 from .templates import render_template
 
@@ -47,6 +48,44 @@ class EvaluationRunner:
         self.storage_dir = storage_dir
         self.provider = Provider(config["provider"])
         self.storage_dir.mkdir(parents=True, exist_ok=True)
+        self.baselines = BaselineStore(self.storage_dir)
+
+    def list_baselines(self, include_archived: bool = True) -> list[dict[str, Any]]:
+        return self.baselines.list(include_archived)
+
+    def get_baseline(self, baseline_id_or_name: str) -> dict[str, Any] | None:
+        return self.baselines.get(baseline_id_or_name)
+
+    def create_baseline(self, name: str, evaluation_id: str, variant_name: str) -> dict[str, Any]:
+        evaluation = self.get_evaluation(evaluation_id)
+        if evaluation is None:
+            raise ValueError(f"Evaluation not found: {evaluation_id}")
+        return self.baselines.create(name, evaluation, variant_name, self.cases)
+
+    def archive_baseline(self, baseline_id_or_name: str) -> dict[str, Any]:
+        return self.baselines.archive(baseline_id_or_name)
+
+    def rerun_baseline(self, baseline_id_or_name: str, variant: dict[str, str], model: str | None = None) -> dict[str, Any]:
+        baseline = self.baselines.get(baseline_id_or_name)
+        if baseline is None:
+            raise ValueError(f"Baseline not found: {baseline_id_or_name}")
+        return self.run([variant], case_snapshots=baseline["cases"], model=model,
+                        baseline_id=baseline["id"], baseline_name=baseline["name"])
+
+    def compare_baseline(self, baseline_id_or_name: str, evaluation_id: str,
+                         candidate_variant_name: str | None = None) -> dict[str, Any]:
+        baseline = self.baselines.get(baseline_id_or_name)
+        if baseline is None:
+            raise ValueError(f"Baseline not found: {baseline_id_or_name}")
+        candidate = self.get_evaluation(evaluation_id)
+        if candidate is None:
+            raise ValueError(f"Evaluation not found: {evaluation_id}")
+        summary = compare_evaluations(
+            baseline["evaluation"], candidate,
+            baseline["source_variant_name"], candidate_variant_name,
+        )
+        summary["baseline"].update({"baseline_id": baseline["id"], "name": baseline["name"]})
+        return summary
 
     def save_case(self, case: dict[str, Any]) -> dict[str, Any]:
         """Persist an added or edited case and refresh the live dataset."""
@@ -130,7 +169,9 @@ class EvaluationRunner:
         return json.loads(path.read_text(encoding="utf-8"))
 
     def run(self, variants: list[dict[str, str]], case_ids: list[str] | None = None,
-            tags: list[str] | None = None, tag_match: str = "any") -> dict[str, Any]:
+            tags: list[str] | None = None, tag_match: str = "any", *,
+            case_snapshots: list[dict[str, Any]] | None = None, model: str | None = None,
+            baseline_id: str | None = None, baseline_name: str | None = None) -> dict[str, Any]:
         if not isinstance(variants, list) or not variants:
             raise ValueError("Add at least one prompt variant")
         if any(not isinstance(item, dict) or any(not isinstance(item.get(key), str) or not item[key].strip()
@@ -138,9 +179,22 @@ class EvaluationRunner:
             raise ValueError("Each prompt variant needs a name and template")
         if len({item["name"].strip() for item in variants}) != len(variants):
             raise ValueError("Give each prompt variant a different name")
-        cases = self.select_cases(case_ids, tags, tag_match)
+        if case_snapshots is None:
+            cases = self.select_cases(case_ids, tags, tag_match)
+        else:
+            if case_ids is not None or tags is not None:
+                raise ValueError("Use saved case snapshots or case filters, not both")
+            if not isinstance(case_snapshots, list) or any(
+                not isinstance(case, dict) or not isinstance(case.get("id"), str)
+                or not isinstance(case.get("checks"), list) or not case["checks"]
+                for case in case_snapshots
+            ):
+                raise ValueError("Baseline does not contain valid case definitions")
+            cases = case_snapshots
         if not cases:
             raise ValueError("Select at least one case")
+
+        provider = Provider(self.config["provider"] | {"model": model}) if model else self.provider
 
         # Resolve every placeholder before spending time or tokens on generation.
         prompts = [[render_template(variant["template"], case) for case in cases] for variant in variants]
@@ -149,9 +203,9 @@ class EvaluationRunner:
             rows = []
             for case, prompt in zip(cases, rendered):
                 row = {"case_id": case["id"], "input": case.get("input"), "expected": case.get("expected"),
-                       "tags": list(case.get("tags", [])), "prompt": prompt}
+                       "tags": list(case.get("tags", [])), "case": case, "prompt": prompt}
                 try:
-                    response, latency_ms, usage = self.provider.generate_with_usage([{"role": "user", "content": prompt}])
+                    response, latency_ms, usage = provider.generate_with_usage([{"role": "user", "content": prompt}])
                 except ProviderError as error:
                     rows.append(row | {"response": "", "latency_ms": None, "input_tokens": None, "output_tokens": None,
                                        "checks": [], "passed": False, "error": str(error)})
@@ -173,12 +227,15 @@ class EvaluationRunner:
             ({key: variant[key] for key in ("name", "passed_cases", "case_count", "pass_rate", "check_pass_rate", "avg_latency_ms")} for variant in results),
             key=lambda item: (-item["pass_rate"], item["avg_latency_ms"] if item["avg_latency_ms"] is not None else float("inf")),
         )
-        evaluation = {"id": str(uuid.uuid4()), "created_at": datetime.now(timezone.utc).isoformat(), "model": self.provider.model,
-                      "provider": self.provider.kind, "temperature": self.provider.temperature,
+        evaluation = {"id": str(uuid.uuid4()), "created_at": datetime.now(timezone.utc).isoformat(), "model": provider.model,
+                      "provider": provider.kind, "temperature": provider.temperature,
                       "case_count": len(cases), "selected_case_ids": [case["id"] for case in cases],
                       "selected_tags": sorted({tag.strip() for tag in tags}) if tags else [], "tag_match": tag_match,
                       "score_metric": "case_pass_rate", "score_scale": "0_to_1",
                       "leaderboard": leaderboard, "variants": results}
+        if baseline_id:
+            evaluation["baseline_id"] = baseline_id
+            evaluation["baseline_name"] = baseline_name
         path = self.storage_dir / f"{evaluation['id']}.json"
         pending = path.with_suffix(".tmp")
         pending.write_text(json.dumps(evaluation, ensure_ascii=False, indent=2), encoding="utf-8")

@@ -6,6 +6,7 @@ from pathlib import Path
 
 from .dataset import add_case, clone_result_case
 from .runner import ConversationRunner, EvaluationRunner, load_cases
+from prompt_eval_arena.regression_baselines import compare_evaluations, render_json, render_markdown
 from .server import load_config, serve
 from .templates import load_templates
 
@@ -80,6 +81,70 @@ def _conversation_run(args: argparse.Namespace) -> None:
     }, ensure_ascii=False, indent=2))
 
 
+def _write_comparison(summary: dict, export: Path | None) -> None:
+    if export:
+        export.parent.mkdir(parents=True, exist_ok=True)
+        content = render_json(summary) if export.suffix.lower() == ".json" else render_markdown(summary)
+        export.write_text(content, encoding="utf-8")
+    print(render_json(summary), end="")
+
+
+def _baseline(args: argparse.Namespace) -> None:
+    if args.baseline_command == "compare":
+        if args.baseline:
+            if not args.evaluation_id:
+                raise ValueError("--evaluation-id is required when comparing a named baseline")
+            config, _ = load_config(args.config)
+            runner = EvaluationRunner(config, [], config["storage_path"])
+            summary = runner.compare_baseline(args.baseline, args.evaluation_id, args.candidate_variant)
+        else:
+            if not args.base or not args.candidate:
+                raise ValueError("Provide BASE and CANDIDATE evaluation JSON files, or use --baseline and --evaluation-id")
+            base = json.loads(args.base.read_text(encoding="utf-8"))
+            candidate = json.loads(args.candidate.read_text(encoding="utf-8"))
+            summary = compare_evaluations(base, candidate, args.base_variant, args.candidate_variant)
+        _write_comparison(summary, args.export)
+        return
+
+    config, _ = load_config(args.config)
+    cases = load_cases(config["cases_path"]) if args.baseline_command == "create" else []
+    runner = EvaluationRunner(config, cases, config["storage_path"])
+    if args.baseline_command == "list":
+        print(json.dumps(runner.list_baselines(), ensure_ascii=False, indent=2))
+    elif args.baseline_command == "create":
+        baseline = runner.create_baseline(args.name, args.evaluation_id, args.variant)
+        print(json.dumps({key: baseline[key] for key in (
+            "id", "name", "created_at", "source_evaluation_id", "source_variant_name", "model", "case_count",
+        )}, ensure_ascii=False, indent=2))
+    elif args.baseline_command == "archive":
+        baseline = runner.archive_baseline(args.baseline_id)
+        print(json.dumps({key: baseline[key] for key in ("id", "name", "archived", "archived_at")}, ensure_ascii=False, indent=2))
+    elif args.baseline_command == "run":
+        baseline = runner.get_baseline(args.baseline_id)
+        if baseline is None:
+            raise ValueError(f"Baseline not found: {args.baseline_id}")
+        if args.template and args.template_text:
+            raise ValueError("Choose either --template or --template-text")
+        if args.template:
+            templates = load_templates(config["templates_path"])
+            selected = next((item for item in templates if item["name"].casefold() == args.template.casefold()), None)
+            if selected is None:
+                raise ValueError(f"Template not found: {args.template}")
+            variant = {"name": args.prompt_name or selected["name"], "template": selected["template"]}
+        elif args.template_text:
+            variant = {"name": args.prompt_name or "Candidate", "template": args.template_text}
+        else:
+            raise ValueError("Provide --template or --template-text")
+        evaluation = runner.rerun_baseline(args.baseline_id, variant, args.model)
+        summary = runner.compare_baseline(args.baseline_id, evaluation["id"], variant["name"])
+        output = {"evaluation_id": evaluation["id"], "model": evaluation["model"], "case_count": evaluation["case_count"],
+                  "selected_case_ids": evaluation["selected_case_ids"], "comparison": summary}
+        if args.export:
+            args.export.parent.mkdir(parents=True, exist_ok=True)
+            args.export.write_text(render_json(summary) if args.export.suffix.lower() == ".json" else render_markdown(summary), encoding="utf-8")
+        print(json.dumps(output, ensure_ascii=False, indent=2))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="prompt-arena", description="Compare prompt variants against your own cases")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -109,6 +174,36 @@ def main() -> None:
     conversation_parser.add_argument("--model", help="override the configured model for this run")
     conversation_parser.add_argument("--export-transcript", type=Path, help="write the full saved conversation transcript to this path")
 
+    baseline_parser = commands.add_parser("baseline", help="save, rerun, and compare named regression baselines")
+    baseline_commands = baseline_parser.add_subparsers(dest="baseline_command", required=True)
+    baseline_create = baseline_commands.add_parser("create", help="name a completed evaluation as a baseline")
+    baseline_create.add_argument("name")
+    baseline_create.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"))
+    baseline_create.add_argument("--evaluation-id", required=True)
+    baseline_create.add_argument("--variant", required=True, help="prompt variant to save as the baseline")
+    baseline_list = baseline_commands.add_parser("list", help="list saved baselines")
+    baseline_list.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"))
+    baseline_archive = baseline_commands.add_parser("archive", help="archive a saved baseline")
+    baseline_archive.add_argument("baseline_id")
+    baseline_archive.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"))
+    baseline_run = baseline_commands.add_parser("run", help="rerun a baseline case set with a prompt or model")
+    baseline_run.add_argument("baseline_id")
+    baseline_run.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"))
+    baseline_run.add_argument("--template", help="named template from the configured templates directory")
+    baseline_run.add_argument("--template-text", help="candidate prompt template text")
+    baseline_run.add_argument("--prompt-name", help="name for the candidate prompt")
+    baseline_run.add_argument("--model", help="model override for this rerun")
+    baseline_run.add_argument("--export", type=Path, help="write the comparison release summary (Markdown by default; .json for JSON)")
+    baseline_compare = baseline_commands.add_parser("compare", help="compare saved runs or a named baseline to a saved candidate")
+    baseline_compare.add_argument("base", nargs="?", type=Path, help="baseline evaluation JSON file")
+    baseline_compare.add_argument("candidate", nargs="?", type=Path, help="candidate evaluation JSON file")
+    baseline_compare.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"))
+    baseline_compare.add_argument("--baseline", help="named baseline ID or name")
+    baseline_compare.add_argument("--evaluation-id", help="saved candidate evaluation ID")
+    baseline_compare.add_argument("--base-variant", help="baseline variant name for file comparison")
+    baseline_compare.add_argument("--candidate-variant", "--variant", dest="candidate_variant", help="candidate variant name")
+    baseline_compare.add_argument("--export", type=Path, help="write a Markdown summary, or JSON when the path ends in .json")
+
     args = parser.parse_args()
     try:
         if args.command == "serve":
@@ -121,6 +216,8 @@ def main() -> None:
             _run(args)
         elif args.command == "conversation-run":
             _conversation_run(args)
+        elif args.command == "baseline":
+            _baseline(args)
     except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
         parser.error(str(error))
 

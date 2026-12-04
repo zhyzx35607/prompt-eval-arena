@@ -34,6 +34,24 @@
             <select id="saved-evaluation" aria-label="Saved evaluation"></select>
             <button class="text-button" id="load-evaluation" type="button">Open</button>
           </div>
+          <div class="saved-runs baseline-controls" id="baseline-controls" hidden>
+            <label for="saved-baseline">Baseline</label>
+            <select id="saved-baseline" aria-label="Saved baseline"></select>
+            <button class="text-button" id="load-baseline" type="button">Open</button>
+            <button class="text-button archive-button" id="archive-baseline" type="button">Archive</button>
+          </div>
+          <div class="baseline-create" id="baseline-create" hidden>
+            <input id="baseline-name" maxlength="100" placeholder="Name this run as a baseline" aria-label="Baseline name">
+            <select id="baseline-source-variant" aria-label="Variant to save as baseline"></select>
+            <button class="text-button" id="create-baseline" type="button">＋ Save baseline</button>
+          </div>
+          <div class="baseline-rerun" id="baseline-rerun" hidden>
+            <div class="baseline-active" id="baseline-active"></div>
+            <label for="rerun-variant">Rerun with</label>
+            <select id="rerun-variant" aria-label="Prompt for baseline rerun"></select>
+            <input id="rerun-model" aria-label="Model override" placeholder="Model override (optional)">
+            <button class="text-button" id="rerun-baseline" type="button">▶ Rerun baseline</button>
+          </div>
         </div>
       </div>
       <div class="setup-grid">
@@ -148,6 +166,21 @@
           <div class="answer-grid" id="answer-grid"></div>
         </div>
       </div>
+      <section class="panel baseline-comparison" id="baseline-comparison" hidden>
+        <div class="comparison-heading">
+          <div><p class="eyebrow">RELEASE CHECK</p><h3>Baseline comparison</h3><p class="subtle" id="comparison-meta"></p></div>
+          <div class="comparison-exports"><a class="secondary-button" id="export-baseline-md" href="#">Markdown summary</a><a class="secondary-button" id="export-baseline-json" href="#">JSON summary</a></div>
+        </div>
+        <div class="comparison-summary" id="comparison-summary"></div>
+        <div class="comparison-filters">
+          <label for="comparison-status">Cases</label>
+          <select id="comparison-status"><option value="all">All changes</option><option value="regression">Regressions</option><option value="improvement">Improvements</option><option value="unchanged">Unchanged</option></select>
+          <label for="comparison-threshold">Minimum |score Δ|</label>
+          <input id="comparison-threshold" type="number" min="0" max="100" step="1" value="0">
+          <span>percentage points</span>
+        </div>
+        <div class="comparison-cases" id="comparison-cases"></div>
+      </section>
     </section>
 
     <section class="blind-section" id="blind-section" hidden>

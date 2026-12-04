@@ -1,5 +1,5 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { config: {}, cases: [], templates: [], evaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, conversationDraft: null, conversationResult: null, workflow: 'shootouts', editingCase: null, editorIsNew: false, blindSession: null, blindCriterion: 'correctness', blindComparisonId: '', budgetData: { cases: [], evaluations: [] }, budgetTags: new Set(), budgetRuns: new Set(), budgetCandidates: [], budgetSelected: null };
+const state = { config: {}, cases: [], templates: [], evaluations: [], baselines: [], activeBaseline: null, comparison: null, conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, conversationDraft: null, conversationResult: null, workflow: 'shootouts', editingCase: null, editorIsNew: false, blindSession: null, blindCriterion: 'correctness', blindComparisonId: '', budgetData: { cases: [], evaluations: [] }, budgetTags: new Set(), budgetRuns: new Set(), budgetCandidates: [], budgetSelected: null };
 const draftKey = 'prompt-arena-variants-v1';
 const conversationDraftKey = 'prompt-arena-conversation-v1';
 const starterPrompt = 'Extract the requested fields from this record. Return only valid JSON.\n\nRecord:\n{{input.text}}';
@@ -26,6 +26,10 @@ function caseLabel(item) {
 function casePreview(item) {
   const text = typeof item.input === 'string' ? item.input : JSON.stringify(item.input ?? {});
   return text.replace(/\s+/g, ' ').slice(0, 76);
+}
+
+function baselineSourceEvaluationId(baseline) {
+  return baseline?.source_evaluation_id || baseline?.evaluation?.id || baseline?.evaluation_id || '';
 }
 
 async function api(path, options = {}) {
@@ -60,6 +64,7 @@ function saveDraft() {
     templateName: card.querySelector('.template-select').value,
   }));
   localStorage.setItem(draftKey, JSON.stringify(state.variants));
+  refreshBaselineControls();
 }
 
 function matchesTagFilter(item) {
@@ -144,10 +149,184 @@ async function openEvaluation(evaluationId, caseId = '') {
       $('#inspect-case').value = caseId;
       renderAnswers();
     }
+    if (state.activeBaseline && result.id !== baselineSourceEvaluationId(state.activeBaseline)) {
+      await loadBaselineComparison(result.id);
+    }
     $('#results-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (error) {
     showError(`Could not open the saved evaluation: ${error.message}`);
   }
+}
+
+function renderBaselineList(selectedId = '') {
+  const active = state.baselines.filter((baseline) => !baseline.archived);
+  const host = $('#baseline-controls');
+  const select = $('#saved-baseline');
+  host.hidden = active.length === 0;
+  select.innerHTML = `<option value="">Choose a baseline…</option>${active.map((baseline) => {
+    const date = baseline.created_at ? new Date(baseline.created_at).toLocaleDateString() : 'saved';
+    return `<option value="${escapeHTML(baseline.id)}">${escapeHTML(baseline.name)} · ${date}</option>`;
+  }).join('')}`;
+  select.value = active.some((baseline) => baseline.id === selectedId) ? selectedId : '';
+}
+
+async function refreshBaselines(selectedId = $('#saved-baseline').value) {
+  state.baselines = await api('/api/baselines');
+  renderBaselineList(selectedId);
+}
+
+function refreshBaselineControls() {
+  const create = $('#baseline-create');
+  const sourceSelect = $('#baseline-source-variant');
+  const canCreate = state.result && (state.result.variants || []).length;
+  create.hidden = !canCreate;
+  if (canCreate) {
+    const variants = state.result.variants || [];
+    sourceSelect.innerHTML = variants.map((variant) => `<option value="${escapeHTML(variant.name)}">${escapeHTML(variant.name)}</option>`).join('');
+  }
+  const drafts = state.variants.length ? state.variants : loadDraft();
+  $('#rerun-variant').innerHTML = drafts.map((variant, index) => `<option value="${index}">${escapeHTML(variant.name || `Variant ${index + 1}`)}</option>`).join('');
+  $('#baseline-rerun').hidden = !state.activeBaseline;
+  if (state.activeBaseline) {
+    $('#baseline-active').textContent = `Active baseline: ${state.activeBaseline.name} · ${state.activeBaseline.case_count ?? state.activeBaseline.cases?.length ?? 0} cases`;
+  }
+}
+
+function setComparisonExports(baselineId, evaluationId, variantName = '') {
+  const suffix = variantName ? `?variant=${encodeURIComponent(variantName)}` : '';
+  const route = `/api/baselines/${encodeURIComponent(baselineId)}/compare/${encodeURIComponent(evaluationId)}`;
+  $('#export-baseline-md').href = `${route}/export.md${suffix}`;
+  $('#export-baseline-json').href = `${route}/export.json${suffix}`;
+}
+
+async function openBaseline(baselineId) {
+  if (!baselineId) return;
+  try {
+    state.activeBaseline = await api(`/api/baselines/${encodeURIComponent(baselineId)}`);
+    $('#saved-baseline').value = state.activeBaseline.id;
+    refreshBaselineControls();
+    const isCandidate = state.result && state.result.id !== baselineSourceEvaluationId(state.activeBaseline);
+    $('#baseline-comparison').hidden = !isCandidate;
+    if (isCandidate) await loadBaselineComparison(state.result.id);
+    else {
+      state.comparison = null;
+      $('#comparison-meta').textContent = 'Rerun this baseline with a prompt or model to create a release comparison.';
+    }
+    $('#baseline-rerun').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  } catch (error) {
+    showError(`Could not open the baseline: ${error.message}`);
+  }
+}
+
+async function createBaseline() {
+  if (!state.result) return;
+  const name = $('#baseline-name').value.trim();
+  const variantName = $('#baseline-source-variant').value;
+  if (!name) return showError('Give this baseline a name first.');
+  try {
+    const baseline = await api('/api/baselines', { method: 'POST', body: JSON.stringify({ name, evaluation_id: state.result.id, variant_name: variantName }) });
+    await refreshBaselines(baseline.id);
+    await openBaseline(baseline.id);
+    $('#baseline-name').value = '';
+  } catch (error) {
+    showError(`Could not save the baseline: ${error.message}`);
+  }
+}
+
+async function archiveBaseline() {
+  const baselineId = $('#saved-baseline').value;
+  if (!baselineId) return;
+  try {
+    await api(`/api/baselines/${encodeURIComponent(baselineId)}`, { method: 'PATCH', body: JSON.stringify({ archived: true }) });
+    if (state.activeBaseline?.id === baselineId) {
+      state.activeBaseline = null;
+      state.comparison = null;
+      $('#baseline-comparison').hidden = true;
+    }
+    await refreshBaselines();
+    refreshBaselineControls();
+  } catch (error) {
+    showError(`Could not archive the baseline: ${error.message}`);
+  }
+}
+
+async function rerunBaseline() {
+  if (!state.activeBaseline) return;
+  const drafts = state.variants.length ? state.variants : loadDraft();
+  const variant = drafts[Number($('#rerun-variant').value)] || drafts[0];
+  if (!variant?.name || !variant?.template) return showError('Choose a prompt with a name and template for the baseline rerun.');
+  const model = $('#rerun-model').value.trim() || null;
+  $('#rerun-baseline').disabled = true;
+  $('#progress-wrap').hidden = false;
+  $('#progress-label').textContent = `Rerunning ${state.activeBaseline.case_count ?? state.activeBaseline.cases?.length ?? 'baseline'} cases with ${variant.name}…`;
+  try {
+    const result = await api(`/api/baselines/${encodeURIComponent(state.activeBaseline.id)}/rerun`, { method: 'POST', body: JSON.stringify({ variant, model }) });
+    renderResult(result);
+    await loadBaselineComparison(result.id, variant.name);
+    $('#results-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (error) {
+    showError(`The baseline rerun did not complete: ${error.message}`);
+  } finally {
+    $('#rerun-baseline').disabled = false;
+    $('#progress-wrap').hidden = true;
+  }
+}
+
+async function loadBaselineComparison(evaluationId, variantName = '') {
+  if (!state.activeBaseline) return;
+  const suffix = variantName ? `?variant=${encodeURIComponent(variantName)}` : '';
+  const route = `/api/baselines/${encodeURIComponent(state.activeBaseline.id)}/compare/${encodeURIComponent(evaluationId)}`;
+  try {
+    state.comparison = await api(`${route}${suffix}`);
+    setComparisonExports(state.activeBaseline.id, evaluationId, variantName);
+    $('#baseline-comparison').hidden = false;
+    renderBaselineComparison();
+  } catch (error) {
+    showError(`Could not compare the baseline: ${error.message}`);
+  }
+}
+
+function scoreDeltaLabel(value) {
+  const delta = Number(value || 0);
+  const points = Math.abs(delta) <= 1 ? delta * 100 : delta;
+  return `${points > 0 ? '+' : ''}${points.toFixed(0)} pp`;
+}
+
+function renderBaselineComparison() {
+  const comparison = state.comparison;
+  if (!comparison) return;
+  const counts = comparison.counts || {};
+  const total = counts.total ?? comparison.cases?.length ?? 0;
+  const passDelta = Number(comparison.pass_rate_delta || 0);
+  const sourceName = comparison.baseline?.name || state.activeBaseline?.name || 'Baseline';
+  const candidateName = comparison.candidate?.variant_name || comparison.candidate?.variant || 'Candidate run';
+  $('#comparison-meta').textContent = `${sourceName} → ${candidateName} · ${total} exact baseline cases`;
+  $('#comparison-summary').innerHTML = `
+    <div><strong>${counts.regressions ?? 0}</strong><span>regressions</span></div>
+    <div><strong>${counts.improvements ?? 0}</strong><span>improvements</span></div>
+    <div><strong>${counts.unchanged ?? 0}</strong><span>unchanged</span></div>
+    <div><strong>${displayRate(comparison.baseline_pass_rate)}</strong><span>baseline pass rate</span></div>
+    <div><strong>${displayRate(comparison.candidate_pass_rate)}</strong><span>candidate pass rate</span></div>
+    <div><strong class="${passDelta < 0 ? 'negative' : passDelta > 0 ? 'positive' : ''}">${scoreDeltaLabel(passDelta)}</strong><span>pass-rate delta</span></div>`;
+  const statusFilter = $('#comparison-status').value;
+  const threshold = Math.max(0, Number($('#comparison-threshold').value || 0));
+  const cases = comparison.cases || comparison.rows || [];
+  const visible = cases.filter((item) => {
+    const status = String(item.status || 'unchanged').toLowerCase();
+    const delta = Math.abs(Number(item.score_delta || 0));
+    const points = delta <= 1 ? delta * 100 : delta;
+    return (statusFilter === 'all' || status === statusFilter) && points >= threshold;
+  });
+  $('#comparison-cases').innerHTML = visible.length ? visible.map((item) => {
+    const status = String(item.status || 'unchanged').toLowerCase();
+    const basePassed = Boolean(item.base_passed);
+    const candidatePassed = Boolean(item.candidate_passed);
+    return `<article class="comparison-case ${escapeHTML(status)}">
+      <div class="comparison-case-head"><strong>${escapeHTML(item.case_id)}</strong><span class="change-pill ${escapeHTML(status)}">${escapeHTML(status)}</span><span class="score-change">Score ${scoreDeltaLabel(item.score_delta)} · ${Number(item.base_score ?? 0).toFixed(2)} → ${Number(item.candidate_score ?? 0).toFixed(2)}</span></div>
+      <div class="change-labels"><span class="${basePassed ? 'pass-text' : 'fail-text'}">Baseline: ${basePassed ? 'PASS' : 'FAIL'}</span><span class="${candidatePassed ? 'pass-text' : 'fail-text'}">Candidate: ${candidatePassed ? 'PASS' : 'FAIL'}</span><span>${item.answer_changed ? 'Answer changed' : 'Answer unchanged'}</span><span>${item.label_changed ? 'Pass label changed' : 'Pass label unchanged'}</span></div>
+      <details><summary>Compare answers</summary><div class="answer-diff"><div><strong>Baseline answer</strong><pre>${escapeHTML(item.base_response ?? '')}</pre></div><div><strong>Candidate answer</strong><pre>${escapeHTML(item.candidate_response ?? '')}</pre></div></div></details>
+    </article>`;
+  }).join('') : '<p class="empty-inline">No cases match these filters.</p>';
 }
 
 function updateCaseSelection() {
@@ -378,6 +557,11 @@ function renderResult(result) {
   const date = result.created_at ? new Date(result.created_at).toLocaleString() : 'just now';
   $('#run-meta').textContent = `${result.model || state.config.model || 'Configured model'} · ${caseCount} ${caseCount === 1 ? 'case' : 'cases'} · ${date}`;
   $('#export-link').href = `/api/evaluations/${encodeURIComponent(result.id)}/report.html`;
+  refreshBaselineControls();
+  if (state.activeBaseline && result.id === baselineSourceEvaluationId(state.activeBaseline)) {
+    state.comparison = null;
+    $('#baseline-comparison').hidden = true;
+  }
   renderLeaderboard(result);
   renderInspectCases();
   history.replaceState({}, '', `${location.pathname}${location.search}#evaluation=${encodeURIComponent(result.id)}`);
@@ -1032,7 +1216,7 @@ function showError(message) {
 
 async function load() {
   try {
-    const [config, cases, templates, evaluations] = await Promise.all([api('/api/config'), api('/api/cases'), api('/api/templates'), api('/api/evaluations')]);
+    const [config, cases, templates, evaluations, baselines] = await Promise.all([api('/api/config'), api('/api/cases'), api('/api/templates'), api('/api/evaluations'), api('/api/baselines')]);
     state.config = config;
     state.cases = Array.isArray(cases) ? cases : cases.cases || [];
     state.templates = Array.isArray(templates) ? templates : templates.templates || [];
@@ -1041,6 +1225,7 @@ async function load() {
       const conversationRuns = await api('/api/conversation-runs');
       state.conversationRuns = Array.isArray(conversationRuns) ? conversationRuns : [];
     } catch (_) { state.conversationRuns = []; }
+    state.baselines = Array.isArray(baselines) ? baselines : [];
     state.selected = new Set(state.cases.map((item) => item.id));
     const providerName = [config.provider, config.model].filter(Boolean).join(' · ');
     $('#provider-label').textContent = providerName || 'Runner connected';
@@ -1049,6 +1234,7 @@ async function load() {
     renderSavedEvaluations();
     renderSavedConversationRuns();
     await loadBudgetPicker();
+    renderBaselineList();
     state.variants = loadDraft();
     renderVariants();
     state.conversationDraft = loadConversationDraft();
@@ -1111,6 +1297,12 @@ $('#budget-inspect-case').addEventListener('change', () => {
   if (candidate && row) renderBudgetCaseDetail(candidate, row);
 });
 $('#export-budget').addEventListener('click', exportBudgetSelection);
+$('#load-baseline').addEventListener('click', () => openBaseline($('#saved-baseline').value));
+$('#create-baseline').addEventListener('click', createBaseline);
+$('#archive-baseline').addEventListener('click', archiveBaseline);
+$('#rerun-baseline').addEventListener('click', rerunBaseline);
+$('#comparison-status').addEventListener('change', renderBaselineComparison);
+$('#comparison-threshold').addEventListener('input', renderBaselineComparison);
 
 $('#close-editor').addEventListener('click', () => { $('#case-editor').hidden = true; });
 $('#save-case').addEventListener('click', saveCase);

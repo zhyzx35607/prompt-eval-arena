@@ -99,11 +99,42 @@ uv run prompt-arena run --config examples/ollama.yaml \
 
 Replace the example evaluation and case IDs with those from a saved run. Repeat `--tag` to select more tags; by default cases matching any selected tag are included. Use `--tag-match all` when a case must carry every selected tag. The run output includes its selected case IDs and evaluation ID.
 
+## Set a regression baseline
+
+Mark a completed run variant as a named baseline. Prompt Arena saves the exact case definitions with it, so later edits to the live dataset do not change what a baseline rerun measures:
+
+```sh
+uv run prompt-arena baseline create "May release" --config examples/ollama.yaml \
+  --evaluation-id 00000000-0000-0000-0000-000000000000 --variant "Extract Concise"
+uv run prompt-arena baseline list --config examples/ollama.yaml
+uv run prompt-arena baseline run "May release" --config examples/ollama.yaml \
+  --template-text 'Return only the requested invoice fields as JSON.' --prompt-name "Candidate prompt" \
+  --model llama3.2 --export .prompt-arena/release-summary.md
+```
+
+The rerun uses the configured provider and the baseline's saved cases. Open the comparison in the browser's saved-run controls, or compare two exported evaluation JSON files directly. The JSON and Markdown release summaries show answer and pass-label changes, per-case score deltas, regressions, improvements, unchanged cases, and the overall pass-rate delta. Use `baseline archive` to hide an old baseline from the active list without deleting its history.
+
+The bundled `examples/regression_baselines/base.json` and `candidate.json` are credential-free sample evaluations. Compare and export them with:
+
+```sh
+python -m prompt_eval_arena baseline compare \
+  examples/regression_baselines/base.json examples/regression_baselines/candidate.json \
+  --export .prompt-arena/example-release-summary.md
+```
+
+The alternate `prompt_eval_arena` module namespace runs the same CLI as `prompt-arena`.
+
 ## Development
 
 ```sh
 uv run --with pytest pytest -q
 uv build
+```
+
+The baseline smoke flow starts a local credential-free chat endpoint, creates and names a baseline through the app API, reruns its exact cases, opens the comparison route, and checks the Markdown export:
+
+```sh
+PYTHONPATH=src python3 scripts/regression_baseline_smoke.py
 ```
 
 With the app and its real model running, optionally reproduce the browser workflow:

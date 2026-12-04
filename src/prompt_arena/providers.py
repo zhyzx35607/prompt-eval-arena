@@ -1,8 +1,8 @@
 """Direct clients for Ollama and OpenAI-compatible chat completion APIs."""
 
 import json
-from http.client import HTTPException
 import time
+from http.client import HTTPException
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -22,14 +22,20 @@ class Provider:
         self.timeout = float(config.get("timeout", 120))
 
     def generate(self, prompt: str) -> tuple[str, float]:
+        content, latency_ms, _ = self.generate_messages([{"role": "user", "content": prompt}])
+        return content, latency_ms
+
+    def generate_messages(self, messages: list[dict[str, str]], model: str | None = None) -> tuple[str, float, dict[str, int | None]]:
+        """Send a chat history and return its answer, measured latency, and reported token counts."""
         started = time.perf_counter()
+        selected_model = model or self.model
         if self.kind == "ollama":
             url = self.base_url if self.base_url.endswith("/api/chat") else f"{self.base_url}/api/chat"
-            payload = {"model": self.model, "messages": [{"role": "user", "content": prompt}], "stream": False,
+            payload = {"model": selected_model, "messages": messages, "stream": False,
                        "options": {"temperature": self.temperature}}
         elif self.kind in {"openai-compatible", "openai", "openai-compat"}:
             url = self.base_url if self.base_url.endswith("/chat/completions") else f"{self.base_url}/chat/completions"
-            payload = {"model": self.model, "messages": [{"role": "user", "content": prompt}], "temperature": self.temperature}
+            payload = {"model": selected_model, "messages": messages, "temperature": self.temperature}
         else:
             raise ProviderError(f"Unsupported provider type: {self.kind}")
 
@@ -56,4 +62,19 @@ class Provider:
             raise ProviderError("Provider response did not include a chat message") from None
         if not isinstance(content, str):
             raise ProviderError("Provider response did not include text content")
-        return content, (time.perf_counter() - started) * 1000
+        latency_ms = (time.perf_counter() - started) * 1000
+        if self.kind == "ollama":
+            prompt_tokens = data.get("prompt_eval_count")
+            completion_tokens = data.get("eval_count")
+            total_tokens = prompt_tokens + completion_tokens if isinstance(prompt_tokens, int) and isinstance(completion_tokens, int) else None
+        else:
+            usage = data.get("usage") or {}
+            prompt_tokens = usage.get("prompt_tokens")
+            completion_tokens = usage.get("completion_tokens")
+            total_tokens = usage.get("total_tokens")
+        token_usage = {
+            "prompt_tokens": prompt_tokens if isinstance(prompt_tokens, int) else None,
+            "completion_tokens": completion_tokens if isinstance(completion_tokens, int) else None,
+            "total_tokens": total_tokens if isinstance(total_tokens, int) else None,
+        }
+        return content, latency_ms, token_usage

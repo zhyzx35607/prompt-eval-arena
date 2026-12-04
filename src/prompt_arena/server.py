@@ -9,7 +9,7 @@ from urllib.parse import unquote, urlparse
 
 from .conversation import ConversationRunner, load_scenario
 from .dataset import clone_result_case
-from .runner import EvaluationRunner, load_cases
+from .runner import ConversationRunner, EvaluationRunner, load_cases
 from .templates import load_templates
 
 
@@ -181,7 +181,8 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
             self._send(status, json.dumps(value, ensure_ascii=False).encode("utf-8"))
 
         def do_GET(self) -> None:
-            path = unquote(urlparse(self.path).path)
+            parsed = urlparse(self.path)
+            path = unquote(parsed.path)
             if path == "/api/config":
                 provider = config["provider"]
                 self._json(200, {"model": provider.get("model", ""), "provider": provider.get("type", "openai-compatible"),
@@ -236,7 +237,47 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                 self._json(404, {"error": "Not found"})
 
         def do_POST(self) -> None:
-            path = urlparse(self.path).path
+            path = unquote(urlparse(self.path).path)
+            if path == "/api/conversation-runs":
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    self._json(201, conversations.run(payload))
+                except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+                    self._json(400, {"error": str(error)})
+                return
+            if path == "/api/blind-judging":
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    evaluation_id = payload.get("evaluation_id") if isinstance(payload, dict) else None
+                    if not isinstance(evaluation_id, str) or not evaluation_id:
+                        raise ValueError("Choose a saved evaluation")
+                    evaluation = runner.get_evaluation(evaluation_id)
+                    if evaluation is None:
+                        self._json(404, {"error": "Evaluation not found"})
+                        return
+                    self._json(200, blind_judging.get_or_create(evaluation))
+                except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+                    self._json(400, {"error": str(error)})
+                return
+            if path.startswith("/api/blind-judging/") and path.endswith("/votes"):
+                session_id = path[len("/api/blind-judging/"):-len("/votes")].strip("/")
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if not isinstance(payload, dict):
+                        raise TypeError("Vote must be a JSON object")
+                    session = blind_judging.vote(session_id, payload.get("comparison_id"),
+                                                 payload.get("criterion"), payload.get("choice"))
+                    self._json(200, session)
+                except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+                    self._json(400, {"error": str(error)})
+                return
+            if path.startswith("/api/blind-judging/") and path.endswith("/reveal"):
+                session_id = path[len("/api/blind-judging/"):-len("/reveal")].strip("/")
+                try:
+                    self._json(200, blind_judging.reveal(session_id))
+                except ValueError as error:
+                    self._json(404, {"error": str(error)})
+                return
             if path == "/api/cases":
                 try:
                     payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
@@ -309,6 +350,21 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                 if not isinstance(payload, dict) or payload.get("id") != case_id:
                     raise ValueError("Case id in the URL and body must match")
                 self._json(200, runner.save_case(payload))
+            except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+                self._json(400, {"error": str(error)})
+
+        def do_PATCH(self) -> None:
+            path = unquote(urlparse(self.path).path)
+            if not path.startswith("/api/baselines/"):
+                self._json(404, {"error": "Not found"})
+                return
+            baseline_id = path.removeprefix("/api/baselines/").strip("/")
+            try:
+                payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                if not isinstance(payload, dict) or payload.get("archived") is not True:
+                    raise ValueError("Set archived to true to archive a baseline")
+                baseline = runner.archive_baseline(baseline_id)
+                self._json(200, baseline) if baseline else self._json(404, {"error": "Baseline not found"})
             except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
                 self._json(400, {"error": str(error)})
 

@@ -56,8 +56,17 @@ class Provider:
         try:
             if self.kind == "ollama":
                 content = data["message"]["content"]
+                raw_usage = {
+                    "input_tokens": data.get("prompt_eval_count"),
+                    "output_tokens": data.get("eval_count"),
+                }
             else:
                 content = data["choices"][0]["message"]["content"]
+                usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+                raw_usage = {
+                    "input_tokens": usage.get("prompt_tokens"),
+                    "output_tokens": usage.get("completion_tokens"),
+                }
         except (KeyError, IndexError, TypeError):
             raise ProviderError("Provider response did not include a chat message") from None
         if not isinstance(content, str):

@@ -7,7 +7,8 @@ from pathlib import Path
 
 from .conversation import ConversationRunner, load_scenario
 from .dataset import add_case, clone_result_case
-from .runner import EvaluationRunner, load_cases
+from .runner import ConversationRunner, EvaluationRunner, load_cases
+from prompt_eval_arena.regression_baselines import compare_evaluations, render_json, render_markdown
 from .server import load_config, serve
 from .templates import load_templates
 

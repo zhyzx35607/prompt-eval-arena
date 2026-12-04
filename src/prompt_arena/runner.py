@@ -1,13 +1,14 @@
 """Loads cases, runs real model calls, and stores inspectable evaluation results."""
 
 import json
-from datetime import datetime, timezone
-from pathlib import Path
 import re
 import uuid
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from .providers import Provider, ProviderError
+from prompt_eval_arena.regression_baselines import BaselineStore, compare_evaluations
 from .scoring import score_response
 from .templates import render_template
 
@@ -47,6 +48,44 @@ class EvaluationRunner:
         self.storage_dir = storage_dir
         self.provider = Provider(config["provider"])
         self.storage_dir.mkdir(parents=True, exist_ok=True)
+        self.baselines = BaselineStore(self.storage_dir)
+
+    def list_baselines(self, include_archived: bool = True) -> list[dict[str, Any]]:
+        return self.baselines.list(include_archived)
+
+    def get_baseline(self, baseline_id_or_name: str) -> dict[str, Any] | None:
+        return self.baselines.get(baseline_id_or_name)
+
+    def create_baseline(self, name: str, evaluation_id: str, variant_name: str) -> dict[str, Any]:
+        evaluation = self.get_evaluation(evaluation_id)
+        if evaluation is None:
+            raise ValueError(f"Evaluation not found: {evaluation_id}")
+        return self.baselines.create(name, evaluation, variant_name, self.cases)
+
+    def archive_baseline(self, baseline_id_or_name: str) -> dict[str, Any]:
+        return self.baselines.archive(baseline_id_or_name)
+
+    def rerun_baseline(self, baseline_id_or_name: str, variant: dict[str, str], model: str | None = None) -> dict[str, Any]:
+        baseline = self.baselines.get(baseline_id_or_name)
+        if baseline is None:
+            raise ValueError(f"Baseline not found: {baseline_id_or_name}")
+        return self.run([variant], case_snapshots=baseline["cases"], model=model,
+                        baseline_id=baseline["id"], baseline_name=baseline["name"])
+
+    def compare_baseline(self, baseline_id_or_name: str, evaluation_id: str,
+                         candidate_variant_name: str | None = None) -> dict[str, Any]:
+        baseline = self.baselines.get(baseline_id_or_name)
+        if baseline is None:
+            raise ValueError(f"Baseline not found: {baseline_id_or_name}")
+        candidate = self.get_evaluation(evaluation_id)
+        if candidate is None:
+            raise ValueError(f"Evaluation not found: {evaluation_id}")
+        summary = compare_evaluations(
+            baseline["evaluation"], candidate,
+            baseline["source_variant_name"], candidate_variant_name,
+        )
+        summary["baseline"].update({"baseline_id": baseline["id"], "name": baseline["name"]})
+        return summary
 
     def save_case(self, case: dict[str, Any]) -> dict[str, Any]:
         """Persist an added or edited case and refresh the live dataset."""
@@ -109,6 +148,18 @@ class EvaluationRunner:
                 continue
         return sorted(summaries, key=lambda item: item["created_at"], reverse=True)
 
+    def list_saved_evaluations(self) -> list[dict[str, Any]]:
+        """Return complete saved runs for the budget picker and browser."""
+        evaluations = []
+        for path in self.storage_dir.glob("*.json"):
+            try:
+                result = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(result, dict) and isinstance(result.get("variants"), list):
+                    evaluations.append(result)
+            except (OSError, json.JSONDecodeError):
+                continue
+        return sorted(evaluations, key=lambda item: item.get("created_at", ""), reverse=True)
+
     def get_evaluation(self, evaluation_id: str) -> dict[str, Any] | None:
         if not re.fullmatch(r"[a-f0-9-]{36}", evaluation_id):
             return None
@@ -118,7 +169,9 @@ class EvaluationRunner:
         return json.loads(path.read_text(encoding="utf-8"))
 
     def run(self, variants: list[dict[str, str]], case_ids: list[str] | None = None,
-            tags: list[str] | None = None, tag_match: str = "any") -> dict[str, Any]:
+            tags: list[str] | None = None, tag_match: str = "any", *,
+            case_snapshots: list[dict[str, Any]] | None = None, model: str | None = None,
+            baseline_id: str | None = None, baseline_name: str | None = None) -> dict[str, Any]:
         if not isinstance(variants, list) or not variants:
             raise ValueError("Add at least one prompt variant")
         if any(not isinstance(item, dict) or any(not isinstance(item.get(key), str) or not item[key].strip()
@@ -126,9 +179,22 @@ class EvaluationRunner:
             raise ValueError("Each prompt variant needs a name and template")
         if len({item["name"].strip() for item in variants}) != len(variants):
             raise ValueError("Give each prompt variant a different name")
-        cases = self.select_cases(case_ids, tags, tag_match)
+        if case_snapshots is None:
+            cases = self.select_cases(case_ids, tags, tag_match)
+        else:
+            if case_ids is not None or tags is not None:
+                raise ValueError("Use saved case snapshots or case filters, not both")
+            if not isinstance(case_snapshots, list) or any(
+                not isinstance(case, dict) or not isinstance(case.get("id"), str)
+                or not isinstance(case.get("checks"), list) or not case["checks"]
+                for case in case_snapshots
+            ):
+                raise ValueError("Baseline does not contain valid case definitions")
+            cases = case_snapshots
         if not cases:
             raise ValueError("Select at least one case")
+
+        provider = Provider(self.config["provider"] | {"model": model}) if model else self.provider
 
         # Resolve every placeholder before spending time or tokens on generation.
         prompts = [[render_template(variant["template"], case) for case in cases] for variant in variants]
@@ -136,14 +202,17 @@ class EvaluationRunner:
         for variant, rendered in zip(variants, prompts):
             rows = []
             for case, prompt in zip(cases, rendered):
-                row = {"case_id": case["id"], "input": case.get("input"), "expected": case.get("expected"), "prompt": prompt}
+                row = {"case_id": case["id"], "input": case.get("input"), "expected": case.get("expected"),
+                       "tags": list(case.get("tags", [])), "case": case, "prompt": prompt}
                 try:
-                    response, latency_ms = self.provider.generate(prompt)
+                    response, latency_ms, usage = provider.generate_with_usage([{"role": "user", "content": prompt}])
                 except ProviderError as error:
-                    rows.append(row | {"response": "", "latency_ms": None, "checks": [], "passed": False, "error": str(error)})
+                    rows.append(row | {"response": "", "latency_ms": None, "input_tokens": None, "output_tokens": None,
+                                       "checks": [], "passed": False, "error": str(error)})
                     continue
                 checks = score_response(response, case["checks"])
-                rows.append(row | {"response": response, "latency_ms": round(latency_ms, 1), "checks": checks,
+                rows.append(row | {"response": response, "latency_ms": round(latency_ms, 1),
+                                   "input_tokens": usage["input_tokens"], "output_tokens": usage["output_tokens"], "checks": checks,
                                    "passed": all(check["passed"] for check in checks)})
             successful = [row for row in rows if row["latency_ms"] is not None]
             passing = sum(row["passed"] for row in rows)
@@ -158,13 +227,142 @@ class EvaluationRunner:
             ({key: variant[key] for key in ("name", "passed_cases", "case_count", "pass_rate", "check_pass_rate", "avg_latency_ms")} for variant in results),
             key=lambda item: (-item["pass_rate"], item["avg_latency_ms"] if item["avg_latency_ms"] is not None else float("inf")),
         )
-        evaluation = {"id": str(uuid.uuid4()), "created_at": datetime.now(timezone.utc).isoformat(), "model": self.provider.model,
-                      "provider": self.provider.kind, "temperature": self.provider.temperature,
+        evaluation = {"id": str(uuid.uuid4()), "created_at": datetime.now(timezone.utc).isoformat(), "model": provider.model,
+                      "provider": provider.kind, "temperature": provider.temperature,
                       "case_count": len(cases), "selected_case_ids": [case["id"] for case in cases],
                       "selected_tags": sorted({tag.strip() for tag in tags}) if tags else [], "tag_match": tag_match,
+                      "score_metric": "case_pass_rate", "score_scale": "0_to_1",
                       "leaderboard": leaderboard, "variants": results}
+        if baseline_id:
+            evaluation["baseline_id"] = baseline_id
+            evaluation["baseline_name"] = baseline_name
         path = self.storage_dir / f"{evaluation['id']}.json"
         pending = path.with_suffix(".tmp")
         pending.write_text(json.dumps(evaluation, ensure_ascii=False, indent=2), encoding="utf-8")
         pending.replace(path)
         return evaluation
+
+
+class ConversationRunner:
+    """Run shared user turns against independent prompt histories and save transcripts."""
+
+    def __init__(self, config: dict[str, Any], storage_dir: Path):
+        self.storage_dir = storage_dir
+        self.provider = Provider(config["provider"])
+        self.storage_dir.mkdir(parents=True, exist_ok=True)
+
+    def list_runs(self) -> list[dict[str, Any]]:
+        summaries = []
+        for path in self.storage_dir.glob("*.json"):
+            try:
+                result = json.loads(path.read_text(encoding="utf-8"))
+                summaries.append({key: result[key] for key in ("id", "created_at", "model", "candidate_count", "turn_count", "leaderboard")})
+            except (OSError, KeyError, json.JSONDecodeError):
+                continue
+        return sorted(summaries, key=lambda item: item["created_at"], reverse=True)
+
+    def get_run(self, run_id: str) -> dict[str, Any] | None:
+        if not re.fullmatch(r"[a-f0-9-]{36}", run_id):
+            return None
+        path = self.storage_dir / f"{run_id}.json"
+        if not path.is_file():
+            return None
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def run(self, spec: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(spec, dict):
+            raise TypeError("Conversation must be a JSON object")
+        turns = spec.get("turns")
+        candidates = spec.get("candidates")
+        if not isinstance(turns, list) or not turns:
+            raise ValueError("Add at least one user turn")
+        if not isinstance(candidates, list) or not candidates:
+            raise ValueError("Add at least one candidate prompt")
+
+        for index, turn in enumerate(turns, 1):
+            if not isinstance(turn, dict) or not isinstance(turn.get("user"), str) or not turn["user"].strip():
+                raise ValueError(f"Turn {index} needs a nonempty user message")
+            checks = turn.get("checks")
+            if not isinstance(checks, list) or not checks:
+                raise ValueError(f"Turn {index} needs at least one scoring check")
+            try:
+                score_response("", checks)
+            except (ValueError, KeyError, TypeError, AttributeError, re.error) as error:
+                raise ValueError(f"Turn {index} has an invalid check: {error}") from None
+
+        if any(not isinstance(item, dict) or any(not isinstance(item.get(key), str) or not item[key].strip()
+                                                 for key in ("name", "system_prompt")) for item in candidates):
+            raise ValueError("Each candidate needs a name and system_prompt")
+        if len({item["name"].strip() for item in candidates}) != len(candidates):
+            raise ValueError("Give each candidate a different name")
+
+        # Copy the shared script so callers cannot change the stored record while requests run.
+        shared_turns = [{"user": turn["user"], "checks": turn["checks"]} for turn in turns]
+        results = []
+        for candidate in candidates:
+            history = [{"role": "system", "content": candidate["system_prompt"]}]
+            rows = []
+            failed_request = False
+            for index, turn in enumerate(shared_turns, 1):
+                history.append({"role": "user", "content": turn["user"]})
+                error = None
+                latency_ms = None
+                if failed_request:
+                    error = "Skipped because an earlier model request failed"
+                    response = ""
+                else:
+                    try:
+                        response, latency_ms = self.provider.generate_messages(history)
+                    except ProviderError as failure:
+                        error = str(failure)
+                        response = ""
+                        failed_request = True
+                checks = score_response(response, turn["checks"])
+                if not error:
+                    history.append({"role": "assistant", "content": response})
+                passed = not error and all(check["passed"] for check in checks)
+                rows.append({
+                    "turn_number": index,
+                    "user": turn["user"],
+                    "response": response,
+                    "latency_ms": round(latency_ms, 1) if latency_ms is not None else None,
+                    "checks": checks,
+                    "passed": passed,
+                    "history": [dict(message) for message in history],
+                    **({"error": error} if error else {}),
+                })
+            passed_turns = sum(row["passed"] for row in rows)
+            successful = [row for row in rows if row["latency_ms"] is not None]
+            results.append({
+                "name": candidate["name"],
+                "system_prompt": candidate["system_prompt"],
+                "turns": rows,
+                "passed_turns": passed_turns,
+                "turn_count": len(rows),
+                "pass_rate": round(passed_turns / len(rows), 4),
+                "passed": passed_turns == len(rows),
+                "final_passed": rows[-1]["passed"],
+                "avg_latency_ms": round(sum(row["latency_ms"] for row in successful) / len(successful), 1) if successful else None,
+            })
+        leaderboard = sorted(
+            ({key: candidate[key] for key in ("name", "passed_turns", "turn_count", "pass_rate", "passed", "final_passed", "avg_latency_ms")}
+             for candidate in results),
+            key=lambda item: (-item["pass_rate"], item["avg_latency_ms"] if item["avg_latency_ms"] is not None else float("inf")),
+        )
+        conversation_run = {
+            "id": str(uuid.uuid4()),
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "model": self.provider.model,
+            "provider": self.provider.kind,
+            "temperature": self.provider.temperature,
+            "turn_count": len(shared_turns),
+            "candidate_count": len(results),
+            "turns": shared_turns,
+            "leaderboard": leaderboard,
+            "candidates": results,
+        }
+        path = self.storage_dir / f"{conversation_run['id']}.json"
+        pending = path.with_suffix(".tmp")
+        pending.write_text(json.dumps(conversation_run, ensure_ascii=False, indent=2), encoding="utf-8")
+        pending.replace(path)
+        return conversation_run

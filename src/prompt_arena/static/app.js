@@ -3,6 +3,17 @@ const state = { config: {}, cases: [], templates: [], evaluations: [], scenarios
 const draftKey = 'prompt-arena-variants-v1';
 const conversationDraftKey = 'prompt-arena-conversation-variants-v1';
 const starterPrompt = 'Extract the requested fields from this record. Return only valid JSON.\n\nRecord:\n{{input.text}}';
+const starterConversation = {
+  candidates: [
+    { name: 'Conversation aware', system_prompt: 'Track the user’s preferences across the conversation. Treat later corrections as the current preference, and use all relevant earlier details.' },
+    { name: 'Turn by turn', system_prompt: 'Answer each user message independently and concisely.' },
+  ],
+  turns: [
+    { user: 'I am planning a weekend trip. I prefer quiet places and a nightly budget up to $150.', checks: [{ type: 'contains', value: 'quiet' }] },
+    { user: 'Correction: raise my maximum to $220 per night, but keep the quiet preference.', checks: [{ type: 'contains', value: '220' }] },
+    { user: 'Suggest a kind of place that fits my current preferences.', checks: [{ type: 'regex', pattern: 'quiet.*220|220.*quiet', ignore_case: true }] },
+  ],
+};
 
 function escapeHTML(value) {
   return String(value ?? '').replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
@@ -15,6 +26,10 @@ function caseLabel(item) {
 function casePreview(item) {
   const text = typeof item.input === 'string' ? item.input : JSON.stringify(item.input ?? {});
   return text.replace(/\s+/g, ' ').slice(0, 76);
+}
+
+function baselineSourceEvaluationId(baseline) {
+  return baseline?.source_evaluation_id || baseline?.evaluation?.id || baseline?.evaluation_id || '';
 }
 
 async function api(path, options = {}) {
@@ -49,6 +64,7 @@ function saveDraft() {
     templateName: card.querySelector('.template-select').value,
   }));
   localStorage.setItem(draftKey, JSON.stringify(state.variants));
+  refreshBaselineControls();
 }
 
 function matchesTagFilter(item) {
@@ -244,10 +260,184 @@ async function openEvaluation(evaluationId, caseId = '') {
       $('#inspect-case').value = caseId;
       renderAnswers();
     }
+    if (state.activeBaseline && result.id !== baselineSourceEvaluationId(state.activeBaseline)) {
+      await loadBaselineComparison(result.id);
+    }
     $('#results-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (error) {
     showError(`Could not open the saved evaluation: ${error.message}`);
   }
+}
+
+function renderBaselineList(selectedId = '') {
+  const active = state.baselines.filter((baseline) => !baseline.archived);
+  const host = $('#baseline-controls');
+  const select = $('#saved-baseline');
+  host.hidden = active.length === 0;
+  select.innerHTML = `<option value="">Choose a baseline…</option>${active.map((baseline) => {
+    const date = baseline.created_at ? new Date(baseline.created_at).toLocaleDateString() : 'saved';
+    return `<option value="${escapeHTML(baseline.id)}">${escapeHTML(baseline.name)} · ${date}</option>`;
+  }).join('')}`;
+  select.value = active.some((baseline) => baseline.id === selectedId) ? selectedId : '';
+}
+
+async function refreshBaselines(selectedId = $('#saved-baseline').value) {
+  state.baselines = await api('/api/baselines');
+  renderBaselineList(selectedId);
+}
+
+function refreshBaselineControls() {
+  const create = $('#baseline-create');
+  const sourceSelect = $('#baseline-source-variant');
+  const canCreate = state.result && (state.result.variants || []).length;
+  create.hidden = !canCreate;
+  if (canCreate) {
+    const variants = state.result.variants || [];
+    sourceSelect.innerHTML = variants.map((variant) => `<option value="${escapeHTML(variant.name)}">${escapeHTML(variant.name)}</option>`).join('');
+  }
+  const drafts = state.variants.length ? state.variants : loadDraft();
+  $('#rerun-variant').innerHTML = drafts.map((variant, index) => `<option value="${index}">${escapeHTML(variant.name || `Variant ${index + 1}`)}</option>`).join('');
+  $('#baseline-rerun').hidden = !state.activeBaseline;
+  if (state.activeBaseline) {
+    $('#baseline-active').textContent = `Active baseline: ${state.activeBaseline.name} · ${state.activeBaseline.case_count ?? state.activeBaseline.cases?.length ?? 0} cases`;
+  }
+}
+
+function setComparisonExports(baselineId, evaluationId, variantName = '') {
+  const suffix = variantName ? `?variant=${encodeURIComponent(variantName)}` : '';
+  const route = `/api/baselines/${encodeURIComponent(baselineId)}/compare/${encodeURIComponent(evaluationId)}`;
+  $('#export-baseline-md').href = `${route}/export.md${suffix}`;
+  $('#export-baseline-json').href = `${route}/export.json${suffix}`;
+}
+
+async function openBaseline(baselineId) {
+  if (!baselineId) return;
+  try {
+    state.activeBaseline = await api(`/api/baselines/${encodeURIComponent(baselineId)}`);
+    $('#saved-baseline').value = state.activeBaseline.id;
+    refreshBaselineControls();
+    const isCandidate = state.result && state.result.id !== baselineSourceEvaluationId(state.activeBaseline);
+    $('#baseline-comparison').hidden = !isCandidate;
+    if (isCandidate) await loadBaselineComparison(state.result.id);
+    else {
+      state.comparison = null;
+      $('#comparison-meta').textContent = 'Rerun this baseline with a prompt or model to create a release comparison.';
+    }
+    $('#baseline-rerun').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  } catch (error) {
+    showError(`Could not open the baseline: ${error.message}`);
+  }
+}
+
+async function createBaseline() {
+  if (!state.result) return;
+  const name = $('#baseline-name').value.trim();
+  const variantName = $('#baseline-source-variant').value;
+  if (!name) return showError('Give this baseline a name first.');
+  try {
+    const baseline = await api('/api/baselines', { method: 'POST', body: JSON.stringify({ name, evaluation_id: state.result.id, variant_name: variantName }) });
+    await refreshBaselines(baseline.id);
+    await openBaseline(baseline.id);
+    $('#baseline-name').value = '';
+  } catch (error) {
+    showError(`Could not save the baseline: ${error.message}`);
+  }
+}
+
+async function archiveBaseline() {
+  const baselineId = $('#saved-baseline').value;
+  if (!baselineId) return;
+  try {
+    await api(`/api/baselines/${encodeURIComponent(baselineId)}`, { method: 'PATCH', body: JSON.stringify({ archived: true }) });
+    if (state.activeBaseline?.id === baselineId) {
+      state.activeBaseline = null;
+      state.comparison = null;
+      $('#baseline-comparison').hidden = true;
+    }
+    await refreshBaselines();
+    refreshBaselineControls();
+  } catch (error) {
+    showError(`Could not archive the baseline: ${error.message}`);
+  }
+}
+
+async function rerunBaseline() {
+  if (!state.activeBaseline) return;
+  const drafts = state.variants.length ? state.variants : loadDraft();
+  const variant = drafts[Number($('#rerun-variant').value)] || drafts[0];
+  if (!variant?.name || !variant?.template) return showError('Choose a prompt with a name and template for the baseline rerun.');
+  const model = $('#rerun-model').value.trim() || null;
+  $('#rerun-baseline').disabled = true;
+  $('#progress-wrap').hidden = false;
+  $('#progress-label').textContent = `Rerunning ${state.activeBaseline.case_count ?? state.activeBaseline.cases?.length ?? 'baseline'} cases with ${variant.name}…`;
+  try {
+    const result = await api(`/api/baselines/${encodeURIComponent(state.activeBaseline.id)}/rerun`, { method: 'POST', body: JSON.stringify({ variant, model }) });
+    renderResult(result);
+    await loadBaselineComparison(result.id, variant.name);
+    $('#results-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (error) {
+    showError(`The baseline rerun did not complete: ${error.message}`);
+  } finally {
+    $('#rerun-baseline').disabled = false;
+    $('#progress-wrap').hidden = true;
+  }
+}
+
+async function loadBaselineComparison(evaluationId, variantName = '') {
+  if (!state.activeBaseline) return;
+  const suffix = variantName ? `?variant=${encodeURIComponent(variantName)}` : '';
+  const route = `/api/baselines/${encodeURIComponent(state.activeBaseline.id)}/compare/${encodeURIComponent(evaluationId)}`;
+  try {
+    state.comparison = await api(`${route}${suffix}`);
+    setComparisonExports(state.activeBaseline.id, evaluationId, variantName);
+    $('#baseline-comparison').hidden = false;
+    renderBaselineComparison();
+  } catch (error) {
+    showError(`Could not compare the baseline: ${error.message}`);
+  }
+}
+
+function scoreDeltaLabel(value) {
+  const delta = Number(value || 0);
+  const points = Math.abs(delta) <= 1 ? delta * 100 : delta;
+  return `${points > 0 ? '+' : ''}${points.toFixed(0)} pp`;
+}
+
+function renderBaselineComparison() {
+  const comparison = state.comparison;
+  if (!comparison) return;
+  const counts = comparison.counts || {};
+  const total = counts.total ?? comparison.cases?.length ?? 0;
+  const passDelta = Number(comparison.pass_rate_delta || 0);
+  const sourceName = comparison.baseline?.name || state.activeBaseline?.name || 'Baseline';
+  const candidateName = comparison.candidate?.variant_name || comparison.candidate?.variant || 'Candidate run';
+  $('#comparison-meta').textContent = `${sourceName} → ${candidateName} · ${total} exact baseline cases`;
+  $('#comparison-summary').innerHTML = `
+    <div><strong>${counts.regressions ?? 0}</strong><span>regressions</span></div>
+    <div><strong>${counts.improvements ?? 0}</strong><span>improvements</span></div>
+    <div><strong>${counts.unchanged ?? 0}</strong><span>unchanged</span></div>
+    <div><strong>${displayRate(comparison.baseline_pass_rate)}</strong><span>baseline pass rate</span></div>
+    <div><strong>${displayRate(comparison.candidate_pass_rate)}</strong><span>candidate pass rate</span></div>
+    <div><strong class="${passDelta < 0 ? 'negative' : passDelta > 0 ? 'positive' : ''}">${scoreDeltaLabel(passDelta)}</strong><span>pass-rate delta</span></div>`;
+  const statusFilter = $('#comparison-status').value;
+  const threshold = Math.max(0, Number($('#comparison-threshold').value || 0));
+  const cases = comparison.cases || comparison.rows || [];
+  const visible = cases.filter((item) => {
+    const status = String(item.status || 'unchanged').toLowerCase();
+    const delta = Math.abs(Number(item.score_delta || 0));
+    const points = delta <= 1 ? delta * 100 : delta;
+    return (statusFilter === 'all' || status === statusFilter) && points >= threshold;
+  });
+  $('#comparison-cases').innerHTML = visible.length ? visible.map((item) => {
+    const status = String(item.status || 'unchanged').toLowerCase();
+    const basePassed = Boolean(item.base_passed);
+    const candidatePassed = Boolean(item.candidate_passed);
+    return `<article class="comparison-case ${escapeHTML(status)}">
+      <div class="comparison-case-head"><strong>${escapeHTML(item.case_id)}</strong><span class="change-pill ${escapeHTML(status)}">${escapeHTML(status)}</span><span class="score-change">Score ${scoreDeltaLabel(item.score_delta)} · ${Number(item.base_score ?? 0).toFixed(2)} → ${Number(item.candidate_score ?? 0).toFixed(2)}</span></div>
+      <div class="change-labels"><span class="${basePassed ? 'pass-text' : 'fail-text'}">Baseline: ${basePassed ? 'PASS' : 'FAIL'}</span><span class="${candidatePassed ? 'pass-text' : 'fail-text'}">Candidate: ${candidatePassed ? 'PASS' : 'FAIL'}</span><span>${item.answer_changed ? 'Answer changed' : 'Answer unchanged'}</span><span>${item.label_changed ? 'Pass label changed' : 'Pass label unchanged'}</span></div>
+      <details><summary>Compare answers</summary><div class="answer-diff"><div><strong>Baseline answer</strong><pre>${escapeHTML(item.base_response ?? '')}</pre></div><div><strong>Candidate answer</strong><pre>${escapeHTML(item.candidate_response ?? '')}</pre></div></div></details>
+    </article>`;
+  }).join('') : '<p class="empty-inline">No cases match these filters.</p>';
 }
 
 function updateCaseSelection() {
@@ -543,6 +733,9 @@ function renderInspectCases() {
 
 function renderResult(result) {
   state.result = result;
+  state.blindSession = null;
+  setWorkflowMode('shootouts');
+  $('#blind-section').hidden = true;
   if (!state.evaluations.some((item) => item.id === result.id)) {
     state.evaluations.unshift({ id: result.id, created_at: result.created_at, case_count: result.case_count });
     renderSavedEvaluations();
@@ -552,6 +745,11 @@ function renderResult(result) {
   const date = result.created_at ? new Date(result.created_at).toLocaleString() : 'just now';
   $('#run-meta').textContent = `${result.model || state.config.model || 'Configured model'} · ${caseCount} ${caseCount === 1 ? 'case' : 'cases'} · ${date}`;
   $('#export-link').href = `/api/evaluations/${encodeURIComponent(result.id)}/report.html`;
+  refreshBaselineControls();
+  if (state.activeBaseline && result.id === baselineSourceEvaluationId(state.activeBaseline)) {
+    state.comparison = null;
+    $('#baseline-comparison').hidden = true;
+  }
   renderLeaderboard(result);
   renderInspectCases();
   $('#conversation-results').hidden = true;
@@ -559,6 +757,645 @@ function renderResult(result) {
   history.replaceState({}, '', `${location.pathname}${location.search}#evaluation=${encodeURIComponent(result.id)}`);
   $('#results-section').hidden = false;
   $('#empty-results').hidden = true;
+  refreshBlindAction(result.id);
+}
+
+async function refreshBlindAction(evaluationId) {
+  const button = $('#blind-judge-button');
+  button.hidden = true;
+  try {
+    const status = await api(`/api/evaluations/${encodeURIComponent(evaluationId)}/blind-judging`);
+    if (!status.available) return;
+    const session = status.session;
+    button.textContent = session?.revealed ? 'View blind results' : session ? 'Resume blind judging' : 'Blind judge answers';
+    button.hidden = false;
+  } catch (_) {
+    button.hidden = false;
+    button.textContent = 'Blind judge answers';
+  }
+}
+
+function blindVote(comparisonId, criterion) {
+  return (state.blindSession?.votes || []).find((vote) => vote.comparison_id === comparisonId && vote.criterion === criterion);
+}
+
+function nextUnvotedComparison(session, criterion) {
+  const comparisons = session?.comparisons || [];
+  return comparisons.find((comparison) => !blindVote(comparison.id, criterion)) || comparisons[0];
+}
+
+function showBlindSession(session) {
+  state.blindSession = session;
+  state.blindComparisonId = state.blindComparisonId && session.comparisons.some((item) => item.id === state.blindComparisonId)
+    ? state.blindComparisonId
+    : (nextUnvotedComparison(session, state.blindCriterion)?.id || '');
+  $('#setup').hidden = true;
+  $('#results-section').hidden = true;
+  $('#empty-results').hidden = true;
+  $('#blind-section').hidden = false;
+  $('#provider-label').textContent = 'Blind judging';
+  if (!session.revealed) {
+    $('#variants').replaceChildren();
+    $('#leaderboard').replaceChildren();
+    $('#answer-grid').replaceChildren();
+    $('#inspect-context').replaceChildren();
+    $('#run-meta').textContent = '';
+  }
+  $('#blind-title').textContent = session.revealed ? 'Judging results revealed' : 'Compare answers without identities';
+  $('#blind-summary').textContent = session.revealed
+    ? `Answer identities are visible. Model: ${session.model || 'unknown'}. Counts describe this judging session.`
+    : 'Model and prompt identities stay hidden until every comparison has a decision for each criterion.';
+  $('#blind-export').hidden = !session.revealed;
+  $('#blind-voting').hidden = session.revealed;
+  $('#blind-results').hidden = !session.revealed;
+  if (session.revealed) {
+    $('#blind-votes-export').href = `/api/blind-judging/${encodeURIComponent(session.id)}/votes.json`;
+    $('#blind-report-export').href = `/api/blind-judging/${encodeURIComponent(session.id)}/report.html`;
+    renderBlindResults(session);
+  } else {
+    renderBlindVoting(session);
+  }
+  $('#blind-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function renderBlindVoting(session) {
+  const criterionSelect = $('#blind-criterion');
+  criterionSelect.value = state.blindCriterion;
+  const comparisons = session.comparisons || [];
+  const selected = comparisons.find((item) => item.id === state.blindComparisonId) || nextUnvotedComparison(session, state.blindCriterion);
+  state.blindComparisonId = selected?.id || '';
+  $('#blind-comparison').innerHTML = comparisons.map((item, index) => `<option value="${escapeHTML(item.id)}">${escapeHTML(item.label || `Example ${index + 1}`)} · Pair ${item.number || index + 1}</option>`).join('');
+  $('#blind-comparison').value = state.blindComparisonId;
+  const progress = session.progress?.by_criterion?.[state.blindCriterion] || { voted: 0, total: comparisons.length };
+  $('#blind-progress').textContent = `${progress.voted} of ${progress.total} decided for ${state.blindCriterion} · ${session.progress?.voted || 0} of ${session.progress?.total || 0} overall`;
+  const choice = selected && blindVote(selected.id, state.blindCriterion)?.choice;
+  if (!selected) {
+    $('#blind-pair').innerHTML = '<p class="empty-inline">This run has no answer pairs to compare.</p>';
+  } else {
+    const caseInput = selected.input === undefined ? '' : `<details class="case-context"><summary>Case input</summary><pre>${escapeHTML(JSON.stringify(selected.input, null, 2))}</pre></details>`;
+    $('#blind-pair').innerHTML = `${caseInput}<div class="blind-answer-grid">
+      <article class="blind-answer"><div class="blind-answer-label">Answer A</div><pre>${escapeHTML(selected.left?.response || '(empty response)')}</pre><button id="blind-left" class="secondary-button blind-vote ${choice === 'left' ? 'selected' : ''}" data-choice="left" type="button">Choose A</button></article>
+      <article class="blind-answer"><div class="blind-answer-label">Answer B</div><pre>${escapeHTML(selected.right?.response || '(empty response)')}</pre><button id="blind-right" class="secondary-button blind-vote ${choice === 'right' ? 'selected' : ''}" data-choice="right" type="button">Choose B</button></article>
+    </div><div class="blind-tie-actions"><button id="blind-tie" class="secondary-button blind-vote ${choice === 'tie' ? 'selected' : ''}" data-choice="tie" type="button">Tie</button><button id="blind-skip" class="secondary-button blind-vote ${choice === 'skip' ? 'selected' : ''}" data-choice="skip" type="button">Skip this pair</button></div>`;
+    $('#blind-pair').querySelectorAll('.blind-vote').forEach((button) => button.addEventListener('click', () => submitBlindVote(button.dataset.choice)));
+  }
+  $('#blind-message').textContent = '';
+  $('#blind-reveal').disabled = (session.progress?.voted || 0) < (session.progress?.total || 0) || !session.progress?.total;
+}
+
+function renderBlindResults(session) {
+  const criterion = $('#blind-results-criterion').value || state.blindCriterion;
+  state.blindCriterion = criterion;
+  const leaderboard = session.leaderboards?.[criterion] || [];
+  $('#blind-leaderboard').innerHTML = `<div class="blind-table-wrap"><table class="blind-table"><thead><tr><th>Rank</th><th>Prompt</th><th>Wins</th><th>Ties</th><th>Losses</th><th>Skips</th><th>Votes</th><th>Comparisons</th><th>Points</th></tr></thead><tbody>${leaderboard.map((item) => `<tr><td>${item.place}</td><th scope="row">${escapeHTML(item.name)}</th><td>${item.wins}</td><td>${item.ties}</td><td>${item.losses}</td><td>${item.skips}</td><td>${item.votes}</td><td>${item.comparisons}</td><td>${item.points}</td></tr>`).join('')}</tbody></table></div>`;
+  $('#blind-revealed').innerHTML = (session.comparisons || []).map((comparison) => {
+    const votes = (session.votes || []).filter((vote) => vote.comparison_id === comparison.id);
+    const voteSummary = ['correctness', 'usefulness', 'preference'].map((key) => {
+      const vote = votes.find((item) => item.criterion === key);
+      const outcome = vote?.choice === 'left' ? comparison.left?.name
+        : vote?.choice === 'right' ? comparison.right?.name
+          : vote?.choice === 'tie' ? 'Tie' : vote?.choice === 'skip' ? 'Skipped' : '—';
+      return `<span><strong>${key}</strong> ${escapeHTML(outcome)}</span>`;
+    }).join('');
+    return `<article class="revealed-comparison"><div class="revealed-comparison-head"><h4>${escapeHTML(comparison.case_id || comparison.label)}</h4><div class="revealed-votes">${voteSummary}</div></div>
+      <div class="blind-answer-grid"><article class="blind-answer"><div class="blind-answer-label">${escapeHTML(comparison.left?.name || 'Answer A')}</div><pre>${escapeHTML(comparison.left?.response || '(empty response)')}</pre><details><summary>Prompt template</summary><pre>${escapeHTML(comparison.left?.template || '')}</pre></details></article>
+      <article class="blind-answer"><div class="blind-answer-label">${escapeHTML(comparison.right?.name || 'Answer B')}</div><pre>${escapeHTML(comparison.right?.response || '(empty response)')}</pre><details><summary>Prompt template</summary><pre>${escapeHTML(comparison.right?.template || '')}</pre></details></article></div></article>`;
+  }).join('');
+}
+
+async function submitBlindVote(choice) {
+  const session = state.blindSession;
+  if (!session || !state.blindComparisonId) return;
+  const currentIndex = session.comparisons.findIndex((item) => item.id === state.blindComparisonId);
+  $('#blind-message').textContent = 'Saving vote…';
+  try {
+    const updated = await api(`/api/blind-judging/${encodeURIComponent(session.id)}/votes`, {
+      method: 'POST', body: JSON.stringify({ comparison_id: state.blindComparisonId, criterion: state.blindCriterion, choice }),
+    });
+    state.blindSession = updated;
+    state.blindComparisonId = nextUnvotedComparison(updated, state.blindCriterion)?.id
+      || updated.comparisons[Math.min(currentIndex + 1, updated.comparisons.length - 1)]?.id || '';
+    renderBlindVoting(updated);
+  } catch (error) {
+    $('#blind-message').textContent = error.message;
+  }
+}
+
+async function beginBlindJudging() {
+  if (!state.result) return;
+  const button = $('#blind-judge-button');
+  button.disabled = true;
+  try {
+    const session = await api('/api/blind-judging', { method: 'POST', body: JSON.stringify({ evaluation_id: state.result.id }) });
+    state.blindCriterion = 'correctness';
+    state.blindComparisonId = '';
+    showBlindSession(session);
+  } catch (error) {
+    showError(`Could not open blind judging: ${error.message}`);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function revealBlindResults() {
+  const session = state.blindSession;
+  if (!session) return;
+  $('#blind-reveal').disabled = true;
+  try {
+    const revealed = await api(`/api/blind-judging/${encodeURIComponent(session.id)}/reveal`, { method: 'POST', body: '{}' });
+    showBlindSession(revealed);
+  } catch (error) {
+    $('#blind-message').textContent = error.message;
+    renderBlindVoting(session);
+  }
+}
+
+function loadConversationDraft() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(conversationDraftKey) || 'null');
+    if (saved && Array.isArray(saved.candidates) && Array.isArray(saved.turns)) return saved;
+  } catch (_) { /* Start with the preference and correction example. */ }
+  return JSON.parse(JSON.stringify(starterConversation));
+}
+
+function readConversationDraft() {
+  const candidates = [...document.querySelectorAll('.conversation-candidate')].map((card) => ({
+    name: card.querySelector('.conversation-candidate-name').value.trim(),
+    system_prompt: card.querySelector('.conversation-system-prompt').value,
+  }));
+  const turns = [...document.querySelectorAll('.conversation-turn')].map((card) => {
+    const checks = [...card.querySelectorAll('.turn-check-row')].map((row) => {
+      const type = row.querySelector('.turn-check-type').value;
+      const value = row.querySelector('.turn-check-value').value;
+      return type === 'json_parse' ? { type } : type === 'regex' ? { type, pattern: value, ignore_case: true } : { type, value };
+    });
+    return { user: card.querySelector('.turn-user').value, checks };
+  });
+  return { candidates, turns };
+}
+
+function saveConversationDraft() {
+  state.conversationDraft = readConversationDraft();
+  localStorage.setItem(conversationDraftKey, JSON.stringify(state.conversationDraft));
+}
+
+function renderConversationEditor(draft = state.conversationDraft) {
+  state.conversationDraft = draft || loadConversationDraft();
+  const candidateHost = $('#conversation-candidates');
+  candidateHost.innerHTML = state.conversationDraft.candidates.map((candidate, index) => `
+    <article class="conversation-candidate">
+      <div class="conversation-candidate-top"><span class="variant-index">${String(index + 1).padStart(2, '0')}</span><input class="conversation-candidate-name" aria-label="Candidate ${index + 1} name" maxlength="80" value="${escapeHTML(candidate.name || `Candidate ${index + 1}`)}"><button class="remove-variant remove-candidate" type="button" aria-label="Remove candidate" title="Remove candidate">×</button></div>
+      <label class="template-label">System prompt</label><textarea class="conversation-system-prompt" aria-label="${escapeHTML(candidate.name || `Candidate ${index + 1}`)} system prompt" spellcheck="false">${escapeHTML(candidate.system_prompt || '')}</textarea>
+    </article>`).join('');
+  const turnHost = $('#conversation-turns');
+  turnHost.innerHTML = state.conversationDraft.turns.map((turn, index) => {
+    const choices = [['contains', 'Contains'], ['exact', 'Exact match'], ['regex', 'Regular expression'], ['json_parse', 'Valid JSON']]
+      .map(([value, label]) => `<option value="${value}">${label}</option>`).join('');
+    const checks = Array.isArray(turn.checks) && turn.checks.length ? turn.checks : [{ type: 'contains', value: '' }];
+    const checkRows = checks.map((check) => {
+      const rawKind = String(check.type || '').toLowerCase().replace('-', '_');
+      const kind = ['json', 'valid_json', 'json_parse'].includes(rawKind) ? 'json_parse' : ['exact_match'].includes(rawKind) ? 'exact' : ['exact', 'contains', 'regex'].includes(rawKind) ? rawKind : 'contains';
+      const checkValue = kind === 'regex' ? check.pattern || '' : check.expected ?? check.value ?? '';
+      const checkChoices = choices.replace(`value="${kind}"`, `value="${kind}" selected`);
+      return `<div class="turn-check-row"><select class="turn-check-type" aria-label="Response check type">${checkChoices}</select><input class="turn-check-value" aria-label="Expected response content" placeholder="Expected text or pattern" value="${escapeHTML(checkValue)}" ${kind === 'json_parse' ? 'hidden' : ''}><button type="button" class="text-button remove-turn-check" aria-label="Remove response check" ${checks.length <= 1 ? 'disabled' : ''}>×</button></div>`;
+    }).join('');
+    return `<article class="conversation-turn">
+      <span class="conversation-turn-index">${String(index + 1).padStart(2, '0')}</span>
+      <label>User turn<textarea class="turn-user" rows="3" placeholder="What should the user say?">${escapeHTML(turn.user || '')}</textarea></label>
+      <div class="turn-check"><div class="turn-check-title">Response checks <button type="button" class="text-button add-turn-check">＋ Add check</button></div><div class="turn-check-list">${checkRows}</div>
+        <div class="turn-actions"><button type="button" class="text-button move-turn-up" ${index === 0 ? 'disabled' : ''}>↑ Move up</button><button type="button" class="text-button move-turn-down" ${index === state.conversationDraft.turns.length - 1 ? 'disabled' : ''}>↓ Move down</button><button type="button" class="text-button remove-turn">Remove</button></div>
+      </div>
+    </article>`;
+  }).join('');
+  candidateHost.querySelectorAll('.remove-candidate').forEach((button) => button.addEventListener('click', () => {
+    const draftNow = readConversationDraft();
+    if (draftNow.candidates.length <= 1) return;
+    draftNow.candidates.splice([...candidateHost.querySelectorAll('.remove-candidate')].indexOf(button), 1);
+    renderConversationEditor(draftNow);
+    saveConversationDraft();
+  }));
+  candidateHost.querySelectorAll('input,textarea').forEach((field) => field.addEventListener('input', saveConversationDraft));
+  turnHost.querySelectorAll('textarea,input,select').forEach((field) => field.addEventListener('input', saveConversationDraft));
+  turnHost.querySelectorAll('.turn-check-row input, .turn-check-row select').forEach((field) => field.addEventListener('input', saveConversationDraft));
+  turnHost.querySelectorAll('.turn-check-type').forEach((select) => select.addEventListener('change', () => {
+    const value = select.closest('.turn-check-row').querySelector('.turn-check-value');
+    value.hidden = select.value === 'json_parse';
+    saveConversationDraft();
+  }));
+  turnHost.querySelectorAll('.add-turn-check').forEach((button) => button.addEventListener('click', () => {
+    const draftNow = readConversationDraft();
+    const index = [...turnHost.querySelectorAll('.conversation-turn')].indexOf(button.closest('.conversation-turn'));
+    draftNow.turns[index].checks.push({ type: 'contains', value: '' });
+    renderConversationEditor(draftNow);
+    saveConversationDraft();
+  }));
+  turnHost.querySelectorAll('.remove-turn-check').forEach((button) => button.addEventListener('click', () => {
+    const draftNow = readConversationDraft();
+    const turnIndex = [...turnHost.querySelectorAll('.conversation-turn')].indexOf(button.closest('.conversation-turn'));
+    const checkIndex = [...button.closest('.turn-check-list').querySelectorAll('.remove-turn-check')].indexOf(button);
+    if (draftNow.turns[turnIndex].checks.length <= 1) return;
+    draftNow.turns[turnIndex].checks.splice(checkIndex, 1);
+    renderConversationEditor(draftNow);
+    saveConversationDraft();
+  }));
+  turnHost.querySelectorAll('.remove-turn').forEach((button) => button.addEventListener('click', () => {
+    const draftNow = readConversationDraft();
+    if (draftNow.turns.length <= 1) return;
+    draftNow.turns.splice([...turnHost.querySelectorAll('.remove-turn')].indexOf(button), 1);
+    renderConversationEditor(draftNow);
+    saveConversationDraft();
+  }));
+  turnHost.querySelectorAll('.move-turn-up,.move-turn-down').forEach((button) => button.addEventListener('click', () => {
+    const draftNow = readConversationDraft();
+    const index = [...turnHost.querySelectorAll('.conversation-turn')].indexOf(button.closest('.conversation-turn'));
+    const next = button.classList.contains('move-turn-up') ? index - 1 : index + 1;
+    [draftNow.turns[index], draftNow.turns[next]] = [draftNow.turns[next], draftNow.turns[index]];
+    renderConversationEditor(draftNow);
+    saveConversationDraft();
+  }));
+}
+
+function renderSavedConversationRuns() {
+  const select = $('#saved-conversation');
+  const rows = [...state.conversationRuns].sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+  select.innerHTML = `<option value="">Choose a saved conversation…</option>${rows.map((item) => {
+    const date = item.created_at ? new Date(item.created_at).toLocaleString() : 'saved run';
+    return `<option value="${escapeHTML(item.id)}">${escapeHTML(date)} · ${item.candidate_count ?? item.leaderboard?.length ?? 0} candidates · ${item.turn_count ?? 0} turns</option>`;
+  }).join('')}`;
+}
+
+function conversationTurnsOf(result) {
+  if (Array.isArray(result.turns)) return result.turns;
+  return result.candidates?.[0]?.turns?.map((turn) => ({ user: turn.user, checks: turn.expected_checks || turn.input_checks || [] })) || [];
+}
+
+function conversationTurnFor(candidate, index) {
+  const turns = candidate.turns || [];
+  return turns.find((turn) => Number(turn.turn_number) === index + 1) || turns[index] || {};
+}
+
+function renderConversationResult(result) {
+  state.conversationResult = result;
+  if (!state.conversationRuns.some((item) => item.id === result.id)) {
+    state.conversationRuns.unshift({ id: result.id, created_at: result.created_at, model: result.model, candidate_count: result.candidate_count ?? result.candidates?.length, turn_count: result.turn_count ?? conversationTurnsOf(result).length, leaderboard: result.leaderboard });
+    renderSavedConversationRuns();
+  }
+  $('#saved-conversation').value = result.id;
+  const turns = conversationTurnsOf(result);
+  const candidates = result.candidates || [];
+  const date = result.created_at ? new Date(result.created_at).toLocaleString() : 'just now';
+  $('#conversation-run-meta').textContent = `${result.model || state.config.model || 'Configured model'} · ${candidates.length} ${candidates.length === 1 ? 'candidate' : 'candidates'} · ${turns.length} turns · ${date}`;
+  $('#conversation-export').href = `/api/conversation-runs/${encodeURIComponent(result.id)}/transcript.json`;
+
+  const summaries = candidates.map((candidate) => {
+    const candidateTurns = turns.map((_, index) => conversationTurnFor(candidate, index));
+    const passedTurns = candidateTurns.filter((turn) => turn.passed === true || (turn.passed === undefined && turn.checks?.length && turn.checks.every((check) => check.passed))).length;
+    const passed = typeof candidate.passed === 'boolean' ? candidate.passed : passedTurns === turns.length && candidateTurns.every((turn) => !turn.error);
+    return { candidate, passed, passedTurns, turnCount: turns.length };
+  });
+  const ranked = result.leaderboard?.length ? result.leaderboard : summaries.map(({ candidate, passed, passedTurns, turnCount }) => ({ name: candidate.name, passed, passed_turns: passedTurns, turn_count: turnCount }));
+  $('#conversation-scoreboard').innerHTML = ranked.map((item, index) => {
+    const summary = summaries.find(({ candidate }) => candidate.name === item.name);
+    const passed = typeof item.passed === 'boolean' ? item.passed : summary?.passed || false;
+    const passedTurns = item.passed_turns ?? summary?.passedTurns ?? 0;
+    const count = item.turn_count ?? summary?.turnCount ?? turns.length;
+    const finalPassed = typeof item.final_passed === 'boolean' ? item.final_passed : summary?.candidate.final_passed;
+    const candidateIndex = candidates.findIndex((candidate) => candidate.name === item.name);
+    const finalOutcome = typeof finalPassed === 'boolean' ? ` · Final turn ${finalPassed ? 'passed' : 'failed'}` : '';
+    return `<article class="conversation-score-card ${passed ? 'pass' : 'fail'}"><div><strong>${index === 0 ? '★ ' : ''}${escapeHTML(item.name)}</strong><small>${passedTurns}/${count} turns passed${finalOutcome}</small></div><div class="answer-actions"><span class="status-pill ${passed ? 'pass' : 'fail'}">${passed ? '✓ PASS' : '× FAIL'}</span><button class="conversation-rerun" type="button" data-candidate-index="${candidateIndex}">Edit &amp; rerun</button></div></article>`;
+  }).join('');
+  $('#conversation-timeline').innerHTML = turns.map((turn, index) => {
+    const replies = candidates.map((candidate) => {
+      const row = conversationTurnFor(candidate, index);
+      const checks = (row.checks || []).map((check) => `<div class="check-line ${check.passed ? 'pass' : 'fail'}"><span class="check-mark">${check.passed ? '✓' : '×'}</span><span>${escapeHTML(check.type || 'check')}${check.detail ? `<span class="check-detail"> — ${escapeHTML(check.detail)}</span>` : ''}</span></div>`).join('');
+      const passed = row.passed === true || (row.passed === undefined && checks && row.checks?.length && row.checks.every((check) => check.passed));
+      return `<article class="conversation-reply ${passed ? 'pass' : 'fail'}"><div class="conversation-reply-head"><strong>${escapeHTML(candidate.name)}</strong><span class="status-pill ${passed ? 'pass' : 'fail'}">${passed ? '✓ PASS' : '× FAIL'}</span></div>${row.error ? `<p class="conversation-error">${escapeHTML(row.error)}</p>` : ''}<div class="answer-meta"><span>ACTUAL ASSISTANT RESPONSE</span><span>${displayLatency(row.latency_ms)}</span></div><pre class="response">${escapeHTML(row.response || '(no response)')}</pre><div class="checks">${checks}</div>${row.history ? `<details class="case-context"><summary>Conversation history after this reply</summary><pre class="response">${escapeHTML(JSON.stringify(row.history, null, 2))}</pre></details>` : ''}</article>`;
+    }).join('');
+    return `<section class="panel conversation-turn-result"><div class="conversation-turn-result-head"><span class="conversation-turn-index">${String(index + 1).padStart(2, '0')}</span><h3>Turn ${index + 1}</h3></div><div class="conversation-user-message">${escapeHTML(turn.user || '')}</div><div class="conversation-replies">${replies}</div></section>`;
+  }).join('');
+  $('#conversation-results').hidden = false;
+  $('#conversation-empty').hidden = true;
+  history.replaceState({}, '', `${location.pathname}${location.search}#conversation=${encodeURIComponent(result.id)}`);
+}
+
+async function openConversationRun(runId) {
+  if (!runId) return;
+  $('#conversation-error').hidden = true;
+  try {
+    const result = await api(`/api/conversation-runs/${encodeURIComponent(runId)}`);
+    renderConversationResult(result);
+    setWorkflowMode('conversation');
+    $('#conversation-results').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (error) {
+    $('#conversation-error').textContent = `Could not open the saved conversation: ${error.message}`;
+    $('#conversation-error').hidden = false;
+  }
+}
+
+function editAndRerunCandidate(index) {
+  const result = state.conversationResult;
+  const candidate = result?.candidates?.[index];
+  if (!candidate) return;
+  const turns = conversationTurnsOf(result).map((turn, turnIndex) => ({
+    user: turn.user || conversationTurnFor(candidate, turnIndex).user || '',
+    checks: turn.checks || conversationTurnFor(candidate, turnIndex).checks || [],
+  }));
+  state.conversationDraft = { candidates: [{ name: candidate.name, system_prompt: candidate.system_prompt || '' }], turns };
+  renderConversationEditor(state.conversationDraft);
+  saveConversationDraft();
+  $('#conversation-run-note').textContent = `Edit “${candidate.name}” above. It will restart from turn 1 with a fresh history.`;
+  setWorkflowMode('conversation');
+  $('#conversation-workbench').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function setWorkflowMode(mode) {
+  state.workflow = mode;
+  const conversations = mode === 'conversation';
+  $('#blind-section').hidden = true;
+  $('#setup').hidden = conversations;
+  $('#case-editor').hidden = conversations || $('#case-editor').hidden;
+  $('#results-section').hidden = conversations || !state.result;
+  $('#empty-results').hidden = conversations || Boolean(state.result);
+  $('#conversation-workbench').hidden = !conversations;
+  $('#show-shootouts').classList.toggle('active', !conversations);
+  $('#show-conversations').classList.toggle('active', conversations);
+  $('#hero-title').textContent = conversations ? 'See which prompt remembers.' : 'Find the prompt that holds up.';
+  $('#hero-intro').textContent = conversations ? 'Run the same sequence of user turns against real models. Inspect each reply, its checks, and the context behind it.' : 'Run your own cases against real model responses. Compare the score, then inspect every answer that passed or failed.';
+  $('#case-stat').hidden = conversations;
+  $('#provider-label').textContent = [state.config.provider, state.config.model].filter(Boolean).join(' · ') || 'Runner connected';
+}
+
+async function runConversation() {
+  saveConversationDraft();
+  const conversation = state.conversationDraft;
+  if (!conversation.candidates.length || conversation.candidates.some((candidate) => !candidate.name || !candidate.system_prompt.trim())) {
+    $('#conversation-error').textContent = 'Every candidate needs a name and system prompt.';
+    $('#conversation-error').hidden = false;
+    return;
+  }
+  if (!conversation.turns.length || conversation.turns.some((turn) => !turn.user.trim() || !turn.checks?.length || turn.checks.some((check) => !check.type || (check.type === 'regex' ? !check.pattern?.trim() : check.type !== 'json_parse' && !check.value?.trim())))) {
+    $('#conversation-error').textContent = 'Add at least one complete user turn and a response check for each turn.';
+    $('#conversation-error').hidden = false;
+    return;
+  }
+  $('#conversation-error').hidden = true;
+  const button = $('#run-conversation');
+  button.disabled = true;
+  $('#conversation-progress').hidden = false;
+  $('#conversation-progress-label').textContent = `Running ${conversation.candidates.length} candidates across ${conversation.turns.length} turns. Waiting for real model responses…`;
+  try {
+    const result = await api('/api/conversation-runs', { method: 'POST', body: JSON.stringify(conversation) });
+    renderConversationResult(result);
+    $('#conversation-results').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (error) {
+    $('#conversation-error').textContent = `The conversation did not complete: ${error.message}`;
+    $('#conversation-error').hidden = false;
+  } finally {
+    button.disabled = false;
+    $('#conversation-progress').hidden = true;
+  }
+}
+
+function budgetRunLabel(evaluation) {
+  const date = evaluation.created_at ? new Date(evaluation.created_at).toLocaleString() : 'saved run';
+  return `${evaluation.provider || state.config.provider || 'Provider'} / ${evaluation.model || state.config.model || 'Model'} · ${date}`;
+}
+
+function budgetCaseTags(row) {
+  if (Array.isArray(row.tags) && row.tags.length) return row.tags;
+  if (Array.isArray(row.case_tags) && row.case_tags.length) return row.case_tags;
+  return state.budgetData.cases.find((item) => item.id === row.case_id)?.tags || row.tags || row.case_tags || [];
+}
+
+function renderBudgetPicker() {
+  const cases = state.budgetData.cases.length ? state.budgetData.cases : state.cases;
+  const tags = [...new Set(cases.flatMap((item) => Array.isArray(item.tags) ? item.tags : []))].sort((a, b) => a.localeCompare(b));
+  const knownTags = new Set(tags);
+  state.budgetTags = new Set([...state.budgetTags].filter((tag) => knownTags.has(tag)));
+  $('#budget-tags').innerHTML = tags.length ? tags.map((tag) => `<label class="tag-filter-option"><input type="checkbox" value="${escapeHTML(tag)}" ${state.budgetTags.has(tag) ? 'checked' : ''}><span>${escapeHTML(tag)}</span></label>`).join('') : '<span class="no-tags">No saved cases have tags</span>';
+  $('#budget-tags').querySelectorAll('input').forEach((input) => input.addEventListener('change', () => {
+    if (input.checked) state.budgetTags.add(input.value); else state.budgetTags.delete(input.value);
+  }));
+
+  const evaluations = [...state.budgetData.evaluations].sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  $('#budget-runs').innerHTML = evaluations.length ? evaluations.map((evaluation) => {
+    const caseCount = evaluation.case_count ?? evaluation.selected_case_ids?.length ?? 0;
+    return `<label class="budget-run-option"><input type="checkbox" value="${escapeHTML(evaluation.id)}" ${state.budgetRuns.has(evaluation.id) ? 'checked' : ''}><span><strong>${escapeHTML(budgetRunLabel(evaluation))}</strong><small>${caseCount} ${caseCount === 1 ? 'case' : 'cases'} · ${escapeHTML(evaluation.provider || 'saved result')}</small></span></label>`;
+  }).join('') : '<div class="empty-inline">No saved evaluations are available yet. Run an evaluation, then return here.</div>';
+  $('#budget-runs').querySelectorAll('input').forEach((input) => input.addEventListener('change', () => {
+    if (input.checked) state.budgetRuns.add(input.value); else state.budgetRuns.delete(input.value);
+    $('#budget-run-hint').textContent = `${state.budgetRuns.size} ${state.budgetRuns.size === 1 ? 'run' : 'runs'} selected.`;
+  }));
+  $('#budget-run-hint').textContent = `${state.budgetRuns.size ? `${state.budgetRuns.size} selected` : 'Choose one or more runs to compare.'}`;
+}
+
+async function loadBudgetPicker() {
+  let payload;
+  try {
+    payload = await api('/api/budget-picker');
+  } catch (_) {
+    // Keep the picker usable with the original saved-result API on older servers.
+    const evaluations = await Promise.all(state.evaluations.map((item) => api(`/api/evaluations/${encodeURIComponent(item.id)}`).catch(() => null)));
+    payload = { cases: state.cases, evaluations: evaluations.filter(Boolean) };
+  }
+  state.budgetData = {
+    cases: Array.isArray(payload.cases) ? payload.cases : state.cases,
+    evaluations: Array.isArray(payload.evaluations) ? payload.evaluations : [],
+  };
+  state.budgetRuns = new Set([...state.budgetRuns].filter((id) => state.budgetData.evaluations.some((item) => item.id === id)));
+  renderBudgetPicker();
+}
+
+function finiteNumber(value) {
+  if (value === '' || value === null || value === undefined) return null;
+  const number = Number(value);
+  return Number.isFinite(number) && number >= 0 ? number : null;
+}
+
+function budgetTokenCount(row, kind) {
+  const direct = kind === 'input' ? row.input_tokens : row.output_tokens;
+  const usage = row.usage || {};
+  const fallback = kind === 'input' ? (usage.input_tokens ?? usage.prompt_tokens) : (usage.output_tokens ?? usage.completion_tokens);
+  return finiteNumber(direct ?? fallback);
+}
+
+function budgetFormatCost(value) {
+  return value === null || !Number.isFinite(value) ? 'Unknown' : `$${value.toFixed(value < 1 ? 4 : 2)}`;
+}
+
+function budgetFormatRate(value) {
+  return Number.isFinite(value) ? `${(value * 100).toFixed(1)}%` : 'Unknown';
+}
+
+function budgetFormatLatency(value) {
+  return value === null || value === undefined || !Number.isFinite(Number(value)) ? 'Unknown' : displayLatency(Number(value));
+}
+
+function budgetConfiguration(evaluation, variant, minimumScore, budgetCap, inputPrice, outputPrice) {
+  const tagFiltered = state.budgetTags.size > 0;
+  const rows = (variant.rows || []).filter((row) => {
+    if (!tagFiltered) return true;
+    const tags = new Set(budgetCaseTags(row));
+    return [...state.budgetTags].some((tag) => tags.has(tag));
+  });
+  if (!rows.length) return null;
+  const caseIds = rows.map((row) => row.case_id).sort();
+  const scoredPasses = rows.filter(rowPassed).length;
+  const score = scoredPasses / rows.length;
+  const scoreMetric = evaluation.score_metric || evaluation.quality_metric || variant.score_metric || 'case_pass_rate';
+  const rawScoreScale = evaluation.score_scale || variant.score_scale || '0_to_1';
+  const scoreScale = rawScoreScale === 'case_pass_rate' && scoreMetric === 'case_pass_rate' ? '0_to_1' : rawScoreScale;
+  const scale = `${scoreMetric}:${scoreScale}`;
+  const compatibleScale = scoreMetric === 'case_pass_rate' && ['0_to_1', '0-1'].includes(scoreScale);
+  const latencies = rows.map((row) => row.latency_ms).filter((value) => value !== null && value !== undefined && Number.isFinite(Number(value))).map(Number);
+  const avgLatency = latencies.length ? latencies.reduce((sum, value) => sum + value, 0) / latencies.length : null;
+  const inputCounts = rows.map((row) => budgetTokenCount(row, 'input'));
+  const outputCounts = rows.map((row) => budgetTokenCount(row, 'output'));
+  const usageKnown = inputCounts.every((value) => value !== null) && outputCounts.every((value) => value !== null);
+  const costKnown = usageKnown && inputPrice !== null && outputPrice !== null;
+  const cost = costKnown ? ((inputCounts.reduce((sum, value) => sum + value, 0) / rows.length * 1000 * inputPrice)
+    + (outputCounts.reduce((sum, value) => sum + value, 0) / rows.length * 1000 * outputPrice)) / 1_000_000 : null;
+  const scoreQualifies = score >= minimumScore;
+  const budgetQualifies = budgetCap === null || (cost !== null && cost <= budgetCap);
+  return {
+    id: `${evaluation.id}\t${variant.name}`, evaluation, variant, rows, caseIds, score, scale, compatibleScale,
+    avgLatency, cost, usageKnown, minimumScore, budgetCap, inputPrice, outputPrice,
+    qualifies: scoreQualifies && budgetQualifies,
+    budgetStatus: cost === null ? 'unknown' : budgetCap !== null && cost > budgetCap ? 'over' : 'within',
+  };
+}
+
+function compareBudgetConfigurations() {
+  const error = $('#budget-error');
+  error.hidden = true;
+  const minimumScore = finiteNumber($('#budget-min-score').value);
+  const budgetCap = finiteNumber($('#budget-cap').value);
+  const inputPrice = finiteNumber($('#budget-input-price').value);
+  const outputPrice = finiteNumber($('#budget-output-price').value);
+  if (minimumScore === null || minimumScore > 1) {
+    error.textContent = 'Enter a minimum pass rate from 0 to 1.';
+    error.hidden = false;
+    return;
+  }
+  if (['budget-cap', 'budget-input-price', 'budget-output-price'].some((id) => $(`#${id}`).value !== '' && finiteNumber($(`#${id}`).value) === null)) {
+    error.textContent = 'Enter non-negative numbers for the budget and token prices, or leave a field blank.';
+    error.hidden = false;
+    return;
+  }
+  if (!state.budgetRuns.size) {
+    error.textContent = 'Choose at least one saved evaluation.';
+    error.hidden = false;
+    return;
+  }
+  const runs = state.budgetData.evaluations.filter((item) => state.budgetRuns.has(item.id));
+  const candidates = runs.flatMap((evaluation) => (evaluation.variants || []).map((variant) => budgetConfiguration(evaluation, variant, minimumScore, budgetCap, inputPrice, outputPrice)).filter(Boolean));
+  const groups = new Map();
+  for (const candidate of candidates) {
+    // Case pass rates have the same 0–1 scale only when the scored case cohort is identical.
+    const cohort = JSON.stringify([candidate.scale, candidate.caseIds]);
+    if (!groups.has(cohort)) groups.set(cohort, []);
+    groups.get(cohort).push(candidate);
+  }
+  const ordered = [];
+  for (const group of groups.values()) {
+    const comparable = group[0].compatibleScale ? group : [];
+    const recommendation = comparable.filter((item) => item.qualifies && item.cost !== null).sort((a, b) => a.cost - b.cost || b.score - a.score || (a.avgLatency ?? Infinity) - (b.avgLatency ?? Infinity))[0];
+    const cohortId = JSON.stringify([group[0].scale, group[0].caseIds]);
+    ordered.push(...group.map((item) => ({ ...item, cohortId, recommended: item.id === recommendation?.id })));
+  }
+  ordered.sort((a, b) => a.cohortId.localeCompare(b.cohortId) || Number(b.recommended) - Number(a.recommended) || Number(b.qualifies) - Number(a.qualifies)
+    || (a.cost ?? Infinity) - (b.cost ?? Infinity) || b.score - a.score || a.id.localeCompare(b.id));
+  state.budgetCandidates = ordered;
+  if (state.budgetSelected && !ordered.some((item) => item.id === state.budgetSelected)) state.budgetSelected = null;
+  renderBudgetResults();
+}
+
+function renderBudgetResults() {
+  const host = $('#budget-result-rows');
+  const candidates = state.budgetCandidates;
+  $('#budget-results').hidden = false;
+  $('#budget-empty').hidden = candidates.length > 0;
+  $('#budget-result-note').textContent = 'Scores are compared only within identical case sets and the same case pass-rate scale.';
+  let lastCohort = '';
+  host.innerHTML = candidates.map((item) => {
+    const costLabel = budgetFormatCost(item.cost);
+    const status = item.cost === null || !item.compatibleScale ? 'unknown' : item.budgetStatus === 'over' || item.score < item.minimumScore ? 'over' : 'within';
+    const statusLabel = item.cost === null ? 'Unknown cost' : item.budgetStatus === 'over' ? 'Over budget' : item.recommended ? 'Cheapest qualifying' : item.score < item.minimumScore ? 'Below score' : item.budgetCap === null ? 'Meets score' : 'Within budget';
+    const unavailableScale = !item.compatibleScale;
+    const displayScale = item.scale.replace(/_/g, ' ').replace(':', ' · ');
+    const cohortHeading = item.cohortId !== lastCohort ? `<tr class="budget-cohort"><td colspan="6">Same scored cases (${item.caseIds.length}): ${escapeHTML(item.caseIds.join(', '))} · ${escapeHTML(displayScale)}</td></tr>` : '';
+    lastCohort = item.cohortId;
+    return `${cohortHeading}<tr class="${item.recommended ? 'recommended' : ''}">
+      <td class="config-cell"><strong>${escapeHTML(item.variant.name)}</strong><small>${escapeHTML(item.evaluation.provider || 'Provider')} / ${escapeHTML(item.evaluation.model || 'Model')} · ${escapeHTML(budgetRunLabel(item.evaluation))}</small></td>
+      <td class="numeric">${budgetFormatRate(item.score)}</td><td class="numeric">${costLabel}<br><span class="budget-state ${status}">${unavailableScale ? 'Incompatible scale' : escapeHTML(statusLabel)}</span></td>
+      <td class="numeric">${budgetFormatLatency(item.avgLatency)}</td><td class="numeric">${item.rows.length}</td>
+      <td><button class="text-button budget-inspect" type="button" data-config-id="${escapeHTML(item.id)}">${state.budgetSelected === item.id ? 'Selected' : 'Inspect'}</button></td>
+    </tr>`;
+  }).join('');
+  host.querySelectorAll('.budget-inspect').forEach((button) => button.addEventListener('click', () => {
+    state.budgetSelected = button.dataset.configId;
+    renderBudgetResults();
+    renderBudgetInspection();
+  }));
+  renderBudgetInspection();
+}
+
+function renderBudgetInspection() {
+  const candidate = state.budgetCandidates.find((item) => item.id === state.budgetSelected);
+  const caseSelect = $('#budget-inspect-case');
+  const exportButton = $('#export-budget');
+  if (!candidate) {
+    $('#budget-selected-label').textContent = 'Choose a configuration to inspect its recorded results.';
+    $('#budget-case-detail').innerHTML = '<p class="empty-inline">The selected configuration’s original scores, token use, and measured latency appear here.</p>';
+    caseSelect.innerHTML = '';
+    caseSelect.disabled = true;
+    exportButton.disabled = true;
+    return;
+  }
+  $('#budget-selected-label').textContent = `${candidate.variant.name} · ${budgetFormatRate(candidate.score)} case pass rate · ${budgetFormatCost(candidate.cost)} per 1,000 requests`;
+  caseSelect.innerHTML = candidate.rows.map((row) => `<option value="${escapeHTML(row.case_id)}">${escapeHTML(row.case_id)}${budgetCaseTags(row).length ? ` · ${escapeHTML(budgetCaseTags(row).join(', '))}` : ''}</option>`).join('');
+  caseSelect.disabled = !candidate.rows.length;
+  exportButton.disabled = false;
+  renderBudgetCaseDetail(candidate, candidate.rows.find((row) => row.case_id === caseSelect.value) || candidate.rows[0]);
+}
+
+function renderBudgetCaseDetail(candidate, row) {
+  if (!row) return;
+  const caseData = state.budgetData.cases.find((item) => item.id === row.case_id) || {};
+  const inputTokens = budgetTokenCount(row, 'input');
+  const outputTokens = budgetTokenCount(row, 'output');
+  const passed = rowPassed(row);
+  const checks = (row.checks || []).map((check) => `<div class="check-line ${check.passed ? 'pass' : 'fail'}"><span class="check-mark">${check.passed ? '✓' : '×'}</span><span>${escapeHTML(check.type || 'check')}${check.detail ? `<span class="check-detail"> — ${escapeHTML(check.detail)}</span>` : ''}</span></div>`).join('');
+  const json = (value) => escapeHTML(JSON.stringify(value ?? null, null, 2));
+  $('#budget-case-detail').innerHTML = `<div class="budget-case-metrics"><span>${passed ? 'PASS' : 'FAIL'}</span><span>Latency ${escapeHTML(budgetFormatLatency(row.latency_ms))}</span><span>Input ${inputTokens === null ? 'Unknown' : inputTokens} tokens</span><span>Output ${outputTokens === null ? 'Unknown' : outputTokens} tokens</span><span>Tags ${escapeHTML(budgetCaseTags(row).join(', ') || 'None')}</span></div>
+    <details class="case-context" open><summary>Case input and expected result</summary><div class="context-grid"><div><strong>Input</strong><pre>${json(row.input ?? caseData.input)}</pre></div><div><strong>Expected</strong><pre>${json(row.expected ?? caseData.expected)}</pre></div></div></details>
+    <details class="case-context"><summary>Recorded model response and checks</summary><pre class="response">${escapeHTML(row.response || row.error || '(empty response)')}</pre><div class="checks">${checks}</div></details>
+    ${row.prompt !== undefined ? `<details class="case-context"><summary>Rendered prompt</summary><pre class="response">${escapeHTML(row.prompt)}</pre></details>` : ''}`;
+}
+
+function exportBudgetSelection() {
+  const candidate = state.budgetCandidates.find((item) => item.id === state.budgetSelected);
+  if (!candidate) return;
+  const artifact = {
+    exported_at: new Date().toISOString(),
+    selection: {
+      evaluation_id: candidate.evaluation.id, provider: candidate.evaluation.provider, model: candidate.evaluation.model,
+      configuration: candidate.variant.name, template: candidate.variant.template,
+      case_pass_rate: candidate.score, case_count: candidate.rows.length, average_latency_ms: candidate.avgLatency,
+      estimated_cost_per_1000_requests_usd: candidate.cost, input_price_per_million_tokens_usd: candidate.inputPrice,
+      output_price_per_million_tokens_usd: candidate.outputPrice, minimum_pass_rate: candidate.minimumScore,
+      request_budget_usd: candidate.budgetCap, qualifying: candidate.qualifies, tags: [...state.budgetTags],
+    },
+    supporting_cases: candidate.rows.map((row) => ({
+      ...row, tags: budgetCaseTags(row), input_tokens: budgetTokenCount(row, 'input'), output_tokens: budgetTokenCount(row, 'output'),
+    })),
+  };
+  const url = URL.createObjectURL(new Blob([JSON.stringify(artifact, null, 2)], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `budget-picker-${candidate.evaluation.id}-${candidate.variant.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.json`;
+  link.click();
+  URL.revokeObjectURL(url);
 }
 
 function showError(message) {
@@ -591,6 +1428,9 @@ async function load() {
     $('#config-summary').innerHTML = `<span class="config-badge">${escapeHTML(config.provider || 'provider')} / ${escapeHTML(config.model || 'model')}</span>`;
     renderCases();
     renderSavedEvaluations();
+    renderSavedConversationRuns();
+    await loadBudgetPicker();
+    renderBaselineList();
     state.variants = loadDraft();
     renderVariants();
     renderConversationScenarios();
@@ -613,6 +1453,19 @@ $('#load-evaluation').addEventListener('click', () => openEvaluation($('#saved-e
 $('#load-conversation').addEventListener('click', () => openConversation($('#saved-conversation').value));
 $('#inspect-failures').addEventListener('change', renderInspectCases);
 $('#inspect-case').addEventListener('change', renderAnswers);
+$('#compare-budget').addEventListener('click', compareBudgetConfigurations);
+$('#budget-inspect-case').addEventListener('change', () => {
+  const candidate = state.budgetCandidates.find((item) => item.id === state.budgetSelected);
+  const row = candidate?.rows.find((item) => item.case_id === $('#budget-inspect-case').value);
+  if (candidate && row) renderBudgetCaseDetail(candidate, row);
+});
+$('#export-budget').addEventListener('click', exportBudgetSelection);
+$('#load-baseline').addEventListener('click', () => openBaseline($('#saved-baseline').value));
+$('#create-baseline').addEventListener('click', createBaseline);
+$('#archive-baseline').addEventListener('click', archiveBaseline);
+$('#rerun-baseline').addEventListener('click', rerunBaseline);
+$('#comparison-status').addEventListener('change', renderBaselineComparison);
+$('#comparison-threshold').addEventListener('input', renderBaselineComparison);
 
 $('#shootout-mode').addEventListener('click', () => switchEvaluationMode('shootout'));
 $('#conversation-mode').addEventListener('click', () => switchEvaluationMode('conversation'));

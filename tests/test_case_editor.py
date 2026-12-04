@@ -58,7 +58,8 @@ def test_browser_and_cli_run_the_same_tagged_subset(tmp_path, monkeypatch, capsy
     class ChatHandler(BaseHTTPRequestHandler):
         def do_POST(self):
             self.rfile.read(int(self.headers.get("Content-Length", 0)))
-            body = json.dumps({"choices": [{"message": {"content": "answer"}}]}).encode()
+            body = json.dumps({"choices": [{"message": {"content": "answer"}}],
+                               "usage": {"prompt_tokens": 2, "completion_tokens": 1}}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
@@ -103,6 +104,9 @@ def test_browser_and_cli_run_the_same_tagged_subset(tmp_path, monkeypatch, capsy
         with urlopen(request) as response:
             browser_result = json.loads(response.read())
 
+        with urlopen(f"http://127.0.0.1:{app.server_port}/api/budget-picker") as response:
+            picker_data = json.loads(response.read())
+
         capsys.readouterr()
         monkeypatch.setattr(sys, "argv", [
             "prompt-arena", "run", "--config", str(config_path), "--template", "Check", "--tag", "regression",
@@ -113,6 +117,10 @@ def test_browser_and_cli_run_the_same_tagged_subset(tmp_path, monkeypatch, capsy
         assert browser_result["selected_case_ids"] == ui_ids
         assert cli_result["selected_case_ids"] == ui_ids
         assert browser_result["case_count"] == cli_result["case_count"] == 1
+        row = browser_result["variants"][0]["rows"][0]
+        assert row["tags"] == ["regression"]
+        assert (row["input_tokens"], row["output_tokens"]) == (2, 1)
+        assert picker_data["evaluations"][0]["variants"][0]["rows"][0] == row
     finally:
         if app is not None:
             app.shutdown()

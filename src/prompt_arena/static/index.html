@@ -11,17 +11,17 @@
 <body>
   <header class="topbar">
     <a class="brand" href="/" aria-label="Prompt Arena home"><span class="brand-mark">P</span><span>prompt arena</span></a>
-    <div class="top-meta"><span class="live-dot"></span><span id="provider-label">Connecting to runner…</span><span class="top-divider"></span><a href="#setup">New shootout</a></div>
+    <div class="top-meta"><span class="live-dot"></span><span id="provider-label">Connecting to runner…</span><span class="top-divider"></span><nav class="workflow-nav" aria-label="Evaluation mode"><button class="mode-button active" id="show-shootouts" type="button">Prompt shootouts</button><button class="mode-button" id="show-conversations" type="button">Conversation runs</button></nav><a href="#budget-picker">Budget picker</a></div>
   </header>
 
   <main>
     <section class="hero">
       <div>
         <p class="eyebrow">PROMPT EVALUATION WORKBENCH</p>
-        <h1>Find the prompt that holds up.</h1>
-        <p class="intro">Run your own cases against real model responses. Compare the score, then inspect every answer that passed or failed.</p>
+        <h1 id="hero-title">Find the prompt that holds up.</h1>
+        <p class="intro" id="hero-intro">Run your own cases against real model responses. Compare the score, then inspect every answer that passed or failed.</p>
       </div>
-      <div class="hero-stat"><span class="hero-stat-icon">↗</span><span><strong id="case-count">—</strong><small>cases loaded</small></span></div>
+      <div class="hero-stat" id="case-stat"><span class="hero-stat-icon">↗</span><span><strong id="case-count">—</strong><small>cases loaded</small></span></div>
     </section>
 
     <section class="panel setup-panel" id="setup">
@@ -38,6 +38,24 @@
             <label for="saved-evaluation">Saved run</label>
             <select id="saved-evaluation" aria-label="Saved evaluation"></select>
             <button class="text-button" id="load-evaluation" type="button">Open</button>
+          </div>
+          <div class="saved-runs baseline-controls" id="baseline-controls" hidden>
+            <label for="saved-baseline">Baseline</label>
+            <select id="saved-baseline" aria-label="Saved baseline"></select>
+            <button class="text-button" id="load-baseline" type="button">Open</button>
+            <button class="text-button archive-button" id="archive-baseline" type="button">Archive</button>
+          </div>
+          <div class="baseline-create" id="baseline-create" hidden>
+            <input id="baseline-name" maxlength="100" placeholder="Name this run as a baseline" aria-label="Baseline name">
+            <select id="baseline-source-variant" aria-label="Variant to save as baseline"></select>
+            <button class="text-button" id="create-baseline" type="button">＋ Save baseline</button>
+          </div>
+          <div class="baseline-rerun" id="baseline-rerun" hidden>
+            <div class="baseline-active" id="baseline-active"></div>
+            <label for="rerun-variant">Rerun with</label>
+            <select id="rerun-variant" aria-label="Prompt for baseline rerun"></select>
+            <input id="rerun-model" aria-label="Model override" placeholder="Model override (optional)">
+            <button class="text-button" id="rerun-baseline" type="button">▶ Rerun baseline</button>
           </div>
         </div>
       </div>
@@ -87,6 +105,67 @@
       </div>
     </section>
 
+    <section class="conversation-workbench" id="conversation-workbench" hidden>
+      <section class="panel conversation-setup">
+        <div class="section-head">
+          <div><p class="eyebrow">01 / CONVERSATION</p><h2>Compare prompts across turns</h2><p class="subtle conversation-intro">Give each candidate the same conversation, then check what it remembers and how it responds to corrections.</p></div>
+          <div class="conversation-saved">
+            <label for="saved-conversation">Saved run</label>
+            <select id="saved-conversation" aria-label="Saved conversation run"></select>
+            <button class="text-button" id="load-conversation" type="button">Open</button>
+          </div>
+        </div>
+        <div class="conversation-editor">
+          <div class="conversation-block-head"><div><h3>Candidate system prompts</h3><p>Each candidate starts with a separate history.</p></div><button class="text-button" id="add-conversation-candidate" type="button">＋ Add candidate</button></div>
+          <div class="conversation-candidates" id="conversation-candidates"></div>
+          <div class="conversation-block-head turn-heading"><div><h3>Ordered user turns</h3><p>Each assistant reply is included in that candidate’s next turn.</p></div><button class="text-button" id="add-conversation-turn" type="button">＋ Add turn</button></div>
+          <div class="conversation-turns" id="conversation-turns"></div>
+        </div>
+        <div class="conversation-run-row"><span class="run-note" id="conversation-run-note">Runs use the configured model and the same user turns for every candidate.</span><button class="primary-button" id="run-conversation" type="button"><span class="button-icon">▶</span> Run conversation</button></div>
+        <div class="error-banner" id="conversation-error" role="alert" hidden></div>
+        <div class="progress-wrap" id="conversation-progress" hidden><div class="progress-track"><div class="progress-fill"></div></div><span id="conversation-progress-label">Sending conversation to the configured model…</span></div>
+      </section>
+      <section class="conversation-results" id="conversation-results" hidden>
+        <div class="section-head conversation-results-heading">
+          <div><p class="eyebrow">02 / RESULTS</p><h2>Conversation comparison</h2><p class="subtle" id="conversation-run-meta"></p></div>
+          <a class="secondary-button" id="conversation-export" href="#" download>↧ Export transcript JSON</a>
+        </div>
+        <div class="panel conversation-score-panel"><div class="conversation-block-head"><div><h3>Final outcomes</h3><p>Every turn must pass its checks for a candidate to pass the conversation.</p></div></div><div class="conversation-scoreboard" id="conversation-scoreboard"></div></div>
+        <div class="conversation-timeline" id="conversation-timeline"></div>
+      </section>
+      <div class="empty-results conversation-empty" id="conversation-empty"><div class="empty-icon">↳</div><div><strong>Your conversation results will appear here</strong><span>Run multiple system prompts through the same ordered user turns.</span></div></div>
+    </section>
+
+    <section class="budget-section" id="budget-picker">
+      <div class="section-head budget-heading">
+        <div><p class="eyebrow">SAVED RESULTS / BUDGET PICKER</p><h2>Find the cheapest configuration that meets your target</h2><p class="subtle">Compare measured case scores, token use, and latency from saved runs.</p></div>
+      </div>
+      <div class="panel budget-controls">
+        <div class="budget-control-grid">
+          <label>Minimum case pass rate <span>(0–1)</span><input id="budget-min-score" type="number" min="0" max="1" step="0.01" value="0.8"></label>
+          <label>Maximum cost <span>(USD per 1,000 requests)</span><input id="budget-cap" type="number" min="0" step="0.01" placeholder="Enter a budget"></label>
+          <label>Input price <span>(USD per 1 million tokens)</span><input id="budget-input-price" type="number" min="0" step="any" placeholder="Price from provider"></label>
+          <label>Output price <span>(USD per 1 million tokens)</span><input id="budget-output-price" type="number" min="0" step="any" placeholder="Price from provider"></label>
+        </div>
+        <div class="budget-filter-row"><div><span class="filter-label">Include cases with any tag</span><div id="budget-tags" class="tag-filter"><span class="no-tags">Loading case tags…</span></div></div></div>
+        <div class="budget-runs-wrap"><div class="field-head"><label>Saved evaluations</label><span class="subtle" id="budget-run-hint">Choose one or more runs to compare.</span></div><div class="budget-runs" id="budget-runs"><div class="loading-line">Loading saved runs…</div></div></div>
+        <div class="budget-actions"><span class="run-note">Enter a cost cap to enforce your budget; leave it blank to compare costs without filtering. Estimates use average measured usage per selected case, scaled to 1,000 requests. Unknown usage or pricing stays unknown.</span><button class="primary-button" id="compare-budget" type="button">Compare configurations</button></div>
+        <div class="error-banner" id="budget-error" role="alert" hidden></div>
+      </div>
+      <div class="budget-results" id="budget-results" hidden>
+        <div class="panel budget-table-panel">
+          <div class="panel-title-row"><div><h3>Cost and quality trade-offs</h3><p id="budget-result-note">Configurations are compared only across the same selected cases.</p></div><span class="table-label">PER 1,000 REQUESTS</span></div>
+          <div class="budget-table-scroll"><table class="budget-table"><thead><tr><th>Configuration</th><th>Case pass rate</th><th>Estimated cost</th><th>Avg. latency</th><th>Cases</th><th></th></tr></thead><tbody id="budget-result-rows"></tbody></table></div>
+          <p class="budget-empty" id="budget-empty" hidden>No compatible configurations match these filters. Select runs that evaluated the same cases.</p>
+        </div>
+        <div class="panel budget-inspect-panel">
+          <div class="panel-title-row"><div><h3>Inspect supporting cases</h3><p id="budget-selected-label">Choose a configuration to inspect its recorded results.</p></div><button class="secondary-button" id="export-budget" type="button" disabled>Export configuration and cases</button></div>
+          <div class="inspect-controls"><label for="budget-inspect-case">Case</label><select id="budget-inspect-case" disabled></select></div>
+          <div id="budget-case-detail" class="budget-case-detail"><p class="empty-inline">The selected configuration’s original scores, token use, and measured latency appear here.</p></div>
+        </div>
+      </div>
+    </section>
+
     <section class="case-editor panel" id="case-editor" hidden>
       <div class="editor-heading"><div><p class="eyebrow">SAVE A REUSABLE CASE</p><h2 id="editor-title">Add to dataset</h2></div><button class="text-button" id="close-editor" type="button">Close</button></div>
       <p class="editor-source" id="editor-source"></p>
@@ -104,7 +183,10 @@
     <section class="results-section" id="results-section" hidden>
       <div class="section-head results-heading">
         <div><p class="eyebrow">02 / RESULTS</p><h2>How they performed</h2><p class="subtle" id="run-meta"></p></div>
-        <a class="secondary-button export-button" id="export-link" href="#" target="_blank" rel="noopener">↧ Export HTML report</a>
+        <div class="result-actions">
+          <button class="secondary-button" id="blind-judge-button" type="button" hidden>Blind judge answers</button>
+          <a class="secondary-button export-button" id="export-link" href="#" target="_blank" rel="noopener">↧ Export HTML report</a>
+        </div>
       </div>
       <div class="results-grid">
         <div class="panel leaderboard-panel">
@@ -117,6 +199,54 @@
           <div class="inspect-context" id="inspect-context"></div>
           <div class="answer-grid" id="answer-grid"></div>
         </div>
+      </div>
+      <section class="panel baseline-comparison" id="baseline-comparison" hidden>
+        <div class="comparison-heading">
+          <div><p class="eyebrow">RELEASE CHECK</p><h3>Baseline comparison</h3><p class="subtle" id="comparison-meta"></p></div>
+          <div class="comparison-exports"><a class="secondary-button" id="export-baseline-md" href="#">Markdown summary</a><a class="secondary-button" id="export-baseline-json" href="#">JSON summary</a></div>
+        </div>
+        <div class="comparison-summary" id="comparison-summary"></div>
+        <div class="comparison-filters">
+          <label for="comparison-status">Cases</label>
+          <select id="comparison-status"><option value="all">All changes</option><option value="regression">Regressions</option><option value="improvement">Improvements</option><option value="unchanged">Unchanged</option></select>
+          <label for="comparison-threshold">Minimum |score Δ|</label>
+          <input id="comparison-threshold" type="number" min="0" max="100" step="1" value="0">
+          <span>percentage points</span>
+        </div>
+        <div class="comparison-cases" id="comparison-cases"></div>
+      </section>
+    </section>
+
+    <section class="blind-section" id="blind-section" hidden>
+      <div class="section-head blind-heading">
+        <div><p class="eyebrow">BLIND REVIEW</p><h2 id="blind-title">Compare answers without identities</h2><p class="subtle" id="blind-summary">Model and prompt identities stay hidden until every comparison has a decision for each criterion.</p></div>
+        <div class="blind-export" id="blind-export" hidden>
+          <a class="secondary-button" id="blind-votes-export" href="#">Export votes</a>
+          <a class="secondary-button" id="blind-report-export" href="#" target="_blank" rel="noopener">Export results report</a>
+        </div>
+      </div>
+      <div class="panel blind-panel" id="blind-voting">
+        <div class="blind-controls">
+          <label for="blind-criterion">Criterion</label>
+          <select id="blind-criterion">
+            <option value="correctness">Correctness</option>
+            <option value="usefulness">Usefulness</option>
+            <option value="preference">Preference</option>
+          </select>
+          <label for="blind-comparison">Comparison</label>
+          <select id="blind-comparison"></select>
+          <span class="blind-progress" id="blind-progress" aria-live="polite"></span>
+        </div>
+        <div id="blind-pair"></div>
+        <p class="blind-message" id="blind-message" role="status"></p>
+        <div class="blind-footer"><span class="subtle">A tie records equal answers. Skip records an unjudged pair.</span><button class="primary-button" id="blind-reveal" type="button" disabled>Reveal identities and results</button></div>
+      </div>
+      <div class="panel blind-results" id="blind-results" hidden>
+        <div class="blind-results-head"><div><h3>Human judging leaderboard</h3><p>Counts reflect this session’s votes and comparisons.</p></div><label for="blind-results-criterion">Criterion<select id="blind-results-criterion"><option value="correctness">Correctness</option><option value="usefulness">Usefulness</option><option value="preference">Preference</option></select></label></div>
+        <p class="blind-ranking-note">Ranks use 1 point for a win and 0.5 for a tie. Counts describe this session.</p>
+        <div id="blind-leaderboard"></div>
+        <h3 class="blind-inspection-title">Reviewed answers</h3>
+        <div class="blind-revealed" id="blind-revealed"></div>
       </div>
     </section>
 

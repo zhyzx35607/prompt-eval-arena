@@ -1,0 +1,11 @@
+cases: examples/cases/extraction.jsonl
+templates_dir: examples/templates
+storage_dir: examples/blind_judging
+
+provider:
+  type: ollama
+  model: example-only
+
+server:
+  host: 127.0.0.1
+  port: 8000

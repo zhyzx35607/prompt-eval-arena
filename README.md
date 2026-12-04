@@ -21,6 +21,20 @@ Open <http://127.0.0.1:8000>. The six bundled invoice cases and two reusable ext
 
 The run makes live requests to the configured model; Prompt Arena does not supply or simulate model answers. Ollama must be running and the selected model must be available.
 
+## Blind-judge saved answers
+
+Open a saved run with at least two successful prompt variants, then choose **Blind judge answers**. Each pair hides the prompt variant and model identities and varies answer placement. Vote on correctness, usefulness, and preference, or record a tie or skip. Votes are saved locally as you go, so reopening the run resumes the same session. Reveal the identities and review the per-criterion wins, ties, losses, skips, votes, and comparison counts when every pair has a decision for each criterion. The counts describe this judging session.
+
+The bundled saved run can be judged without an API key or a running model:
+
+```sh
+uv run prompt-arena serve --config examples/blind_judging.yaml
+```
+
+Choose the December 3, 2026 run from **Saved runs**. After revealing, use **Export votes** for JSON or **Export results report** for a self-contained HTML report.
+
+For comparing saved model configurations against a quality target and request budget, see the [Budget Picker walkthrough](examples/budget_picker/README.md).
+
 ## OpenAI-compatible servers
 
 Set `OPENAI_API_KEY` (and optionally `OPENAI_BASE_URL` or `OPENAI_MODEL` for another compatible endpoint or model), then run:
@@ -46,6 +60,28 @@ A case passes only when every check passes. The top-level `expected` value is sh
 Prompt templates are reusable `.txt`, `.md`, or `.prompt` files in `examples/templates`. Placeholders such as `{{text}}` read from the case input; nested values can use paths such as `{{customer.name}}`. A missing placeholder value stops the run with a useful error before model requests are sent. Add, edit, or remove templates there; the app picks up changes when it lists templates.
 
 To use a different benchmark, copy `examples/ollama.yaml` and set `cases` to your JSONL file and `templates_dir` to your templates folder. Paths are resolved from the directory where you launch Prompt Arena. Results are stored as JSON under `.prompt-arena/results` by default, and the HTML export is self-contained.
+
+## Compare prompts across a conversation
+
+Conversation runs share an ordered list of user turns and give each candidate its own system prompt and assistant history. Put `turns` and `candidates` in a JSON file; each turn can include the same `exact`, `contains`, `regex`, or `json_parse` checks used by case runs. The bundled [preference and correction example](examples/conversation_runs/preference_correction.json) tests whether a prompt remembers a quiet-morning preference and follows a later time correction. Run it against the configured provider, save a transcript copy, and reopen saved runs in the workbench:
+
+```sh
+uv run prompt-arena conversation-run --config examples/ollama.yaml \
+  --file examples/conversation_runs/preference_correction.json \
+  --export-transcript .prompt-arena/preference-correction.json
+uv run prompt-arena serve --config examples/ollama.yaml
+```
+
+Conversation JSON uses candidate `system_prompt` strings and ordered turn `user` messages, for example:
+
+```json
+{
+  "candidates": [{"name": "Remember preferences", "system_prompt": "Remember earlier preferences and honor later corrections."}],
+  "turns": [{"user": "I prefer quiet mornings.", "checks": [{"type": "contains", "expected": "morning"}]}]
+}
+```
+
+The saved run includes each actual reply, the conversation history through each turn, and per-turn scores. `python examples/conversation_runs/smoke.py --model "$ARENA_TEST_MODEL"` runs both bundled candidates against a configured real model and checks the saved histories and transcript.
 
 ## Save answers as evaluation cases
 
@@ -93,11 +129,24 @@ uv run --with pytest pytest -q
 uv build
 ```
 
+The baseline smoke flow starts a local credential-free chat endpoint, creates and names a baseline through the app API, reruns its exact cases, opens the comparison route, and checks the Markdown export:
+
+```sh
+PYTHONPATH=src python3 scripts/regression_baseline_smoke.py
+```
+
 With the app and its real model running, optionally reproduce the browser workflow:
 
 ```sh
 uv run --with playwright playwright install chromium
 uv run --with playwright python scripts/browser_smoke.py
+```
+
+The credential-free blind-judging smoke launches the app with the shipped run, votes, restarts the server, resumes, reveals, and downloads both exports:
+
+```sh
+uv run --with playwright python -m playwright install chromium
+uv run --with playwright python -m prompt_eval_arena.blind_judging.smoke
 ```
 
 The smoke script runs both bundled extraction templates over every loaded case, inspects responses and checks, downloads an HTML report, reopens the saved run, and checks the mobile layout. Provider errors fail the check; a model's scoring failures do not. Use `--url` for another app address and `--output` for another artifact directory (default: `.prompt-arena/browser-smoke`). It saves the real evaluation, a readable JSON summary, the report, and a mobile screenshot.

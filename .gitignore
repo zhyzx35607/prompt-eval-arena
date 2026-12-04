@@ -6,6 +6,8 @@ venv/
 build/
 dist/
 .prompt-arena/
+examples/blind_judging/.blind-judging/
 .worktrees/
 .verification-*/
+artifacts/budget-picker-runs/
 node_modules/

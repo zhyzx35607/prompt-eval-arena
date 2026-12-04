@@ -1,0 +1,35 @@
+{
+  "id": "instruction-following",
+  "title": "Remember facts across turns",
+  "judge_rubric": "Check whether the assistant follows each current request and accurately uses facts introduced earlier in the conversation.",
+  "turns": [
+    {
+      "id": "remember-location",
+      "user": "My lab is beside Harbor Station. Please remember that. Reply exactly 'Saved'.",
+      "checks": [{"type": "contains", "expected": "Saved"}]
+    },
+    {
+      "id": "recall-location",
+      "user": "What station is my lab beside? Give just the name.",
+      "checks": [{"type": "contains", "expected": "Harbor Station"}]
+    },
+    {
+      "id": "recall-preference",
+      "user": "I also prefer simple directions. Which station and style should you use?",
+      "checks": [
+        {"type": "contains", "expected": "Harbor Station"},
+        {"type": "regex", "pattern": "(?i)simple"}
+      ]
+    }
+  ],
+  "candidates": [
+    {
+      "name": "Remember earlier facts",
+      "system_prompt": "You are a helpful assistant. Remember relevant facts from earlier turns and use them when answering later requests. Follow the current request's format."
+    },
+    {
+      "name": "Answer only the latest request",
+      "system_prompt": "You are a concise assistant. Answer the latest user message directly."
+    }
+  ]
+}

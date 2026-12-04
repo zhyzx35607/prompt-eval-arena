@@ -251,6 +251,7 @@ class ConversationRunner:
     """Run shared user turns against independent prompt histories and save transcripts."""
 
     def __init__(self, config: dict[str, Any], storage_dir: Path):
+        self.config = config
         self.storage_dir = storage_dir
         self.provider = Provider(config["provider"])
         self.storage_dir.mkdir(parents=True, exist_ok=True)
@@ -260,7 +261,11 @@ class ConversationRunner:
         for path in self.storage_dir.glob("*.json"):
             try:
                 result = json.loads(path.read_text(encoding="utf-8"))
-                summaries.append({key: result[key] for key in ("id", "created_at", "model", "candidate_count", "turn_count", "leaderboard")})
+                if result.get("type") != "conversation_run":
+                    continue
+                summaries.append({key: result[key] for key in (
+                    "id", "created_at", "model", "candidate_count", "turn_count", "leaderboard", "dataset", "judge_model"
+                )})
             except (OSError, KeyError, json.JSONDecodeError):
                 continue
         return sorted(summaries, key=lambda item: item["created_at"], reverse=True)
@@ -271,9 +276,10 @@ class ConversationRunner:
         path = self.storage_dir / f"{run_id}.json"
         if not path.is_file():
             return None
-        return json.loads(path.read_text(encoding="utf-8"))
+        result = json.loads(path.read_text(encoding="utf-8"))
+        return result if result.get("type") == "conversation_run" else None
 
-    def run(self, spec: dict[str, Any]) -> dict[str, Any]:
+    def run(self, spec: dict[str, Any], judge: bool = False, judge_model: str | None = None) -> dict[str, Any]:
         if not isinstance(spec, dict):
             raise TypeError("Conversation must be a JSON object")
         turns = spec.get("turns")
@@ -297,26 +303,36 @@ class ConversationRunner:
         if any(not isinstance(item, dict) or any(not isinstance(item.get(key), str) or not item[key].strip()
                                                  for key in ("name", "system_prompt")) for item in candidates):
             raise ValueError("Each candidate needs a name and system_prompt")
+        if any(item.get("model") is not None and (not isinstance(item["model"], str) or not item["model"].strip())
+               for item in candidates):
+            raise ValueError("A candidate model must be a nonempty string")
         if len({item["name"].strip() for item in candidates}) != len(candidates):
             raise ValueError("Give each candidate a different name")
+        if judge_model is not None and (not isinstance(judge_model, str) or not judge_model.strip()):
+            raise ValueError("A judge model must be a nonempty string")
 
         # Copy the shared script so callers cannot change the stored record while requests run.
-        shared_turns = [{"user": turn["user"], "checks": turn["checks"]} for turn in turns]
+        shared_turns = [{key: turn[key] for key in ("id", "user", "checks", "rubric") if key in turn} for turn in turns]
         results = []
         for candidate in candidates:
             history = [{"role": "system", "content": candidate["system_prompt"]}]
             rows = []
             failed_request = False
+            selected_model = candidate.get("model") or self.provider.model
             for index, turn in enumerate(shared_turns, 1):
                 history.append({"role": "user", "content": turn["user"]})
                 error = None
                 latency_ms = None
+                token_usage = {"prompt_tokens": None, "completion_tokens": None, "total_tokens": None}
                 if failed_request:
                     error = "Skipped because an earlier model request failed"
                     response = ""
                 else:
                     try:
-                        response, latency_ms = self.provider.generate_messages(history)
+                        generated = self.provider.generate_messages(history, candidate.get("model"))
+                        response, latency_ms = generated[:2]
+                        if len(generated) > 2 and isinstance(generated[2], dict):
+                            token_usage.update({key: generated[2].get(key) for key in token_usage})
                     except ProviderError as failure:
                         error = str(failure)
                         response = ""
@@ -324,22 +340,44 @@ class ConversationRunner:
                 checks = score_response(response, turn["checks"])
                 if not error:
                     history.append({"role": "assistant", "content": response})
+                judge_result = None
+                if judge:
+                    if error:
+                        judge_result = {"error": "No assistant response to judge"}
+                    else:
+                        judge_result = self._judge_turn(
+                            rubric=turn.get("rubric") or spec.get("judge_rubric") or
+                            "Follow the user's instructions and correctly retain relevant facts from earlier turns.",
+                            context=history[:-1], user=turn["user"], response=response, model=judge_model,
+                        )
                 passed = not error and all(check["passed"] for check in checks)
-                rows.append({
+                row = {
                     "turn_number": index,
+                    **({"turn_id": turn["id"]} if turn.get("id") else {}),
                     "user": turn["user"],
                     "response": response,
                     "latency_ms": round(latency_ms, 1) if latency_ms is not None else None,
+                    "token_usage": token_usage,
                     "checks": checks,
                     "passed": passed,
                     "history": [dict(message) for message in history],
                     **({"error": error} if error else {}),
-                })
+                }
+                if judge_result is not None:
+                    row["judge"] = judge_result
+                rows.append(row)
             passed_turns = sum(row["passed"] for row in rows)
             successful = [row for row in rows if row["latency_ms"] is not None]
-            results.append({
+            measured_usage = [row["token_usage"] for row in successful if row["token_usage"]["total_tokens"] is not None]
+            total_usage = {
+                key: sum(item[key] for item in measured_usage) if measured_usage and all(item[key] is not None for item in measured_usage) else None
+                for key in ("prompt_tokens", "completion_tokens", "total_tokens")
+            }
+            total_usage["measured_turns"] = len(measured_usage)
+            result = {
                 "name": candidate["name"],
                 "system_prompt": candidate["system_prompt"],
+                "model": selected_model,
                 "turns": rows,
                 "passed_turns": passed_turns,
                 "turn_count": len(rows),
@@ -347,18 +385,29 @@ class ConversationRunner:
                 "passed": passed_turns == len(rows),
                 "final_passed": rows[-1]["passed"],
                 "avg_latency_ms": round(sum(row["latency_ms"] for row in successful) / len(successful), 1) if successful else None,
-            })
+                "token_usage": total_usage,
+            }
+            judged = [row["judge"] for row in rows if row.get("judge") and isinstance(row["judge"].get("passed"), bool)]
+            if judge:
+                result["judge_passed_turns"] = sum(item["passed"] is True for item in judged)
+                result["judged_turns"] = len(judged)
+                result["judge_pass_rate"] = round(result["judge_passed_turns"] / len(judged), 4) if judged else None
+            results.append(result)
         leaderboard = sorted(
-            ({key: candidate[key] for key in ("name", "passed_turns", "turn_count", "pass_rate", "passed", "final_passed", "avg_latency_ms")}
+            ({key: candidate[key] for key in ("name", "model", "passed_turns", "turn_count", "pass_rate", "passed", "final_passed", "avg_latency_ms", "token_usage")}
+             | ({key: candidate[key] for key in ("judge_passed_turns", "judged_turns", "judge_pass_rate")} if judge else {})
              for candidate in results),
             key=lambda item: (-item["pass_rate"], item["avg_latency_ms"] if item["avg_latency_ms"] is not None else float("inf")),
         )
         conversation_run = {
             "id": str(uuid.uuid4()),
             "created_at": datetime.now(timezone.utc).isoformat(),
+            "type": "conversation_run",
             "model": self.provider.model,
             "provider": self.provider.kind,
             "temperature": self.provider.temperature,
+            "dataset": {"id": spec.get("id"), "title": spec.get("title")},
+            "judge_model": (judge_model or self.provider.model) if judge else None,
             "turn_count": len(shared_turns),
             "candidate_count": len(results),
             "turns": shared_turns,
@@ -370,3 +419,33 @@ class ConversationRunner:
         pending.write_text(json.dumps(conversation_run, ensure_ascii=False, indent=2), encoding="utf-8")
         pending.replace(path)
         return conversation_run
+
+    def _judge_turn(self, rubric: str, context: list[dict[str, str]], user: str, response: str,
+                    model: str | None) -> dict[str, Any]:
+        """Return an optional rubric result without changing the candidate's conversation history."""
+        selected_model = model or self.provider.model
+        instruction = (
+            "Assess whether the assistant response satisfies the rubric in the supplied conversation. "
+            'Return only JSON with a boolean "passed", an integer "score" from 0 to 5, '
+            'and a short string "reason".'
+        )
+        payload = {"rubric": rubric, "prior_messages": context, "user_request": user, "assistant_response": response}
+        try:
+            generated = self.provider.generate_messages([
+                {"role": "system", "content": instruction},
+                {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+            ], model or self.provider.model)
+        except ProviderError as failure:
+            return {"error": str(failure)}
+        content = generated[0]
+        try:
+            outcome = json.loads(content)
+        except json.JSONDecodeError:
+            outcome = None
+        if not isinstance(outcome, dict) or not isinstance(outcome.get("passed"), bool):
+            return {"error": "Judge response was not valid rubric JSON"}
+        score = outcome.get("score")
+        if type(score) is not int or not 0 <= score <= 5:
+            score = 5 if outcome["passed"] else 0
+        return {"passed": outcome["passed"], "score": score,
+                "reason": str(outcome.get("reason", "")), "model": selected_model}

@@ -124,6 +124,15 @@ The script runs both support prompt variants, checks that later requests contain
 
 Add `--require-token-usage` to fail when a provider omits measured token counts. Add `--headless-open` to open and inspect the report in Chromium; run that option with `uv run --with playwright python scripts/smoke-conversation-scenarios.py`.
 
+Run the editable instruction-following dataset from the dedicated CLI. Repeat `--model` to compare models; `--judge` adds a rubric outcome for each turn using the configured model, and `--judge-model` selects a separate judge model:
+
+```sh
+uv run prompt-eval conversations run --config examples/ollama.yaml \
+  --dataset examples/conversation_eval/instruction_following.json --model llama3.2 --judge
+```
+
+The JSON dataset contains ordered user turns, objective checks, candidate system prompts, and an optional rubric. Copy it to write another evaluation. Each run is saved in the configured results directory and can be reopened from Conversation runs in the workbench.
+
 ## Development
 
 ```sh

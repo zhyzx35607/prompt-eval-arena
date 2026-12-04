@@ -9,7 +9,7 @@ class SequencedProvider:
     def __init__(self):
         self.calls = []
 
-    def generate_messages(self, messages):
+    def generate_messages(self, messages, model=None):
         self.calls.append([message.copy() for message in messages])
         candidate = messages[0]["content"]
         turn = sum(1 for call in self.calls if call[0]["content"] == candidate)

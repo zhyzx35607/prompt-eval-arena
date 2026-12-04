@@ -25,6 +25,11 @@
     </section>
 
     <section class="panel setup-panel" id="setup">
+      <div class="workbench-modes" role="tablist" aria-label="Evaluation type">
+        <button class="mode-tab active" id="shootout-mode" type="button" role="tab" aria-selected="true">Single-turn shootout</button>
+        <button class="mode-tab" id="conversation-mode" type="button" role="tab" aria-selected="false">Conversation scenarios</button>
+      </div>
+      <div id="single-turn-workbench">
       <div class="section-head">
         <div><p class="eyebrow">01 / SET UP</p><h2>Choose cases and prompts</h2></div>
         <div class="setup-meta">
@@ -51,6 +56,35 @@
       </div>
       <div class="error-banner" id="setup-error" role="alert" hidden></div>
       <div class="progress-wrap" id="progress-wrap" hidden><div class="progress-track"><div class="progress-fill"></div></div><span id="progress-label">Sending prompts to the configured model…</span></div>
+      </div>
+
+      <div class="conversation-workbench" id="conversation-workbench" hidden>
+        <div class="section-head conversation-heading">
+          <div><p class="eyebrow">CONVERSATION EVALUATION</p><h2>Test what the assistant remembers</h2><p class="subtle">Each prompt variant gets its own conversation history. Later turns include all earlier user and assistant messages.</p></div>
+          <div class="conversation-saved-runs" id="conversation-saved-runs" hidden>
+            <label for="saved-conversation">Saved conversation</label>
+            <select id="saved-conversation" aria-label="Saved conversation"></select>
+            <button class="text-button" id="load-conversation" type="button">Open</button>
+          </div>
+        </div>
+        <div class="conversation-setup-grid">
+          <div class="scenario-column">
+            <label class="conversation-label" for="scenario-select">Scenario</label>
+            <select id="scenario-select" class="scenario-select" aria-label="Conversation scenario"></select>
+            <div class="scenario-preview" id="scenario-preview" aria-live="polite"></div>
+          </div>
+          <div class="conversation-prompts">
+            <div class="field-head"><label>Prompt and model variants</label><button class="text-button" id="add-conversation-variant" type="button">＋ Add variant</button></div>
+            <div id="conversation-variants" class="conversation-variants"></div>
+            <div class="run-row">
+              <span class="run-note">Every variant runs the full ordered conversation independently.</span>
+              <button class="primary-button" id="run-conversation" type="button"><span class="button-icon">▶</span> Run conversation</button>
+            </div>
+          </div>
+        </div>
+        <div class="error-banner" id="conversation-error" role="alert" hidden></div>
+        <div class="progress-wrap conversation-progress" id="conversation-progress" hidden aria-live="polite"><div class="progress-track"><div class="progress-fill"></div></div><span id="conversation-progress-label">Waiting for model responses…</span></div>
+      </div>
     </section>
 
     <section class="case-editor panel" id="case-editor" hidden>
@@ -86,7 +120,15 @@
       </div>
     </section>
 
-    <section class="empty-results" id="empty-results"><div class="empty-icon">◉</div><div><strong>Your results will appear here</strong><span>Run a shootout to see the leaderboard and inspect model answers.</span></div></section>
+    <section class="conversation-results results-section" id="conversation-results" hidden>
+      <div class="section-head results-heading">
+        <div><p class="eyebrow">02 / CONVERSATION RESULTS</p><h2 id="conversation-result-title">Transcript comparison</h2><p class="subtle" id="conversation-run-meta"></p></div>
+      </div>
+      <div class="conversation-leaderboard panel" id="conversation-leaderboard"></div>
+      <div class="transcript-grid" id="transcript-grid"></div>
+    </section>
+
+    <section class="empty-results" id="empty-results"><div class="empty-icon">◉</div><div><strong>Your results will appear here</strong><span>Run a shootout or conversation scenario to inspect real model answers.</span></div></section>
     <footer><span>Prompt Arena</span><span>Runs use your configured provider and evaluation cases.</span></footer>
   </main>
 </body>

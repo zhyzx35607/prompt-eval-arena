@@ -1,6 +1,7 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { config: {}, cases: [], templates: [], evaluations: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, editingCase: null, editorIsNew: false };
+const state = { config: {}, cases: [], templates: [], evaluations: [], scenarios: [], conversations: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, conversationResult: null, conversationVariants: [], editingCase: null, editorIsNew: false };
 const draftKey = 'prompt-arena-variants-v1';
+const conversationDraftKey = 'prompt-arena-conversation-variants-v1';
 const starterPrompt = 'Extract the requested fields from this record. Return only valid JSON.\n\nRecord:\n{{input.text}}';
 
 function escapeHTML(value) {
@@ -122,6 +123,117 @@ function renderSavedEvaluations() {
   }).join('')}`;
 }
 
+function renderConversationSavedRuns() {
+  const host = $('#conversation-saved-runs');
+  const select = $('#saved-conversation');
+  if (!state.conversations.length) {
+    host.hidden = true;
+    return;
+  }
+  host.hidden = false;
+  select.innerHTML = `<option value="">Choose a saved conversation…</option>${[...state.conversations].sort((a, b) => (b.created_at || '').localeCompare(a.created_at || '')).map((item) => {
+    const date = item.created_at ? new Date(item.created_at).toLocaleString() : 'saved run';
+    const title = item.scenario?.title || item.scenario_title || item.title || 'Conversation';
+    const count = item.variant_count || item.variants?.length || 0;
+    return `<option value="${escapeHTML(item.id)}">${escapeHTML(date)} · ${escapeHTML(title)} · ${count} ${count === 1 ? 'variant' : 'variants'}</option>`;
+  }).join('')}`;
+}
+
+function scenarioById(id) {
+  return state.scenarios.find((item) => item.id === id);
+}
+
+function conversationDraft(scenario) {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(`${conversationDraftKey}:${scenario.id}`) || 'null');
+    if (Array.isArray(parsed) && parsed.length >= 2) return parsed;
+  } catch (_) { /* Use the scenario's starter prompt. */ }
+  const prompt = scenario.system_prompt || '';
+  return [
+    { name: 'Baseline', model: state.config.model || '', system_prompt: prompt },
+    { name: 'Variant B', model: state.config.model || '', system_prompt: prompt },
+  ];
+}
+
+function saveConversationDraft() {
+  const scenario = scenarioById($('#scenario-select').value);
+  if (!scenario) return;
+  state.conversationVariants = [...document.querySelectorAll('.conversation-variant-card')].map((card) => ({
+    name: card.querySelector('.conversation-variant-name').value.trim(),
+    model: card.querySelector('.conversation-variant-model').value.trim(),
+    system_prompt: card.querySelector('.conversation-system-prompt').value,
+  }));
+  localStorage.setItem(`${conversationDraftKey}:${scenario.id}`, JSON.stringify(state.conversationVariants));
+}
+
+function renderConversationVariants(variants = state.conversationVariants) {
+  const host = $('#conversation-variants');
+  host.innerHTML = variants.map((variant, index) => `
+    <article class="conversation-variant-card" data-testid="conversation-variant">
+      <div class="variant-top"><span class="variant-index">${String(index + 1).padStart(2, '0')}</span><input class="conversation-variant-name" data-testid="conversation-variant-name" aria-label="Conversation variant ${index + 1} name" maxlength="80" value="${escapeHTML(variant.name || `Variant ${index + 1}`)}"><button class="remove-variant" type="button" aria-label="Remove variant" title="Remove variant">×</button></div>
+      <label class="conversation-model-label">Model <input class="conversation-variant-model" data-testid="conversation-variant-model" aria-label="Model for variant ${index + 1}" value="${escapeHTML(variant.model || state.config.model || '')}" placeholder="Use configured model"></label>
+      <label class="conversation-label" for="conversation-prompt-${index}">System prompt</label>
+      <textarea id="conversation-prompt-${index}" class="conversation-system-prompt" data-testid="conversation-variant-prompt" aria-label="System prompt for variant ${index + 1}" spellcheck="false">${escapeHTML(variant.system_prompt || '')}</textarea>
+    </article>`).join('');
+  host.querySelectorAll('.conversation-variant-card').forEach((card) => {
+    card.querySelector('.remove-variant').addEventListener('click', () => {
+      if (host.querySelectorAll('.conversation-variant-card').length <= 2) return;
+      card.remove();
+      renumberConversationVariants();
+      saveConversationDraft();
+    });
+    card.querySelectorAll('input,textarea').forEach((field) => field.addEventListener('input', saveConversationDraft));
+  });
+}
+
+function renumberConversationVariants() {
+  document.querySelectorAll('.conversation-variant-card').forEach((card, index) => {
+    card.querySelector('.variant-index').textContent = String(index + 1).padStart(2, '0');
+    card.querySelector('.conversation-variant-name').setAttribute('aria-label', `Conversation variant ${index + 1} name`);
+  });
+}
+
+function renderScenarioPreview(scenario) {
+  const host = $('#scenario-preview');
+  if (!scenario) {
+    host.innerHTML = '<p class="empty-inline">No conversation scenarios are available.</p>';
+    return;
+  }
+  const turns = Array.isArray(scenario.turns) ? scenario.turns : [];
+  host.innerHTML = `<div class="scenario-title"><strong>${escapeHTML(scenario.title || scenario.id)}</strong><span>${turns.length} ${turns.length === 1 ? 'turn' : 'turns'}</span></div>
+    <div class="scenario-turns">${turns.map((turn, index) => `<article class="scenario-turn"><span class="turn-index">${String(index + 1).padStart(2, '0')}</span><div><strong>User</strong><p>${escapeHTML(turn.user)}</p><small>${(turn.checks || []).length} scoring ${(turn.checks || []).length === 1 ? 'check' : 'checks'}</small></div></article>`).join('')}</div>`;
+}
+
+function renderConversationScenarios() {
+  const select = $('#scenario-select');
+  const previous = select.value;
+  select.innerHTML = state.scenarios.map((scenario) => `<option value="${escapeHTML(scenario.id)}">${escapeHTML(scenario.title || scenario.id)}</option>`).join('');
+  if (state.scenarios.some((item) => item.id === previous)) select.value = previous;
+  select.disabled = state.scenarios.length === 0;
+  $('#run-conversation').disabled = state.scenarios.length === 0;
+  const scenario = scenarioById(select.value) || state.scenarios[0];
+  if (scenario) {
+    select.value = scenario.id;
+    renderScenarioPreview(scenario);
+    state.conversationVariants = conversationDraft(scenario);
+    renderConversationVariants();
+  } else {
+    renderScenarioPreview(null);
+    state.conversationVariants = [];
+    renderConversationVariants([]);
+  }
+}
+
+function switchEvaluationMode(mode) {
+  const conversational = mode === 'conversation';
+  $('#single-turn-workbench').hidden = conversational;
+  $('#conversation-workbench').hidden = !conversational;
+  $('#shootout-mode').classList.toggle('active', !conversational);
+  $('#conversation-mode').classList.toggle('active', conversational);
+  $('#shootout-mode').setAttribute('aria-selected', String(!conversational));
+  $('#conversation-mode').setAttribute('aria-selected', String(conversational));
+}
+
 async function openEvaluation(evaluationId, caseId = '') {
   if (!evaluationId) return;
   $('#setup-error').hidden = true;
@@ -205,6 +317,80 @@ function renderLeaderboard(result) {
     const percent = rate <= 1 ? rate * 100 : rate;
     return `<div class="leader-row ${index === 0 ? 'winner' : ''}"><div class="leader-name"><span class="rank">${index === 0 ? '★' : index + 1}</span><strong title="${escapeHTML(item.name)}">${escapeHTML(item.name)}</strong></div><div class="score-wrap"><div class="score-track"><div class="score-fill" style="width:${Math.max(0, Math.min(100, percent))}%"></div></div><span class="score">${displayRate(rate)}</span></div><span class="latency">${displayLatency(item.avg_latency_ms)}</span></div>`;
   }).join('')}`;
+}
+
+function turnTokenSummary(turn) {
+  const prompt = turn.prompt_tokens;
+  const completion = turn.completion_tokens;
+  const total = turn.total_tokens ?? ((prompt != null && completion != null) ? Number(prompt) + Number(completion) : null);
+  if (total == null && prompt == null && completion == null) return 'Tokens not reported';
+  const parts = [];
+  if (prompt != null) parts.push(`${prompt} in`);
+  if (completion != null) parts.push(`${completion} out`);
+  if (total != null) parts.push(`${total} total`);
+  return `${parts.join(' · ')} tokens`;
+}
+
+function renderConversationResult(result) {
+  state.conversationResult = result;
+  if (!state.conversations.some((item) => item.id === result.id)) {
+    state.conversations.unshift({ id: result.id, created_at: result.created_at, scenario: result.scenario, variant_count: result.variants?.length || 0 });
+  }
+  renderConversationSavedRuns();
+  $('#saved-conversation').value = result.id;
+  const scenario = result.scenario || {};
+  const date = result.created_at ? new Date(result.created_at).toLocaleString() : 'just now';
+  $('#conversation-result-title').textContent = scenario.title ? `${scenario.title} transcripts` : 'Transcript comparison';
+  $('#conversation-run-meta').textContent = `${result.model || state.config.model || 'Configured model'} · ${result.variants?.length || 0} variants · ${date}`;
+  const variants = result.variants || [];
+  const summaries = variants.map((variant) => {
+    const rate = Number(variant.pass_rate ?? (variant.turn_count ? variant.passed_turns / variant.turn_count : 0));
+    const turns = variant.turns || [];
+    const totalTokens = turns.reduce((total, turn) => total + Number(turn.total_tokens || 0), 0);
+    const latency = turns.reduce((total, turn) => total + Number(turn.latency_ms || 0), 0);
+    return { ...variant, rate, totalTokens, latency };
+  }).sort((a, b) => b.rate - a.rate || a.latency - b.latency);
+  $('#conversation-leaderboard').innerHTML = `<div class="conversation-leaderboard-heading"><div><strong>Scenario score</strong><span>Pass rate across all scored turns</span></div><strong>Tokens and time</strong></div>${summaries.map((variant, index) => {
+    const passed = Number(variant.passed_turns || 0);
+    const count = Number(variant.turn_count || (variant.turns || []).length);
+    const percent = Math.max(0, Math.min(100, variant.rate <= 1 ? variant.rate * 100 : variant.rate));
+    return `<div class="conversation-score-row"><div class="conversation-score-name"><span class="rank">${index === 0 ? '★' : index + 1}</span><strong>${escapeHTML(variant.name)}</strong><span class="status-pill ${percent === 100 ? 'pass' : 'fail'}">${passed}/${count} turns · ${displayRate(variant.rate)}</span></div><div class="conversation-score-meta"><span>${variant.totalTokens ? `${variant.totalTokens} tokens` : 'Token usage unavailable'}</span><span>${displayLatency(variant.latency_ms ?? variant.avg_latency_ms ?? variant.latency)}</span></div><div class="score-track"><div class="score-fill" style="width:${percent}%"></div></div></div>`;
+  }).join('')}`;
+  $('#transcript-grid').innerHTML = variants.map((variant) => {
+    const turns = variant.turns || [];
+    const count = Number(variant.turn_count || turns.length);
+    const passed = Number(variant.passed_turns || turns.filter((turn) => turn.passed).length);
+    const pass = count > 0 && passed === count;
+    return `<article class="transcript-card ${pass ? 'pass' : 'fail'}" data-testid="transcript-card">
+      <header class="transcript-head"><div><strong>${escapeHTML(variant.name)}</strong><span>${escapeHTML(variant.model || result.model || state.config.model || '')}</span></div><span class="status-pill ${pass ? 'pass' : 'fail'}">${passed}/${count} turns passed</span></header>
+      <div class="transcript-turns">${turns.map((turn, index) => {
+        const turnPass = Boolean(turn.passed);
+        const checks = (turn.checks || []).map((check) => `<div class="check-line ${check.passed ? 'pass' : 'fail'}"><span class="check-mark">${check.passed ? '✓' : '×'}</span><span>${escapeHTML(check.type || 'check')}${check.detail ? `<span class="check-detail"> — ${escapeHTML(check.detail)}</span>` : ''}</span></div>`).join('');
+        const response = turn.response || turn.error || '(empty response)';
+        return `<section class="transcript-turn ${turnPass ? 'pass' : 'fail'}" data-testid="transcript-turn"><div class="transcript-turn-head"><strong>Turn ${index + 1}</strong><span class="status-pill ${turnPass ? 'pass' : 'fail'}">${turnPass ? 'PASS' : 'FAIL'}</span></div>
+          <div class="transcript-message user-message"><span>User</span><p>${escapeHTML(turn.user || '')}</p></div>
+          <div class="transcript-message assistant-message"><span>Assistant</span><pre data-testid="assistant-answer">${escapeHTML(response)}</pre></div>
+          <div class="transcript-metrics"><span>${displayLatency(turn.latency_ms)}</span><span>${escapeHTML(turnTokenSummary(turn))}</span></div><div class="checks">${checks}</div></section>`;
+      }).join('')}</div>
+    </article>`;
+  }).join('');
+  $('#results-section').hidden = true;
+  $('#conversation-results').hidden = false;
+  $('#empty-results').hidden = true;
+  history.replaceState({}, '', `${location.pathname}${location.search}#conversation=${encodeURIComponent(result.id)}`);
+}
+
+async function openConversation(conversationId) {
+  if (!conversationId) return;
+  $('#conversation-error').hidden = true;
+  try {
+    const result = await api(`/api/conversations/${encodeURIComponent(conversationId)}`);
+    switchEvaluationMode('conversation');
+    renderConversationResult(result);
+    $('#conversation-results').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (error) {
+    showConversationError(`Could not open the saved conversation: ${error.message}`);
+  }
 }
 
 function rowPassed(row) {
@@ -365,6 +551,8 @@ function renderResult(result) {
   $('#export-link').href = `/api/evaluations/${encodeURIComponent(result.id)}/report.html`;
   renderLeaderboard(result);
   renderInspectCases();
+  $('#conversation-results').hidden = true;
+  switchEvaluationMode('shootout');
   history.replaceState({}, '', `${location.pathname}${location.search}#evaluation=${encodeURIComponent(result.id)}`);
   $('#results-section').hidden = false;
   $('#empty-results').hidden = true;
@@ -376,13 +564,24 @@ function showError(message) {
   banner.hidden = false;
 }
 
+function showConversationError(message) {
+  const banner = $('#conversation-error');
+  banner.textContent = message;
+  banner.hidden = false;
+}
+
 async function load() {
   try {
-    const [config, cases, templates, evaluations] = await Promise.all([api('/api/config'), api('/api/cases'), api('/api/templates'), api('/api/evaluations')]);
+    const [config, cases, templates, evaluations, scenarios, conversations] = await Promise.all([
+      api('/api/config'), api('/api/cases'), api('/api/templates'), api('/api/evaluations'),
+      api('/api/conversation-scenarios').catch(() => []), api('/api/conversations').catch(() => []),
+    ]);
     state.config = config;
     state.cases = Array.isArray(cases) ? cases : cases.cases || [];
     state.templates = Array.isArray(templates) ? templates : templates.templates || [];
     state.evaluations = Array.isArray(evaluations) ? evaluations : [];
+    state.scenarios = Array.isArray(scenarios) ? scenarios : scenarios.scenarios || [];
+    state.conversations = Array.isArray(conversations) ? conversations : conversations.conversations || [];
     state.selected = new Set(state.cases.map((item) => item.id));
     const providerName = [config.provider, config.model].filter(Boolean).join(' · ');
     $('#provider-label').textContent = providerName || 'Runner connected';
@@ -391,9 +590,13 @@ async function load() {
     renderSavedEvaluations();
     state.variants = loadDraft();
     renderVariants();
+    renderConversationScenarios();
+    renderConversationSavedRuns();
     const savedParams = new URLSearchParams(location.hash.replace(/^#/, ''));
+    const conversationId = savedParams.get('conversation');
     const savedId = savedParams.get('evaluation');
-    if (savedId) await openEvaluation(savedId, savedParams.get('case_id') || '');
+    if (conversationId) await openConversation(conversationId);
+    else if (savedId) await openEvaluation(savedId, savedParams.get('case_id') || '');
   } catch (error) {
     $('#provider-label').textContent = 'Runner unavailable';
     $('#config-summary').textContent = 'Could not load runner configuration';
@@ -404,8 +607,68 @@ async function load() {
 }
 
 $('#load-evaluation').addEventListener('click', () => openEvaluation($('#saved-evaluation').value));
+$('#load-conversation').addEventListener('click', () => openConversation($('#saved-conversation').value));
 $('#inspect-failures').addEventListener('change', renderInspectCases);
 $('#inspect-case').addEventListener('change', renderAnswers);
+
+$('#shootout-mode').addEventListener('click', () => switchEvaluationMode('shootout'));
+$('#conversation-mode').addEventListener('click', () => switchEvaluationMode('conversation'));
+$('#scenario-select').addEventListener('change', () => {
+  const scenario = scenarioById($('#scenario-select').value);
+  if (!scenario) return;
+  renderScenarioPreview(scenario);
+  state.conversationVariants = conversationDraft(scenario);
+  renderConversationVariants();
+});
+$('#add-conversation-variant').addEventListener('click', () => {
+  saveConversationDraft();
+  const next = document.querySelectorAll('.conversation-variant-card').length + 1;
+  const scenario = scenarioById($('#scenario-select').value);
+  state.conversationVariants.push({ name: `Variant ${String.fromCharCode(64 + next)}`, model: state.config.model || '', system_prompt: scenario?.system_prompt || '' });
+  renderConversationVariants();
+  saveConversationDraft();
+});
+
+$('#run-conversation').addEventListener('click', async () => {
+  $('#conversation-error').hidden = true;
+  const scenario = scenarioById($('#scenario-select').value);
+  const variants = [...document.querySelectorAll('.conversation-variant-card')].map((card) => {
+    const variant = {
+      name: card.querySelector('.conversation-variant-name').value.trim(),
+      system_prompt: card.querySelector('.conversation-system-prompt').value.trim(),
+    };
+    const model = card.querySelector('.conversation-variant-model').value.trim();
+    if (model) variant.model = model;
+    return variant;
+  });
+  if (!scenario) return showConversationError('Choose a conversation scenario before running it.');
+  if (variants.length < 2) return showConversationError('Add at least two variants to compare.');
+  if (variants.some((item) => !item.name || !item.system_prompt)) return showConversationError('Every variant needs a name and system prompt.');
+  if (new Set(variants.map((item) => item.name)).size !== variants.length) return showConversationError('Give each variant a different name.');
+  saveConversationDraft();
+  const runButton = $('#run-conversation');
+  runButton.disabled = true;
+  $('#conversation-progress').hidden = false;
+  const totalCalls = variants.length * scenario.turns.length;
+  const started = Date.now();
+  const updateProgress = () => {
+    const elapsed = Math.floor((Date.now() - started) / 1000);
+    $('#conversation-progress-label').textContent = `Sending ${totalCalls} ordered model requests across ${variants.length} variants · ${elapsed}s elapsed.`;
+  };
+  updateProgress();
+  const timer = window.setInterval(updateProgress, 1000);
+  try {
+    const result = await api('/api/conversations', { method: 'POST', body: JSON.stringify({ scenario_id: scenario.id, variants }) });
+    renderConversationResult(result);
+    $('#conversation-results').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (error) {
+    showConversationError(`The conversation evaluation did not complete: ${error.message}`);
+  } finally {
+    window.clearInterval(timer);
+    runButton.disabled = false;
+    $('#conversation-progress').hidden = true;
+  }
+});
 
 $('#close-editor').addEventListener('click', () => { $('#case-editor').hidden = true; });
 $('#save-case').addEventListener('click', saveCase);

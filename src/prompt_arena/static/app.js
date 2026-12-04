@@ -1,5 +1,5 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { config: {}, cases: [], templates: [], evaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '' };
+const state = { config: {}, cases: [], templates: [], evaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
 const draftKey = 'prompt-arena-variants-v1';
 const conversationDraftKey = 'prompt-arena-conversation-variants-v1';
 const starterPrompt = 'Extract the requested fields from this record. Return only valid JSON.\n\nRecord:\n{{input.text}}';
@@ -128,6 +128,7 @@ function renderCases() {
 function renderSavedEvaluations() {
   const host = $('#saved-runs');
   const select = $('#saved-evaluation');
+  $('#blind-saved-evaluation').hidden = !select.value;
   if (!state.evaluations.length) {
     host.hidden = true;
     return;
@@ -586,16 +587,28 @@ function renderResult(result) {
 
 async function refreshBlindAction(evaluationId) {
   const button = $('#blind-judge-button');
-  button.hidden = true;
+  const savedButton = $('#blind-saved-evaluation');
+  const isActiveResult = state.result?.id === evaluationId;
+  const isSelectedRun = $('#saved-evaluation').value === evaluationId;
+  if (isSelectedRun) savedButton.hidden = false;
   try {
     const status = await api(`/api/evaluations/${encodeURIComponent(evaluationId)}/blind-judging`);
+    if (isActiveResult) button.hidden = !status.available;
+    if (isSelectedRun) savedButton.hidden = !status.available;
     if (!status.available) return;
     const session = status.session;
-    button.textContent = session?.revealed ? 'View blind results' : session ? 'Resume blind judging' : 'Blind judge answers';
-    button.hidden = false;
+    const label = session?.revealed ? 'View blind results' : session ? 'Resume blind judging' : 'Blind judge answers';
+    if (isActiveResult) button.textContent = label;
+    if (isSelectedRun) savedButton.textContent = label;
   } catch (_) {
-    button.hidden = false;
-    button.textContent = 'Blind judge answers';
+    if (isActiveResult) {
+      button.hidden = false;
+      button.textContent = 'Blind judge answers';
+    }
+    if (isSelectedRun) {
+      savedButton.hidden = false;
+      savedButton.textContent = 'Blind judge';
+    }
   }
 }
 
@@ -705,19 +718,19 @@ async function submitBlindVote(choice) {
   }
 }
 
-async function beginBlindJudging() {
-  if (!state.result) return;
-  const button = $('#blind-judge-button');
-  button.disabled = true;
+async function beginBlindJudging(evaluationId = state.result?.id || $('#saved-evaluation').value) {
+  if (!evaluationId) return showError('Choose a saved evaluation to judge.');
+  const buttons = [$('#blind-judge-button'), $('#blind-saved-evaluation')];
+  buttons.forEach((button) => { button.disabled = true; });
   try {
-    const session = await api('/api/blind-judging', { method: 'POST', body: JSON.stringify({ evaluation_id: state.result.id }) });
+    const session = await api('/api/blind-judging', { method: 'POST', body: JSON.stringify({ evaluation_id: evaluationId }) });
     state.blindCriterion = 'correctness';
     state.blindComparisonId = '';
     showBlindSession(session);
   } catch (error) {
     showError(`Could not open blind judging: ${error.message}`);
   } finally {
-    button.disabled = false;
+    buttons.forEach((button) => { button.disabled = false; });
   }
 }
 
@@ -1295,10 +1308,16 @@ async function load() {
 }
 
 $('#load-evaluation').addEventListener('click', () => openEvaluation($('#saved-evaluation').value));
+$('#saved-evaluation').addEventListener('change', () => {
+  const evaluationId = $('#saved-evaluation').value;
+  $('#blind-saved-evaluation').hidden = !evaluationId;
+  if (evaluationId) refreshBlindAction(evaluationId);
+});
 $('#load-conversation').addEventListener('click', () => openConversationRun($('#saved-conversation').value));
 $('#show-shootouts').addEventListener('click', () => setWorkflowMode('shootouts'));
 $('#show-conversations').addEventListener('click', () => setWorkflowMode('conversation'));
-$('#blind-judge-button').addEventListener('click', beginBlindJudging);
+$('#blind-judge-button').addEventListener('click', () => beginBlindJudging());
+$('#blind-saved-evaluation').addEventListener('click', () => beginBlindJudging($('#saved-evaluation').value));
 $('#blind-reveal').addEventListener('click', revealBlindResults);
 $('#blind-criterion').addEventListener('change', () => {
   state.blindCriterion = $('#blind-criterion').value;

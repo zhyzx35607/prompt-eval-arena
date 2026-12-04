@@ -147,9 +147,8 @@ def main() -> None:
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.goto(base_url)
                 page.locator("#saved-evaluation").select_option(evaluation_id)
-                page.locator("#load-evaluation").click()
-                expect(page.locator("#blind-judge-button")).to_be_visible()
-                page.locator("#blind-judge-button").click()
+                expect(page.locator("#blind-saved-evaluation")).to_be_visible()
+                page.locator("#blind-saved-evaluation").click()
                 expect(page.locator("#blind-section")).to_be_visible()
 
                 session = load_session(page, base_url, evaluation_id)
@@ -179,8 +178,9 @@ def main() -> None:
                 process = start_server()
                 page.goto(base_url)
                 page.locator("#saved-evaluation").select_option(evaluation_id)
-                page.locator("#load-evaluation").click()
-                page.locator("#blind-judge-button").click()
+                expect(page.locator("#blind-saved-evaluation")).to_be_visible()
+                expect(page.locator("#blind-saved-evaluation")).to_have_text("Resume blind judging")
+                page.locator("#blind-saved-evaluation").click()
                 expect(page.locator("#blind-section")).to_be_visible()
                 resumed = load_session(page, base_url, evaluation_id)
                 assert resumed["id"] == session_id, "The interrupted session did not resume"

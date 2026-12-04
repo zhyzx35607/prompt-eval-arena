@@ -23,7 +23,7 @@ The run makes live requests to the configured model; Prompt Arena does not suppl
 
 ## Blind-judge saved answers
 
-Open a saved run with at least two successful prompt variants, then choose **Blind judge answers**. Each pair hides the prompt variant and model identities and varies answer placement. Vote on correctness, usefulness, and preference, or record a tie or skip. Votes are saved locally as you go, so reopening the run resumes the same session. Reveal the identities and review the per-criterion wins, ties, losses, skips, votes, and comparison counts when every pair has a decision for each criterion. The counts describe this judging session.
+Select a saved run with at least two successful prompt variants and choose **Blind judge** beside the saved-run selector, or open the run and choose **Blind judge answers**. Each pair hides the prompt variant and model identities and varies answer placement. Vote on correctness, usefulness, and preference, or record a tie or skip. Votes are saved locally as you go, so reopening the run resumes the same session. Reveal the identities and review the per-criterion wins, ties, losses, skips, votes, and comparison counts when every pair has a decision for each criterion. The counts describe this judging session.
 
 The bundled saved run can be judged without an API key or a running model:
 

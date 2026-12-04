@@ -25,11 +25,6 @@
     </section>
 
     <section class="panel setup-panel" id="setup">
-      <div class="workbench-modes" role="tablist" aria-label="Evaluation type">
-        <button class="mode-tab active" id="shootout-mode" type="button" role="tab" aria-selected="true">Single-turn shootout</button>
-        <button class="mode-tab" id="conversation-mode" type="button" role="tab" aria-selected="false">Conversation scenarios</button>
-      </div>
-      <div id="single-turn-workbench">
       <div class="section-head">
         <div><p class="eyebrow">01 / SET UP</p><h2>Choose cases and prompts</h2></div>
         <div class="setup-meta">
@@ -74,41 +69,12 @@
       </div>
       <div class="error-banner" id="setup-error" role="alert" hidden></div>
       <div class="progress-wrap" id="progress-wrap" hidden><div class="progress-track"><div class="progress-fill"></div></div><span id="progress-label">Sending prompts to the configured model…</span></div>
-      </div>
-
-      <div class="conversation-workbench" id="conversation-workbench" hidden>
-        <div class="section-head conversation-heading">
-          <div><p class="eyebrow">CONVERSATION EVALUATION</p><h2>Test what the assistant remembers</h2><p class="subtle">Each prompt variant gets its own conversation history. Later turns include all earlier user and assistant messages.</p></div>
-          <div class="conversation-saved-runs" id="conversation-saved-runs" hidden>
-            <label for="saved-conversation">Saved conversation</label>
-            <select id="saved-conversation" aria-label="Saved conversation"></select>
-            <button class="text-button" id="load-conversation" type="button">Open</button>
-          </div>
-        </div>
-        <div class="conversation-setup-grid">
-          <div class="scenario-column">
-            <label class="conversation-label" for="scenario-select">Scenario</label>
-            <select id="scenario-select" class="scenario-select" aria-label="Conversation scenario"></select>
-            <div class="scenario-preview" id="scenario-preview" aria-live="polite"></div>
-          </div>
-          <div class="conversation-prompts">
-            <div class="field-head"><label>Prompt and model variants</label><button class="text-button" id="add-conversation-variant" type="button">＋ Add variant</button></div>
-            <div id="conversation-variants" class="conversation-variants"></div>
-            <div class="run-row">
-              <span class="run-note">Every variant runs the full ordered conversation independently.</span>
-              <button class="primary-button" id="run-conversation" type="button"><span class="button-icon">▶</span> Run conversation</button>
-            </div>
-          </div>
-        </div>
-        <div class="error-banner" id="conversation-error" role="alert" hidden></div>
-        <div class="progress-wrap conversation-progress" id="conversation-progress" hidden aria-live="polite"><div class="progress-track"><div class="progress-fill"></div></div><span id="conversation-progress-label">Waiting for model responses…</span></div>
-      </div>
     </section>
 
     <section class="conversation-workbench" id="conversation-workbench" hidden>
       <section class="panel conversation-setup">
         <div class="section-head">
-          <div><p class="eyebrow">01 / CONVERSATION</p><h2>Compare prompts across turns</h2><p class="subtle conversation-intro">Give each candidate the same conversation, then check what it remembers and how it responds to corrections.</p></div>
+          <div><p class="eyebrow">01 / CONVERSATION</p><h2>Compare prompts across turns</h2><p class="subtle conversation-intro">Edit the user turns and checks. Each candidate gets its own history, including its actual earlier replies.</p></div>
           <div class="conversation-saved">
             <label for="saved-conversation">Saved run</label>
             <select id="saved-conversation" aria-label="Saved conversation run"></select>
@@ -116,19 +82,19 @@
           </div>
         </div>
         <div class="conversation-editor">
-          <div class="conversation-block-head"><div><h3>Candidate system prompts</h3><p>Each candidate starts with a separate history.</p></div><button class="text-button" id="add-conversation-candidate" type="button">＋ Add candidate</button></div>
+          <div class="conversation-block-head"><div><h3>Prompt and model candidates</h3><p>Each candidate starts with a separate history.</p></div><button class="text-button" id="add-conversation-candidate" type="button">＋ Add candidate</button></div>
           <div class="conversation-candidates" id="conversation-candidates"></div>
           <div class="conversation-block-head turn-heading"><div><h3>Ordered user turns</h3><p>Each assistant reply is included in that candidate’s next turn.</p></div><button class="text-button" id="add-conversation-turn" type="button">＋ Add turn</button></div>
           <div class="conversation-turns" id="conversation-turns"></div>
         </div>
-        <div class="conversation-run-row"><span class="run-note" id="conversation-run-note">Runs use the configured model and the same user turns for every candidate.</span><button class="primary-button" id="run-conversation" type="button"><span class="button-icon">▶</span> Run conversation</button></div>
+        <div class="conversation-run-row"><span class="run-note" id="conversation-run-note">Runs use configured models and the same user turns for every candidate.</span><button class="primary-button" id="run-conversation" type="button"><span class="button-icon">▶</span> Run conversation</button></div>
         <div class="error-banner" id="conversation-error" role="alert" hidden></div>
         <div class="progress-wrap" id="conversation-progress" hidden><div class="progress-track"><div class="progress-fill"></div></div><span id="conversation-progress-label">Sending conversation to the configured model…</span></div>
       </section>
       <section class="conversation-results" id="conversation-results" hidden>
         <div class="section-head conversation-results-heading">
           <div><p class="eyebrow">02 / RESULTS</p><h2>Conversation comparison</h2><p class="subtle" id="conversation-run-meta"></p></div>
-          <a class="secondary-button" id="conversation-export" href="#" download>↧ Export transcript JSON</a>
+          <a class="secondary-button" id="conversation-export" href="#" download="conversation-transcript.json">↧ Export transcript JSON</a>
         </div>
         <div class="panel conversation-score-panel"><div class="conversation-block-head"><div><h3>Final outcomes</h3><p>Every turn must pass its checks for a candidate to pass the conversation.</p></div></div><div class="conversation-scoreboard" id="conversation-scoreboard"></div></div>
         <div class="conversation-timeline" id="conversation-timeline"></div>
@@ -248,15 +214,6 @@
         <h3 class="blind-inspection-title">Reviewed answers</h3>
         <div class="blind-revealed" id="blind-revealed"></div>
       </div>
-    </section>
-
-    <section class="conversation-results results-section" id="conversation-results" hidden>
-      <div class="section-head results-heading">
-        <div><p class="eyebrow">02 / CONVERSATION RESULTS</p><h2 id="conversation-result-title">Transcript comparison</h2><p class="subtle" id="conversation-run-meta"></p></div>
-        <a class="secondary-button export-button" id="conversation-export-link" href="#" target="_blank" rel="noopener">↧ Export HTML report</a>
-      </div>
-      <div class="conversation-leaderboard panel" id="conversation-leaderboard"></div>
-      <div class="transcript-grid" id="transcript-grid"></div>
     </section>
 
     <section class="empty-results" id="empty-results"><div class="empty-icon">◉</div><div><strong>Your results will appear here</strong><span>Run a shootout or conversation scenario to inspect real model answers.</span></div></section>

@@ -1412,14 +1412,16 @@ function showConversationError(message) {
 
 async function load() {
   try {
-    const [config, cases, templates, evaluations, scenarios, conversations] = await Promise.all([
+    const [config, cases, templates, evaluations, conversationRuns, scenarios, conversations] = await Promise.all([
       api('/api/config'), api('/api/cases'), api('/api/templates'), api('/api/evaluations'),
+      api('/api/conversation-runs').catch(() => []),
       api('/api/conversation-scenarios').catch(() => []), api('/api/conversations').catch(() => []),
     ]);
     state.config = config;
     state.cases = Array.isArray(cases) ? cases : cases.cases || [];
     state.templates = Array.isArray(templates) ? templates : templates.templates || [];
     state.evaluations = Array.isArray(evaluations) ? evaluations : [];
+    state.conversationRuns = Array.isArray(conversationRuns) ? conversationRuns : [];
     state.scenarios = Array.isArray(scenarios) ? scenarios : scenarios.scenarios || [];
     state.conversations = Array.isArray(conversations) ? conversations : conversations.conversations || [];
     const requestedDatasetId = new URLSearchParams(location.search).get('dataset');

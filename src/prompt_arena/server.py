@@ -111,8 +111,22 @@ def export_report(evaluation: dict[str, Any]) -> str:
 def export_conversation_report(evaluation: dict[str, Any]) -> str:
     escape = html.escape
     variants = evaluation.get("variants", [])
+
+    def token_counts(usage: dict[str, Any] | None) -> str:
+        if not usage or usage.get("total_tokens") is None:
+            return "Token usage not reported"
+        prompt = usage.get("prompt_tokens")
+        completion = usage.get("completion_tokens")
+        total = usage["total_tokens"]
+        if prompt is None or completion is None:
+            return f"{total} total tokens"
+        return f"{prompt} prompt + {completion} completion = {total} total tokens"
+
     leaderboard = "".join(
         f"<tr><td>{escape(item['name'])}</td><td>{item['passed_turns']}/{item['turn_count']} ({item['pass_rate']:.0%})</td>"
+        f"<td>{item.get('check_pass_rate', 0):.0%}</td>"
+        f"<td>{escape(str(item.get('avg_latency_ms')) + ' ms' if item.get('avg_latency_ms') is not None else 'Not measured')}</td>"
+        f"<td>{escape(token_counts(item.get('token_usage')))}</td>"
         f"<td>{escape(str(item.get('model') or evaluation.get('model') or 'Configured model'))}</td></tr>"
         for item in evaluation.get("leaderboard", [])
     )
@@ -126,13 +140,12 @@ def export_conversation_report(evaluation: dict[str, Any]) -> str:
                 f"<li class={'pass' if check['passed'] else 'fail'}>{'PASS' if check['passed'] else 'FAIL'} · "
                 f"{escape(check['type'])}: {escape(check['detail'])}</li>" for check in turn.get("checks", [])
             )
-            usage = (turn.get("token_usage") or {}).get("total_tokens")
-            tokens = f"{usage} tokens" if usage is not None else "Token usage not reported"
+            tokens = token_counts(turn.get("token_usage"))
             latency = f"{turn['latency_ms']} ms" if turn.get("latency_ms") is not None else "Not measured"
             response = turn.get("response") or turn.get("error") or "(empty response)"
             cards.append(
                 f"<article><h3>{escape(variant['name'])} — {'PASS' if turn.get('passed') else 'FAIL'}</h3>"
-                f"<p>{latency} · {escape(tokens)} · {escape(str(variant.get('model') or evaluation.get('model') or 'Configured model'))}</p>"
+                f"<p>{escape(latency)} · {escape(tokens)} · {escape(str(variant.get('model') or evaluation.get('model') or 'Configured model'))}</p>"
                 f"<h4>Assistant</h4><pre>{escape(response)}</pre><ul>{checks}</ul></article>"
             )
         turns.append(
@@ -149,7 +162,7 @@ def export_conversation_report(evaluation: dict[str, Any]) -> str:
         ".comparison{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:1rem}"
         ".pass{color:#087443}.fail{color:#b42318}</style></head><body>"
         f"<h1>{escape(title)}</h1><p>Model: {escape(evaluation.get('model', 'Configured model'))} · {escape(evaluation.get('created_at', ''))}</p>"
-        f"<h2>Overall results</h2><table><thead><tr><th>Prompt</th><th>Passing turns</th><th>Model</th></tr></thead><tbody>{leaderboard}</tbody></table>"
+        f"<h2>Overall results</h2><table><thead><tr><th>Prompt</th><th>Passing turns</th><th>Passing checks</th><th>Average latency</th><th>Token usage</th><th>Model</th></tr></thead><tbody>{leaderboard}</tbody></table>"
         f"{''.join(turns)}</body></html>"
     )
 
@@ -258,8 +271,10 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     self._json(404, {"error": "Not found"})
                 elif target.is_file():
                     kind = "text/html; charset=utf-8" if target.suffix == ".html" else "text/plain; charset=utf-8"
-                    if target.suffix == ".css": kind = "text/css; charset=utf-8"
-                    if target.suffix == ".js": kind = "text/javascript; charset=utf-8"
+                    if target.suffix == ".css":
+                        kind = "text/css; charset=utf-8"
+                    if target.suffix == ".js":
+                        kind = "text/javascript; charset=utf-8"
                     self._send(200, target.read_bytes(), kind)
                 else:
                     self._json(404, {"error": "Not found"})

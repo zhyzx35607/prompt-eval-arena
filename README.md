@@ -122,6 +122,8 @@ python scripts/smoke-conversation-scenarios.py --config examples/ollama.yaml
 
 The script runs both support prompt variants, checks that later requests contain earlier turns, reopens the saved result and verifies the exported results page contains the provider's actual answers. It opens the saved HTML report when a browser is available.
 
+Add `--require-token-usage` to fail when a provider omits measured token counts. Add `--headless-open` to open and inspect the report in Chromium; run that option with `uv run --with playwright python scripts/smoke-conversation-scenarios.py`.
+
 ## Development
 
 ```sh

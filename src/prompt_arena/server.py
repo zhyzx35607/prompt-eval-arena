@@ -238,6 +238,12 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     self._json(404, {"error": str(error)})
             elif path == "/api/conversation-scenarios":
                 self._json(200, scenarios)
+            elif path == "/api/conversation-runs":
+                self._json(200, conversations.list_runs())
+            elif path.startswith("/api/conversation-runs/"):
+                run_id = path.removeprefix("/api/conversation-runs/")
+                result = conversations.get_run(run_id)
+                self._json(200, result) if result else self._json(404, {"error": "Conversation run not found"})
             elif path == "/api/conversations":
                 self._json(200, conversation_runner.list_conversations())
             elif path.startswith("/api/conversations/") and path.endswith("/report.html"):

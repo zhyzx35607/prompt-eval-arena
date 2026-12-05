@@ -1,3 +1,5 @@
+import pytest
+
 from prompt_arena.runner import EvaluationRunner
 from prompt_eval_arena.prompt_sweeps import expand_combinations, preview_sweep, promote_variant, run_sweep
 
@@ -30,6 +32,22 @@ def test_expansion_preview_and_call_count_share_exact_prompts():
         {"case_id": "two", "prompt": "Be direct. Use bullets.\nsecond input"},
     ]
     assert preview["combinations"][3]["template"] == "Be warm. Use sentences.\n{{text}}"
+
+
+def test_expansion_rejects_candidate_labels_that_collide_in_variant_names():
+    slots = [
+        {"name": "first", "candidates": [
+            {"label": "x · second=y", "value": "one"},
+            {"label": "x", "value": "two"},
+        ]},
+        {"name": "second", "candidates": [
+            {"label": "z", "value": "three"},
+            {"label": "y · second=z", "value": "four"},
+        ]},
+    ]
+
+    with pytest.raises(ValueError, match="duplicate combination names"):
+        expand_combinations(slots)
 
 
 def test_selected_combinations_are_saved_and_promote_to_editor(tmp_path):
@@ -66,6 +84,9 @@ def test_selected_combinations_are_saved_and_promote_to_editor(tmp_path):
     assert evaluation["variants"][0]["choices"] == {"tone": "warm"}
     assert [row["prompt"] for row in evaluation["variants"][0]["rows"]] == [
         "Be warm. first input", "Be warm. second input",
+    ]
+    assert [(row["input_tokens"], row["output_tokens"]) for row in evaluation["variants"][0]["rows"]] == [
+        (2, 1), (2, 1),
     ]
     assert evaluation["prompt_sweep"]["selected_indices"] == [1]
     assert evaluation["prompt_sweep"]["selected_combinations"][0]["choices"] == {"tone": "warm"}

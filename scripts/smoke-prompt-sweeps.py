@@ -81,15 +81,28 @@ def main() -> int:
         variants = reopened.get("variants", [])
         if len(variants) != 4:
             raise RuntimeError(f"Expected four saved variants, got {len(variants)}")
+        scored_rows = 0
         for variant in variants:
             expected_prompts = prompt_by_combination.get(variant["name"])
             if expected_prompts is None:
                 raise RuntimeError(f"Saved variant was not in preview: {variant['name']}")
-            for row in variant.get("rows", []):
+            rows = variant.get("rows", [])
+            if len(rows) != reopened.get("case_count") or variant.get("case_count") != len(rows):
+                raise RuntimeError(f"{variant['name']} did not save one scored row per case")
+            for row in rows:
                 if row.get("error") or not row.get("response", "").strip():
                     raise RuntimeError(f"{variant['name']} failed for {row.get('case_id')}: {row.get('error', 'empty answer')}")
                 if row.get("prompt") != expected_prompts.get(row["case_id"]):
                     raise RuntimeError(f"Saved prompt attribution changed for {variant['name']} / {row['case_id']}")
+                checks = row.get("checks")
+                if not isinstance(checks, list) or not checks or any(type(check.get("passed")) is not bool for check in checks):
+                    raise RuntimeError(f"{variant['name']} did not save valid score checks for {row['case_id']}")
+                if row.get("passed") is not all(check["passed"] for check in checks):
+                    raise RuntimeError(f"{variant['name']} saved an inconsistent score for {row['case_id']}")
+                scored_rows += 1
+            passed_cases = sum(row["passed"] for row in rows)
+            if variant.get("passed_cases") != passed_cases or variant.get("pass_rate") != round(passed_cases / len(rows), 4):
+                raise RuntimeError(f"{variant['name']} saved inconsistent variant score totals")
 
         best_name = reopened["leaderboard"][0]["name"]
         promoted = request_json(base_url + "/api/prompt-sweeps/promote", {
@@ -106,6 +119,8 @@ def main() -> int:
             "variant_count": len(variants),
             "case_count": reopened.get("case_count"),
             "model_calls": expected_calls,
+            "scored_rows": scored_rows,
+            "passing_cases": {variant["name"]: variant["passed_cases"] for variant in variants},
             "reopened_saved_result": True,
             "promoted_variant": best_name,
             "result_file": str(result_path),

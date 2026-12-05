@@ -82,6 +82,8 @@ def main() -> int:
         if len(variants) != 4:
             raise RuntimeError(f"Expected four saved variants, got {len(variants)}")
         scored_rows = 0
+        reported_usage = {"input_tokens": 0, "output_tokens": 0}
+        measured_usage_rows = 0
         for variant in variants:
             expected_prompts = prompt_by_combination.get(variant["name"])
             if expected_prompts is None:
@@ -99,10 +101,20 @@ def main() -> int:
                     raise RuntimeError(f"{variant['name']} did not save valid score checks for {row['case_id']}")
                 if row.get("passed") is not all(check["passed"] for check in checks):
                     raise RuntimeError(f"{variant['name']} saved an inconsistent score for {row['case_id']}")
+                usage = [row.get("input_tokens"), row.get("output_tokens")]
+                if any(value is not None and type(value) is not int for value in usage):
+                    raise RuntimeError(f"{variant['name']} saved invalid token usage for {row['case_id']}")
+                if any(value is not None for value in usage):
+                    measured_usage_rows += 1
+                    for key, value in zip(reported_usage, usage):
+                        if value is not None:
+                            reported_usage[key] += value
                 scored_rows += 1
             passed_cases = sum(row["passed"] for row in rows)
             if variant.get("passed_cases") != passed_cases or variant.get("pass_rate") != round(passed_cases / len(rows), 4):
                 raise RuntimeError(f"{variant['name']} saved inconsistent variant score totals")
+        if scored_rows != expected_calls:
+            raise RuntimeError(f"Expected {expected_calls} scored model calls, got {scored_rows}")
 
         best_name = reopened["leaderboard"][0]["name"]
         promoted = request_json(base_url + "/api/prompt-sweeps/promote", {
@@ -120,6 +132,8 @@ def main() -> int:
             "case_count": reopened.get("case_count"),
             "model_calls": expected_calls,
             "scored_rows": scored_rows,
+            "token_usage": reported_usage if measured_usage_rows else None,
+            "usage_reported_for_rows": measured_usage_rows,
             "passing_cases": {variant["name"]: variant["passed_cases"] for variant in variants},
             "reopened_saved_result": True,
             "promoted_variant": best_name,

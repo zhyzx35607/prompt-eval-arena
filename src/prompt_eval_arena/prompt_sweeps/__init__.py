@@ -57,13 +57,18 @@ def expand_combinations(slots: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Expand candidate values in slot order with stable zero-based indices."""
     validated = _validated_slots(slots)
     combinations = []
+    names = set()
     candidate_lists = [slot["candidates"] for slot in validated]
     for index, selected in enumerate(product(*candidate_lists)):
         choices = {slot["name"]: candidate["label"] for slot, candidate in zip(validated, selected)}
         values = {slot["name"]: candidate["value"] for slot, candidate in zip(validated, selected)}
+        name = _combination_name(validated, choices)
+        if name in names:
+            raise ValueError("Candidate labels produce duplicate combination names; use labels that distinguish each combination")
+        names.add(name)
         combinations.append({
             "index": index,
-            "name": _combination_name(validated, choices),
+            "name": name,
             "choices": choices,
             "values": values,
         })

@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .conversation import ConversationRunner, load_scenario
 from .dataset import add_case, clone_result_case
+from prompt_eval_arena.prompt_sweeps import preview_sweep, run_sweep
 from .regression_baselines import compare_evaluations, render_json, render_markdown
 from .runner import EvaluationRunner, load_cases
 from .server import load_config, serve
@@ -59,6 +60,58 @@ def _run(args: argparse.Namespace) -> None:
         "case_count": result["case_count"],
         "selected_case_ids": result["selected_case_ids"],
         "selected_tags": result["selected_tags"],
+        "leaderboard": result["leaderboard"],
+        "provider_errors": [row["error"] for variant in result["variants"] for row in variant["rows"] if row.get("error")],
+    }, ensure_ascii=False, indent=2))
+
+
+def _load_sweep_spec(path: Path) -> dict[str, object]:
+    spec = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(spec, dict):
+        raise ValueError("A prompt sweep file must contain a JSON object")
+    if not isinstance(spec.get("template"), str) or not isinstance(spec.get("slots"), list):
+        raise ValueError("A prompt sweep file needs a template string and a slots list")
+    return spec
+
+
+def _sweep_preview(args: argparse.Namespace) -> None:
+    config, _ = load_config(args.config)
+    cases = load_cases(config["cases_path"])
+    runner = EvaluationRunner(config, cases, config["storage_path"])
+    selected_cases = runner.select_cases(args.case_id, args.tag, args.tag_match)
+    spec = _load_sweep_spec(args.file)
+    preview = preview_sweep(spec["template"], spec["slots"], selected_cases)
+    print(json.dumps(preview, ensure_ascii=False, indent=2))
+
+
+def _sweep_run(args: argparse.Namespace) -> None:
+    if not args.combination:
+        raise ValueError("Select at least one combination with --combination after reviewing `sweep preview`")
+    config, _ = load_config(args.config)
+    cases = load_cases(config["cases_path"])
+    runner = EvaluationRunner(config, cases, config["storage_path"])
+    selected_cases = runner.select_cases(args.case_id, args.tag, args.tag_match)
+    spec = _load_sweep_spec(args.file)
+    preview = preview_sweep(spec["template"], spec["slots"], selected_cases)
+    combination_count = len(preview["combinations"])
+    if len(set(args.combination)) != len(args.combination):
+        raise ValueError("Choose each combination only once")
+    if any(number < 1 or number > combination_count for number in args.combination):
+        raise ValueError(f"Combination numbers must be between 1 and {combination_count}")
+    result = run_sweep(
+        runner,
+        spec["template"],
+        spec["slots"],
+        [number - 1 for number in args.combination],
+        case_ids=args.case_id,
+        tags=args.tag,
+        tag_match=args.tag_match,
+    )
+    print(json.dumps({
+        "evaluation_id": result["id"],
+        "model": result["model"],
+        "case_count": result["case_count"],
+        "prompt_sweep": result.get("prompt_sweep"),
         "leaderboard": result["leaderboard"],
         "provider_errors": [row["error"] for variant in result["variants"] for row in variant["rows"] if row.get("error")],
     }, ensure_ascii=False, indent=2))
@@ -145,6 +198,19 @@ def main() -> None:
     run_parser.add_argument("--tag", action="append", help="include cases with this tag; repeat to filter by several tags")
     run_parser.add_argument("--tag-match", choices=("any", "all"), default="any", help="whether a case must match any or all selected tags")
 
+    sweep_parser = commands.add_parser("sweep", help="preview and run selected named-slot prompt combinations")
+    sweep_commands = sweep_parser.add_subparsers(dest="sweep_command", required=True)
+    for name, help_text in (("preview", "show rendered prompts and model-call count"), ("run", "run selected combinations and save answers")):
+        command = sweep_commands.add_parser(name, help=help_text)
+        command.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"))
+        command.add_argument("--file", type=Path, required=True, help="JSON prompt sweep specification")
+        command.add_argument("--case-id", action="append", help="case id to include; repeat to select several")
+        command.add_argument("--tag", action="append", help="include cases with this tag; repeat to filter by several tags")
+        command.add_argument("--tag-match", choices=("any", "all"), default="any")
+        if name == "run":
+            command.add_argument("--combination", action="append", type=int,
+                                 help="one-based number from sweep preview; repeat to choose combinations")
+
     baseline_parser = commands.add_parser("baseline", help="compare saved evaluations for release regressions")
     baseline_commands = baseline_parser.add_subparsers(dest="baseline_command", required=True)
     compare_parser = baseline_commands.add_parser("compare", help="compare two saved evaluations or a named baseline")
@@ -174,6 +240,10 @@ def main() -> None:
             _clone_result(args)
         elif args.command == "run":
             _run(args)
+        elif args.command == "sweep" and args.sweep_command == "preview":
+            _sweep_preview(args)
+        elif args.command == "sweep" and args.sweep_command == "run":
+            _sweep_run(args)
         elif args.command == "run-conversation":
             _run_conversation(args)
         elif args.command == "baseline" and args.baseline_command == "compare":

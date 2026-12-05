@@ -61,6 +61,26 @@ Prompt templates are reusable `.txt`, `.md`, or `.prompt` files in `examples/tem
 
 To use a different benchmark, copy `examples/ollama.yaml` and set `cases` to your JSONL file and `templates_dir` to your templates folder. Paths are resolved from the directory where you launch Prompt Arena. Results are stored as JSON under `.prompt-arena/results` by default, and the HTML export is self-contained.
 
+## Compare wording choices with a prompt sweep
+
+Create a JSON file with a base `template` and named `slots`. Each slot has candidate objects with a `label` and a `value`; use `{{slot.name}}` where that wording belongs in the template. The bundled invoice example varies two slots to produce four prompt combinations:
+
+```sh
+uv run prompt-arena sweep preview --config examples/ollama.yaml \
+  --file examples/prompt_sweeps/invoice_extraction.json
+uv run prompt-arena sweep run --config examples/ollama.yaml \
+  --file examples/prompt_sweeps/invoice_extraction.json \
+  --combination 1 --combination 2 --combination 3 --combination 4
+```
+
+Preview prints each combination, its rendered prompt for every selected case, and the total model-call count. Select the one-based combination numbers to run. Results use the configured cases and their existing checks, are saved with ordinary evaluations, and remain available for answer inspection. In the browser, open **Prompt sweeps**, preview and select combinations, then promote a result into the regular prompt editor when you want to keep it.
+
+With a real provider configured, the end-to-end sweep smoke uses the web preview/run/reopen/promote flow and saves its result under `.prompt-arena/prompt-sweep-smoke-results`:
+
+```sh
+python scripts/smoke-prompt-sweeps.py --provider-config "$ARENA_PROVIDER_CONFIG"
+```
+
 ## Compare prompts across a conversation
 
 Conversation runs share an ordered list of user turns and give each candidate its own system prompt and assistant history. Put `turns` and `candidates` in a JSON file; each turn can include the same `exact`, `contains`, `regex`, or `json_parse` checks used by case runs. The bundled [preference and correction example](examples/conversation_runs/preference_correction.json) tests whether a prompt remembers a quiet-morning preference and follows a later time correction. Run it against the configured provider, save a transcript copy, and reopen saved runs in the workbench:

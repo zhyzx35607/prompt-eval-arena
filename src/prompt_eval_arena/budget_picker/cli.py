@@ -1,4 +1,4 @@
-"""Command line interface for the saved-run Budget Picker."""
+"""已保存评测结果预算选择器的命令行入口。"""
 
 import argparse
 from pathlib import Path
@@ -7,23 +7,30 @@ from .core import build_configurations, load_runs
 from .report import render_report
 
 
+class ChineseArgumentParser(argparse.ArgumentParser):
+    def __init__(self, *args, **kwargs):
+        kwargs["add_help"] = False
+        super().__init__(*args, **kwargs)
+        self.add_argument("-h", "--help", action="help", help="显示此帮助信息并退出")
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
+    parser = ChineseArgumentParser(
         prog="python -m prompt_eval_arena.budget_picker",
-        description="Compare saved evaluation runs by case pass rate, estimated cost, and measured latency.",
+        description="按样例通过率、预估费用和实测延迟比较已保存的评测结果。",
     )
-    parser.add_argument("--runs", required=True, type=Path, help="saved evaluation JSON file or directory of JSON files")
-    parser.add_argument("--min-score", type=float, default=0.0, help="minimum case pass rate from 0 to 1")
+    parser.add_argument("--runs", required=True, type=Path, help="评测结果 JSON 文件，或包含多个 JSON 文件的目录")
+    parser.add_argument("--min-score", type=float, default=0.0, help="最低样例通过率，范围为 0 到 1")
     parser.add_argument("--input-price-per-million", "--input-price", dest="input_price", type=float,
-                        help="input token price in dollars per 1,000,000 tokens")
+                        help="每 1,000,000 个输入 token 的价格（美元）")
     parser.add_argument("--output-price-per-million", "--output-price", dest="output_price", type=float,
-                        help="output token price in dollars per 1,000,000 tokens")
+                        help="每 1,000,000 个输出 token 的价格（美元）")
     parser.add_argument("--request-budget", type=float,
-                        help="maximum estimated dollars for 1,000 representative requests")
-    parser.add_argument("--tag", action="append", help="filter cases by tag; repeat to match multiple tags")
+                        help="1,000 次代表性请求的最高预估费用（美元）")
+    parser.add_argument("--tag", action="append", help="按标签筛选样例；可重复传入多个标签")
     parser.add_argument("--tag-match", choices=("any", "all"), default="any",
-                        help="whether filtered cases must match any or all requested tags")
-    parser.add_argument("--output", required=True, type=Path, help="HTML report path to write")
+                        help="筛选样例需要匹配任意一个标签，还是全部标签")
+    parser.add_argument("--output", required=True, type=Path, help="HTML 报告的输出路径")
     args = parser.parse_args(argv)
     try:
         configurations = build_configurations(
@@ -35,5 +42,5 @@ def main(argv: list[str] | None = None) -> int:
         args.output.write_text(render_report(configurations), encoding="utf-8")
     except (OSError, ValueError) as error:
         parser.error(str(error))
-    print(f"Budget Picker report written to {args.output}")
+    print(f"预算评估报告已写入：{args.output}")
     return 0

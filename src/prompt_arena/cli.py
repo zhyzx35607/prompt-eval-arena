@@ -13,20 +13,29 @@ from .server import load_config, serve
 from .templates import load_templates
 
 
+class ChineseArgumentParser(argparse.ArgumentParser):
+    """Use Simplified Chinese for argparse's built-in help action too."""
+
+    def __init__(self, *args, **kwargs):
+        kwargs["add_help"] = False
+        super().__init__(*args, **kwargs)
+        self.add_argument("-h", "--help", action="help", help="显示此帮助信息并退出")
+
+
 def _clone_result(args: argparse.Namespace) -> None:
     config, _ = load_config(args.config)
     if not args.evaluation_id or any(char not in "0123456789abcdef-" for char in args.evaluation_id.lower()):
-        raise ValueError("Provide a saved evaluation id")
+            raise ValueError("请提供已保存评测的编号")
     result_path = config["storage_path"] / f"{args.evaluation_id}.json"
     if not result_path.is_file():
-        raise ValueError(f"Saved evaluation not found: {args.evaluation_id}")
+        raise ValueError(f"找不到已保存的评测：{args.evaluation_id}")
     evaluation = json.loads(result_path.read_text(encoding="utf-8"))
     variant = next((item for item in evaluation.get("variants", []) if item.get("name") == args.variant), None)
     if variant is None:
-        raise ValueError(f"Prompt variant not found: {args.variant}")
+        raise ValueError(f"找不到提示词版本：{args.variant}")
     row = next((item for item in variant.get("rows", []) if item.get("case_id") == args.case_id), None)
     if row is None:
-        raise ValueError(f"Case response not found: {args.case_id}")
+        raise ValueError(f"找不到题目答案：{args.case_id}")
     case = clone_result_case(evaluation, args.evaluation_id, args.variant, row, args.tag)
     saved = add_case(config["cases_path"], case)
     print(json.dumps({"case_id": saved["id"], "tags": saved["tags"], "source": saved["source"]}, ensure_ascii=False))
@@ -41,10 +50,10 @@ def _run(args: argparse.Namespace) -> None:
         selected = [template for template in templates if template["name"].casefold() in wanted]
         missing = wanted - {template["name"].casefold() for template in selected}
         if missing:
-            raise ValueError(f"Template not found: {', '.join(sorted(missing))}")
+            raise ValueError(f"找不到提示词模板：{', '.join(sorted(missing))}")
         templates = selected
     if not templates:
-        raise ValueError("Add at least one prompt template or use --template to select one")
+        raise ValueError("请至少添加一个提示词模板，或使用 --template 选择模板")
 
     runner = EvaluationRunner(config, cases, config["storage_path"])
     result = runner.run(
@@ -71,7 +80,7 @@ def _run_conversation(args: argparse.Namespace) -> None:
     for value in args.variant or []:
         name, separator, filename = value.partition("=")
         if not separator or not name.strip() or not filename.strip():
-            raise ValueError("Each --variant must be NAME=SYSTEM_PROMPT_FILE")
+            raise ValueError("每个 --variant 的格式必须为 名称=系统提示词文件")
         prompts.append({"name": name.strip(), "system_prompt": Path(filename).read_text(encoding="utf-8")})
     if not prompts:
         prompts = [{"name": "Scenario prompt", "system_prompt": scenario["system_prompt"]}]
@@ -83,7 +92,7 @@ def _run_conversation(args: argparse.Namespace) -> None:
             name = f"{name} · {model}" if len(prompts) * len(models) > 1 else name
         variants.append(prompt | {"name": name, "model": model})
 
-    print(f"Running {scenario['title']}: {len(scenario['turns'])} turns × {len(variants)} prompt/model variants…")
+    print(f"正在运行「{scenario['title']}」：{len(scenario['turns'])} 轮 × {len(variants)} 个提示词/模型版本…")
 
     def progress(event: dict[str, object]) -> None:
         if event["status"] == "started":
@@ -123,46 +132,46 @@ def _compare_baseline(args: argparse.Namespace) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="prompt-arena", description="Compare prompt variants against your own cases")
+    parser = ChineseArgumentParser(prog="prompt-arena", description="使用自己的样例比较提示词版本")
     commands = parser.add_subparsers(dest="command", required=True)
 
-    serve_parser = commands.add_parser("serve", help="start the browser workbench")
-    serve_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"))
+    serve_parser = commands.add_parser("serve", help="启动浏览器工作台（包含答案盲评）")
+    serve_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"), help="配置文件路径")
 
-    case_parser = commands.add_parser("cases", help="edit the JSONL evaluation dataset")
+    case_parser = commands.add_parser("cases", help="编辑 JSONL 评测数据集")
     case_commands = case_parser.add_subparsers(dest="case_command", required=True)
-    clone_parser = case_commands.add_parser("clone-result", help="save one answer from a previous evaluation as a new case")
-    clone_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"))
-    clone_parser.add_argument("--evaluation-id", required=True)
-    clone_parser.add_argument("--variant", required=True, help="saved prompt variant name")
-    clone_parser.add_argument("--case-id", required=True, help="source case id in that evaluation")
-    clone_parser.add_argument("--tag", action="append", default=[], help="tag to apply; repeat for multiple tags")
+    clone_parser = case_commands.add_parser("clone-result", help="将历史评测中的一条答案保存为新题目")
+    clone_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"), help="配置文件路径")
+    clone_parser.add_argument("--evaluation-id", required=True, help="已保存评测的编号")
+    clone_parser.add_argument("--variant", required=True, help="评测中的提示词版本名称")
+    clone_parser.add_argument("--case-id", required=True, help="评测中的源题目编号")
+    clone_parser.add_argument("--tag", action="append", default=[], help="要添加的标签；可重复指定")
 
-    run_parser = commands.add_parser("run", help="run saved templates against the full set or a tagged subset")
-    run_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"))
-    run_parser.add_argument("--template", action="append", help="template name; repeat to compare selected templates (default: all)")
-    run_parser.add_argument("--case-id", action="append", help="case id to include; repeat to select several")
-    run_parser.add_argument("--tag", action="append", help="include cases with this tag; repeat to filter by several tags")
-    run_parser.add_argument("--tag-match", choices=("any", "all"), default="any", help="whether a case must match any or all selected tags")
+    run_parser = commands.add_parser("run", help="运行已保存的提示词模板，可筛选题目或标签")
+    run_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"), help="配置文件路径")
+    run_parser.add_argument("--template", action="append", help="要运行的模板名称；可重复指定（默认运行全部）")
+    run_parser.add_argument("--case-id", action="append", help="要包含的题目编号；可重复指定")
+    run_parser.add_argument("--tag", action="append", help="只运行带有指定标签的题目；可重复指定")
+    run_parser.add_argument("--tag-match", choices=("any", "all"), default="any", help="多个标签按任一匹配或全部匹配")
 
-    baseline_parser = commands.add_parser("baseline", help="compare saved evaluations for release regressions")
+    baseline_parser = commands.add_parser("baseline", help="比较已保存评测并检查版本回归")
     baseline_commands = baseline_parser.add_subparsers(dest="baseline_command", required=True)
-    compare_parser = baseline_commands.add_parser("compare", help="compare two saved evaluations or a named baseline")
-    compare_parser.add_argument("baseline_file", nargs="?", type=Path, help="baseline evaluation JSON file")
-    compare_parser.add_argument("candidate_file", nargs="?", type=Path, help="candidate evaluation JSON file")
-    compare_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"))
-    compare_parser.add_argument("--baseline", help="saved baseline name or id")
-    compare_parser.add_argument("--evaluation-id", help="candidate evaluation id")
-    compare_parser.add_argument("--variant", help="baseline prompt variant name")
-    compare_parser.add_argument("--candidate-variant", help="candidate prompt variant name")
-    compare_parser.add_argument("--export", type=Path, help="write JSON or Markdown summary based on file extension")
+    compare_parser = baseline_commands.add_parser("compare", help="比较两份评测 JSON，或比较已命名的基准")
+    compare_parser.add_argument("baseline_file", nargs="?", type=Path, help="基准评测 JSON 文件")
+    compare_parser.add_argument("candidate_file", nargs="?", type=Path, help="候选评测 JSON 文件")
+    compare_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"), help="配置文件路径")
+    compare_parser.add_argument("--baseline", help="已保存基准的名称或编号")
+    compare_parser.add_argument("--evaluation-id", help="候选评测编号")
+    compare_parser.add_argument("--variant", help="基准提示词版本名称")
+    compare_parser.add_argument("--candidate-variant", help="候选提示词版本名称")
+    compare_parser.add_argument("--export", type=Path, help="根据扩展名导出 JSON 或 Markdown 摘要")
 
-    conversation_parser = commands.add_parser("run-conversation", help="compare prompts or models across ordered conversation turns")
-    conversation_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"))
-    conversation_parser.add_argument("--scenario", type=Path, required=True, help="YAML conversation scenario")
+    conversation_parser = commands.add_parser("run-conversation", help="在多轮对话中比较提示词或模型")
+    conversation_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"), help="配置文件路径")
+    conversation_parser.add_argument("--scenario", type=Path, required=True, help="YAML 对话场景文件")
     conversation_parser.add_argument("--variant", action="append", metavar="NAME=FILE",
-                                     help="system prompt text file; repeat to compare prompt versions (default: scenario prompt)")
-    conversation_parser.add_argument("--model", action="append", help="provider model override; repeat to compare models")
+                                     help="系统提示词文本文件；可重复指定以比较不同版本（默认使用场景提示词）")
+    conversation_parser.add_argument("--model", action="append", help="指定模型覆盖配置；可重复指定以比较多个模型")
 
     args = parser.parse_args()
     try:

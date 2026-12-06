@@ -129,6 +129,9 @@ function renderSavedEvaluations() {
   const host = $('#saved-runs');
   const select = $('#saved-evaluation');
   $('#blind-saved-evaluation').hidden = !select.value;
+  const reviewLink = $('#blind-review-saved');
+  reviewLink.hidden = !select.value;
+  if (select.value) reviewLink.href = `/blind-review.html?evaluation_id=${encodeURIComponent(select.value)}`;
   if (!state.evaluations.length) {
     host.hidden = true;
     return;
@@ -567,6 +570,9 @@ function renderResult(result) {
     renderSavedEvaluations();
   }
   $('#saved-evaluation').value = result.id;
+  const reviewButton = $('#blind-review-button');
+  reviewButton.hidden = (result.variants || []).length < 2;
+  reviewButton.href = `/blind-review.html?evaluation_id=${encodeURIComponent(result.id)}`;
   const caseCount = Number(result.case_count || 0);
   const date = result.created_at ? new Date(result.created_at).toLocaleString() : 'just now';
   $('#run-meta').textContent = `${result.model || state.config.model || 'Configured model'} · ${caseCount} ${caseCount === 1 ? 'case' : 'cases'} · ${date}`;
@@ -1322,6 +1328,9 @@ $('#load-evaluation').addEventListener('click', () => openEvaluation($('#saved-e
 $('#saved-evaluation').addEventListener('change', () => {
   const evaluationId = $('#saved-evaluation').value;
   $('#blind-saved-evaluation').hidden = !evaluationId;
+  const reviewLink = $('#blind-review-saved');
+  reviewLink.hidden = !evaluationId;
+  if (evaluationId) reviewLink.href = `/blind-review.html?evaluation_id=${encodeURIComponent(evaluationId)}`;
   if (evaluationId) refreshBlindAction(evaluationId);
 });
 $('#load-conversation').addEventListener('click', () => openConversationRun($('#saved-conversation').value));

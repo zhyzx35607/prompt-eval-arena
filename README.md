@@ -1,93 +1,117 @@
 # Prompt Arena
 
-Prompt Arena is a small local workbench for comparing prompt variants on your own examples. It sends real requests to an Ollama or OpenAI-compatible chat model, scores each response, and keeps the answers available for inspection and export.
+Prompt Arena 是一款本地运行的提示词与模型评测工作台。它可以调用 Ollama 或 OpenAI 兼容接口运行真实回答、检查评测结果，并对隐藏身份的双答案进行盲评。评测结果和盲评会话保存在本机，支持继续评审与导出。
 
-## Quick start with Ollama
+## 安装与快速开始
 
-Install [uv](https://docs.astral.sh/uv/) and [Ollama](https://ollama.com/). Start Ollama (open its desktop app, or run `ollama serve` in another terminal), then fetch the example model:
+安装 [uv](https://docs.astral.sh/uv/) 和 [Ollama](https://ollama.com/)，启动 Ollama 后获取示例模型：
 
 ```sh
 ollama pull llama3.2
 ```
 
-From the repository root, install the app and launch the workbench:
+在仓库根目录安装项目并启动网页工作台：
 
 ```sh
 uv sync
 uv run prompt-arena serve --config examples/ollama.yaml
 ```
 
-Open <http://127.0.0.1:8000>. The six bundled invoice cases and two reusable extraction prompts are ready to run; click **Run shootout**. The leaderboard ranks prompts by case pass rate, then average measured latency. Choose a case under **Inspect answers** to compare actual responses and failed checks side by side. Reopen a previous evaluation from **Saved runs**, or use **Export HTML report** to download a self-contained report you can view offline.
+打开 <http://127.0.0.1:8000>。内置的六条发票案例和两个提取模板可以直接用于评测。点击运行后，排行榜按案例通过率和平均响应时间排列；在结果检查区可以逐条查看输入、回答和未通过的检查项。已保存的评测可以重新打开，也可以导出为离线可查看的 HTML。
 
-The run makes live requests to the configured model; Prompt Arena does not supply or simulate model answers. Ollama must be running and the selected model must be available.
+模型评测会向配置的服务发送真实请求。Prompt Arena 不会生成或模拟模型回答；使用 Ollama 时，需要先启动 Ollama 并下载所选模型。
 
-## Blind-judge saved answers
+## 双答案盲评
 
-Select a saved run with at least two successful prompt variants and choose **Blind judge** beside the saved-run selector, or open the run and choose **Blind judge answers**. Each pair hides the prompt variant and model identities and varies answer placement. Vote on correctness, usefulness, and preference, or record a tie or skip. Votes are saved locally as you go, so reopening the run resumes the same session. Reveal the identities and review the per-criterion wins, ties, losses, skips, votes, and comparison counts when every pair has a decision for each criterion. The counts describe this judging session.
+盲评期间，页面只显示问题和随机放置在左右两侧的答案，不显示模型名称。选择左侧、右侧或平局，可以为每题补充评语。投票会自动保存；刷新页面或稍后重新打开会话时，可以从原来的进度继续。全部问题完成投票后才能揭晓身份，随后可查看各模型的胜场、平局、负场、胜率以及逐题答案和评语，并导出 CSV 或可离线分享的静态 HTML。
 
-The bundled saved run can be judged without an API key or a running model:
+可以从已有评测结果创建盲评，也可以导入自己准备的答案对。项目附带中文示例，适合在不配置模型密钥、也不启动模型服务的情况下体验完整流程：
+
+```sh
+uv run prompt-arena serve --config examples/ollama.yaml
+```
+
+打开网页中的“盲评”页面，导入 `examples/blind_review/pairs.json` 并开始评审。导入答案时无需调用模型；只有主动运行新评测时才会请求模型服务。自备 JSON 文件应包含 `title` 和 `pairs`，每一项包含 `question`、`answer_a`、`model_a`、`answer_b`、`model_b` 字段。
+
+盲评能减少模型名称和左右顺序对判断的影响，但小样本的胜率只描述本次题目与评审者的结果，不代表模型的普遍能力排名。
+
+旧版“盲审”功能仍可对已保存的多提示词评测，按正确性、实用性和偏好三个维度逐项投票。它使用单独的评测入口和示例数据：
 
 ```sh
 uv run prompt-arena serve --config examples/blind_judging.yaml
 ```
 
-Choose the December 3, 2026 run from **Saved runs**. After revealing, use **Export votes** for JSON or **Export results report** for a self-contained HTML report.
+在“已保存评测”中选择 2026 年 12 月 3 日的示例结果并进入盲审。完成每个维度的判断后可揭晓身份，并导出投票 JSON 和结果 HTML。
 
-For comparing saved model configurations against a quality target and request budget, see the [Budget Picker walkthrough](examples/budget_picker/README.md).
+## OpenAI 兼容服务
 
-## OpenAI-compatible servers
-
-Set `OPENAI_API_KEY` (and optionally `OPENAI_BASE_URL` or `OPENAI_MODEL` for another compatible endpoint or model), then run:
+设置 `OPENAI_API_KEY`，如有需要也可设置 `OPENAI_BASE_URL` 或 `OPENAI_MODEL`，然后启动：
 
 ```sh
 uv run prompt-arena serve --config examples/openai-compatible.yaml
 ```
 
-The default URL and model target OpenAI's chat completions API. Keep credentials in environment variables; do not put secrets in a checked-in config file.
+默认地址和模型使用 OpenAI 的聊天补全接口。请通过环境变量提供凭据，不要把密钥写入提交到仓库的配置文件。
 
-The Ollama example also accepts `PROMPT_ARENA_PROVIDER`, `PROMPT_ARENA_BASE_URL`, `PROMPT_ARENA_MODEL`, `PROMPT_ARENA_API_KEY`, and `PROMPT_ARENA_PORT` overrides. By default, Ollama is contacted on port 11434 and the workbench is served on port 8000.
+Ollama 示例支持 `PROMPT_ARENA_PROVIDER`、`PROMPT_ARENA_BASE_URL`、`PROMPT_ARENA_MODEL`、`PROMPT_ARENA_API_KEY` 和 `PROMPT_ARENA_PORT` 环境变量。默认连接本机 11434 端口上的 Ollama，并在 8000 端口启动网页工作台。
 
-## Your own cases and templates
+## 自定义案例和模板
 
-The six-case JSONL benchmark at `examples/cases/extraction.jsonl` covers invoice extraction with varied date formats, a missing due date, and subtotal/tax distractors. Its checks require all five output fields and compare the values, including the final amount payable. Each non-empty line is one JSON object with an `id`, an `input` object, an optional `expected` value for reference, and a list of `checks`. Supported check types are `exact`, `contains`, `regex`, and `json_parse`:
+`examples/cases/extraction.jsonl` 内置六条发票抽取案例，覆盖不同日期格式、缺少到期日以及小计和税额干扰项。每个非空行是一个 JSON 对象，包含 `id`、输入对象 `input`、可选的参考答案 `expected` 和检查项数组 `checks`。支持 `exact`、`contains`、`regex` 和 `json_parse` 检查，例如：
 
 ```json
 {"id":"invoice-1","input":{"text":"Invoice A-17 from Cedar, total $39.00"},"expected":{"invoice_number":"A-17"},"checks":[{"type":"json_parse"},{"type":"contains","expected":"A-17"}]}
 ```
 
-A case passes only when every check passes. The top-level `expected` value is shown for reference; only `checks` affect the score. `exact` compares text after stripping leading and trailing whitespace; `contains` is a case-sensitive substring check; `regex` searches the response (set `ignore_case: true` when needed); and `json_parse` requires valid JSON, so markdown fences fail.
+所有检查项均通过时案例才算通过。`expected` 仅供查看，只有 `checks` 会影响评分。`exact` 会先去掉回答首尾空白再比较；`contains` 区分大小写；`regex` 搜索回答文本，可用 `ignore_case: true` 忽略大小写；`json_parse` 要求回答是有效 JSON，因此 Markdown 代码围栏会导致检查失败。
 
-Prompt templates are reusable `.txt`, `.md`, or `.prompt` files in `examples/templates`. Placeholders such as `{{text}}` read from the case input; nested values can use paths such as `{{customer.name}}`. A missing placeholder value stops the run with a useful error before model requests are sent. Add, edit, or remove templates there; the app picks up changes when it lists templates.
+模板是 `examples/templates` 下可复用的 `.txt`、`.md` 或 `.prompt` 文件。`{{text}}` 等占位符读取案例输入中的字段，也支持 `{{customer.name}}` 这样的嵌套路径。占位字段缺失时，程序会在发送模型请求前停止并说明问题。编辑或增删模板后，工作台会在重新读取模板时加载改动。
 
-To use a different benchmark, copy `examples/ollama.yaml` and set `cases` to your JSONL file and `templates_dir` to your templates folder. Paths are resolved from the directory where you launch Prompt Arena. Results are stored as JSON under `.prompt-arena/results` by default, and the HTML export is self-contained.
+使用其他数据集时，复制 `examples/ollama.yaml`，将 `cases` 指向 JSONL 文件，并将 `templates_dir` 指向模板目录。相对路径以启动 Prompt Arena 时所在目录为基准。默认结果以 JSON 保存到 `.prompt-arena/results`，HTML 报告为自包含文件。
 
-## Compare prompts across a conversation
+## 跨轮对话评测
 
-Conversation runs share an ordered list of user turns and give each candidate its own system prompt and assistant history. Put `turns` and `candidates` in a JSON file; each turn can include the same `exact`, `contains`, `regex`, or `json_parse` checks used by case runs. The bundled [preference and correction example](examples/conversation_runs/preference_correction.json) tests whether a prompt remembers a quiet-morning preference and follows a later time correction. Run it against the configured provider, save a transcript copy, and reopen saved runs in the workbench:
+对话评测让多个候选提示词共享相同的用户轮次，同时为每个候选保留独立的系统提示词和助手历史。JSON 文件包含 `turns` 和 `candidates`，每一轮可以使用与常规案例相同的 `exact`、`contains`、`regex` 或 `json_parse` 检查。内置的[偏好与更正示例](examples/conversation_runs/preference_correction.json)会检查提示词能否记住“喜欢安静的早晨”，并遵循用户之后对时间的更正。
+
+使用配置的模型运行支持场景：
 
 ```sh
-uv run prompt-arena conversation-run --config examples/ollama.yaml \
-  --file examples/conversation_runs/preference_correction.json \
-  --export-transcript .prompt-arena/preference-correction.json
-uv run prompt-arena serve --config examples/ollama.yaml
+uv run prompt-arena run-conversation --config examples/ollama.yaml \
+  --scenario examples/conversation_scenarios/support.yaml \
+  --variant 简洁版=examples/conversation_prompts/support_concise.txt \
+  --variant 共情版=examples/conversation_prompts/support_empathetic.txt
 ```
 
-Conversation JSON uses candidate `system_prompt` strings and ordered turn `user` messages, for example:
+每个提示词候选都会使用独立对话历史。重复传入 `--model` 可让相同提示词与多个配置模型组合运行。命令会输出对话结果编号。在网页工作台的“对话”页面中，也可以选择场景、编辑候选提示词并启动评测。已保存结果会展示并排对话记录、每轮检查、整体分数、测得的响应时间，以及服务端返回的令牌用量；未提供令牌用量的服务会显示为未报告。
 
-```json
-{
-  "candidates": [{"name": "Remember preferences", "system_prompt": "Remember earlier preferences and honor later corrections."}],
-  "turns": [{"user": "I prefer quiet mornings.", "checks": [{"type": "contains", "expected": "morning"}]}]
-}
+场景文件是 `examples/conversation_scenarios` 目录下的 YAML 文件，必须包含唯一的 `id`、`title`、`system_prompt` 和至少一轮对话。每一轮包含 `id`、`user` 消息和一个或多个检查项。默认从该目录读取场景，也可以在配置中用 `conversation_scenarios_dir` 指定其他目录。
+
+需要真实模型服务时，可以通过工作台相同的 HTTP 接口运行对话烟测：
+
+```sh
+python scripts/smoke-conversation-scenarios.py --config examples/ollama.yaml
 ```
 
-The saved run includes each actual reply, the conversation history through each turn, and per-turn scores. `python examples/conversation_runs/smoke.py --model "$ARENA_TEST_MODEL"` runs both bundled candidates against a configured real model and checks the saved histories and transcript.
+脚本会运行两个支持场景的提示词候选，检查后续请求中是否包含此前轮次，并重新读取保存的结果，确认结果页包含模型实际回答。浏览器可用时还会打开 HTML 报告。添加 `--require-token-usage` 可要求服务返回令牌用量；添加 `--headless-open` 可在 Chromium 中打开并检查报告：
 
-## Save answers as evaluation cases
+```sh
+uv run --with playwright python scripts/smoke-conversation-scenarios.py --headless-open
+```
 
-After opening a saved run, choose a case under **Inspect answers** and click **Add to Dataset** on a response. The editor starts with that response as the expected answer and an exact-match check. Edit the input or expected answer, choose exact, contains, regex, or valid-JSON scoring, add comma-separated tags, and save. The case is appended to the configured JSONL dataset with a link back to its original run. Existing cases can also be edited from the case list.
+指令遵循数据集可通过独立命令运行。重复 `--model` 可比较多个模型；`--judge` 会使用配置模型为每轮增加量表判断，`--judge-model` 可指定单独的评审模型：
 
-Use the tag filters above the case list to choose a subset for a browser run. The CLI can clone the same saved response and run the tagged subset:
+```sh
+uv run prompt-eval conversations run --config examples/ollama.yaml \
+  --dataset examples/conversation_eval/instruction_following.json --model llama3.2 --judge
+```
+
+该 JSON 数据集包含有序用户轮次、客观检查、候选系统提示词和可选量表。复制文件即可编写其他评测。每次运行都会保存到配置的结果目录，并可在工作台中重新打开。
+
+## 将回答保存为评测案例
+
+打开已保存评测，在结果检查区选择案例，然后点击回答上的“加入数据集”。编辑器会把该回答作为预期答案并创建精确匹配检查。可编辑输入和预期答案、选择精确匹配/包含/正则/有效 JSON 检查、添加逗号分隔的标签，然后保存。新案例会追加到配置的 JSONL 数据集，并记录原评测来源；也可以从案例列表编辑已有案例。
+
+使用案例列表上方的标签筛选器，可以选择部分案例进行网页评测。命令行也支持从历史结果克隆回答，并运行带标签的子集：
 
 ```sh
 uv run prompt-arena cases clone-result --config examples/ollama.yaml \
@@ -97,67 +121,39 @@ uv run prompt-arena run --config examples/ollama.yaml \
   --template "Extract Concise" --template "Extract Careful" --tag regression
 ```
 
-Replace the example evaluation and case IDs with those from a saved run. Repeat `--tag` to select more tags; by default cases matching any selected tag are included. Use `--tag-match all` when a case must carry every selected tag. The run output includes its selected case IDs and evaluation ID.
+将示例评测编号和案例编号替换为实际值。重复传入 `--tag` 可筛选多个标签；默认选择匹配任意标签的案例，使用 `--tag-match all` 则要求案例包含全部所选标签。运行结果会包含评测编号以及选中的案例编号。
 
-## Compare prompts across conversations
+## 开发与检查
 
-Conversation scenarios are readable YAML files in `examples/conversation_scenarios`. Each one defines a system prompt, ordered user turns, and checks for each answer. The support example corrects an order number in a later turn; the writing-assistant example revises a quantity. Run a scenario from the CLI with two system-prompt versions:
-
-```sh
-uv run prompt-arena run-conversation --config examples/ollama.yaml \
-  --scenario examples/conversation_scenarios/support.yaml \
-  --variant Concise=examples/conversation_prompts/support_concise.txt \
-  --variant Empathetic=examples/conversation_prompts/support_empathetic.txt
-```
-
-Each prompt variant gets an independent conversation history. Repeat `--model` to compare configured provider models against the same prompts; Prompt Arena runs every prompt/model combination. The command prints a conversation result ID. In the browser workspace, choose **Conversations**, select a scenario, edit the prompt variants, and run it. Saved conversations show side-by-side transcripts, per-turn checks, overall scores, measured latency, and token usage reported by the provider. Reopen a conversation from the saved-run list or its result link. Providers that omit usage data are shown as not reporting token counts.
-
-Scenario files require a unique `id`, a `title`, a `system_prompt`, and at least one turn. Each turn has an `id`, `user` message, and one or more checks using the same `exact`, `contains`, `regex`, and `json_parse` checks as regular evaluation cases. The browser loads YAML files from `examples/conversation_scenarios` by default; set `conversation_scenarios_dir` in your config to use another folder.
-
-With a configured live provider, run the conversation smoke through the same HTTP endpoints used by the workspace:
-
-```sh
-python scripts/smoke-conversation-scenarios.py --config examples/ollama.yaml
-```
-
-The script runs both support prompt variants, checks that later requests contain earlier turns, reopens the saved result and verifies the exported results page contains the provider's actual answers. It opens the saved HTML report when a browser is available.
-
-Add `--require-token-usage` to fail when a provider omits measured token counts. Add `--headless-open` to open and inspect the report in Chromium; run that option with `uv run --with playwright python scripts/smoke-conversation-scenarios.py`.
-
-Run the editable instruction-following dataset from the dedicated CLI. Repeat `--model` to compare models; `--judge` adds a rubric outcome for each turn using the configured model, and `--judge-model` selects a separate judge model:
-
-```sh
-uv run prompt-eval conversations run --config examples/ollama.yaml \
-  --dataset examples/conversation_eval/instruction_following.json --model llama3.2 --judge
-```
-
-The JSON dataset contains ordered user turns, objective checks, candidate system prompts, and an optional rubric. Copy it to write another evaluation. Each run is saved in the configured results directory and can be reopened from Conversation runs in the workbench.
-
-## Development
+运行现有代码检查并构建项目：
 
 ```sh
 uv run --with pytest pytest -q
 uv build
 ```
 
-The baseline smoke flow starts a local credential-free chat endpoint, creates and names a baseline through the app API, reruns its exact cases, opens the comparison route, and checks the Markdown export:
+基线烟测会启动本地免凭据聊天接口，通过工作台 API 创建基线、使用相同案例重新评测、打开比较结果并检查 Markdown 导出：
 
 ```sh
 PYTHONPATH=src python3 scripts/regression_baseline_smoke.py
 ```
 
-With the app and its real model running, optionally reproduce the browser workflow:
+需要启动应用和真实模型服务时，可以运行完整浏览器流程：
 
 ```sh
 uv run --with playwright playwright install chromium
 uv run --with playwright python scripts/browser_smoke.py
 ```
 
-The credential-free blind-judging smoke launches the app with the shipped run, votes, restarts the server, resumes, reveals, and downloads both exports:
+盲评烟测使用免凭据的示例答案启动真实 Web 入口，导入答案对、投票、刷新并继续会话，最后揭晓身份并检查 CSV 与 HTML 导出：
 
 ```sh
 uv run --with playwright python -m playwright install chromium
-uv run --with playwright python -m prompt_eval_arena.blind_judging.smoke
+python scripts/smoke_blind_review.py
 ```
 
-The smoke script runs both bundled extraction templates over every loaded case, inspects responses and checks, downloads an HTML report, reopens the saved run, and checks the mobile layout. Provider errors fail the check; a model's scoring failures do not. Use `--url` for another app address and `--output` for another artifact directory (default: `.prompt-arena/browser-smoke`). It saves the real evaluation, a readable JSON summary, the report, and a mobile screenshot.
+旧版盲审也有独立的免凭据浏览器烟测：
+
+```sh
+uv run --with playwright python -m prompt_eval_arena.blind_judging.smoke
+```

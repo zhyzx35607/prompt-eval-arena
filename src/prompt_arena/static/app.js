@@ -1,7 +1,8 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { config: {}, cases: [], templates: [], evaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
+const state = { config: {}, cases: [], templates: [], evaluations: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
 const draftKey = 'prompt-arena-variants-v1';
 const conversationDraftKey = 'prompt-arena-conversation-variants-v1';
+const sweepDraftKey = 'prompt-arena-sweep-v1';
 const starterPrompt = 'Extract the requested fields from this record. Return only valid JSON.\n\nRecord:\n{{input.text}}';
 const starterConversation = {
   candidates: [
@@ -26,6 +27,41 @@ function caseLabel(item) {
 function casePreview(item) {
   const text = typeof item.input === 'string' ? item.input : JSON.stringify(item.input ?? {});
   return text.replace(/\s+/g, ' ').slice(0, 76);
+}
+
+function defaultSweepSlots() {
+  return [{
+    name: 'tone',
+    candidates: [
+      { label: 'Direct', value: 'Use a concise, direct tone.' },
+      { label: 'Warm', value: 'Use a warm, conversational tone.' },
+    ],
+  }];
+}
+
+function defaultSweepTemplate() {
+  const template = state.templates[0]?.template || starterPrompt;
+  return replaceSweepSlotMarker(template, 'tone', '') !== template ? template : `{{slot.tone}}\n\n${template}`;
+}
+
+function loadSweepDraft() {
+  try {
+    const draft = JSON.parse(localStorage.getItem(sweepDraftKey) || 'null');
+    if (draft && typeof draft.template === 'string' && Array.isArray(draft.slots)) {
+      const slotNames = draft.slots.map((slot) => slot.name);
+      draft.template = draft.template.replace(/\{\{\s*([A-Za-z_][A-Za-z0-9_-]*)\s*\}\}/g, (marker, name) => (
+        slotNames.includes(name) ? `{{slot.${name}}}` : marker
+      ));
+      return draft;
+    }
+  } catch (_) { /* Use the starter wording grid. */ }
+  return { template: defaultSweepTemplate(), slots: defaultSweepSlots() };
+}
+
+function replaceSweepSlotMarker(template, name, replacement) {
+  const escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const marker = new RegExp(`\\{\\{\\s*slot\\.${escapedName}\\s*\\}\\}`, 'g');
+  return template.replace(marker, replacement);
 }
 
 function baselineSourceEvaluationId(baseline) {
@@ -339,6 +375,9 @@ function updateCaseSelection() {
   const tagCount = state.tagFilter.size ? ` matching ${[...state.tagFilter].join(', ')} · ` : ' · ';
   $('#case-selection-hint').textContent = `${selected} selected${tagCount}${visible.length} shown of ${state.cases.length}`;
   $('#toggle-cases').textContent = visible.length && selected === visible.length ? 'Clear shown' : 'Select shown';
+  const sweepCaseCount = $('#sweep-case-count');
+  if (sweepCaseCount) sweepCaseCount.textContent = `${selected} selected ${selected === 1 ? 'case' : 'cases'} from Prompt shootouts`;
+  if (state.sweepPreview) invalidateSweepPreview();
 }
 
 function renderVariants(variants = state.variants) {
@@ -367,6 +406,314 @@ function renderVariants(variants = state.variants) {
     card.querySelectorAll('input,textarea').forEach((field) => field.addEventListener('input', saveDraft));
   });
   renumberVariants();
+}
+
+function readSweepDraft() {
+  const slots = [...$('#sweep-slots').querySelectorAll('.sweep-slot')].map((slot) => ({
+    name: slot.querySelector('.sweep-slot-name').value.trim(),
+    candidates: [...slot.querySelectorAll('.sweep-candidate')].map((candidate) => ({
+      label: candidate.querySelector('.sweep-candidate-label').value.trim(),
+      value: candidate.querySelector('.sweep-candidate-value').value,
+    })),
+  }));
+  return { template: $('#sweep-template').value, slots };
+}
+
+function saveSweepDraft() {
+  state.sweepDraft = readSweepDraft();
+  localStorage.setItem(sweepDraftKey, JSON.stringify(state.sweepDraft));
+}
+
+function renderSweepTemplateOptions() {
+  const select = $('#sweep-template-select');
+  const matchingTemplate = state.templates.findIndex((item) => item.template === $('#sweep-template').value);
+  select.innerHTML = `<option value="custom">Custom prompt</option>${state.templates.map((item, index) => `<option value="template-${index}">${escapeHTML(item.name)}</option>`).join('')}`;
+  select.value = matchingTemplate >= 0 ? `template-${matchingTemplate}` : 'custom';
+}
+
+function renderSweepSlots(slots = state.sweepDraft.slots) {
+  state.sweepDraft.slots = slots;
+  $('#sweep-slots').innerHTML = slots.map((slot, slotIndex) => `
+    <article class="sweep-slot" data-slot-index="${slotIndex}" data-marker-name="${escapeHTML(slot.name || '')}">
+      <div class="sweep-slot-top"><label for="sweep-slot-name-${slotIndex}">Slot</label><input class="sweep-slot-name" id="sweep-slot-name-${slotIndex}" maxlength="48" placeholder="tone" value="${escapeHTML(slot.name || '')}"><button class="sweep-slot-remove" type="button" data-slot-index="${slotIndex}">Remove</button></div>
+      <div class="sweep-candidates">${slot.candidates.map((candidate, candidateIndex) => `
+        <div class="sweep-candidate" data-candidate-index="${candidateIndex}">
+          <input class="sweep-candidate-label" aria-label="Slot ${slotIndex + 1} candidate ${candidateIndex + 1} label" maxlength="60" placeholder="Choice label" value="${escapeHTML(candidate.label || '')}">
+          <textarea class="sweep-candidate-value" aria-label="Slot ${slotIndex + 1} candidate ${candidateIndex + 1} value" spellcheck="false" placeholder="Prompt wording to insert">${escapeHTML(candidate.value || '')}</textarea>
+          <button class="sweep-candidate-remove" type="button" data-slot-index="${slotIndex}" data-candidate-index="${candidateIndex}" aria-label="Remove candidate">×</button>
+        </div>`).join('')}
+      </div>
+      <div class="sweep-slot-footer"><button class="text-button add-sweep-candidate" type="button" data-slot-index="${slotIndex}">＋ Add candidate</button></div>
+    </article>`).join('');
+}
+
+function initializeSweepEditor(draft = loadSweepDraft()) {
+  state.sweepDraft = draft;
+  $('#sweep-template').value = draft.template;
+  renderSweepTemplateOptions();
+  renderSweepSlots(draft.slots);
+}
+
+function invalidateSweepPreview() {
+  state.sweepPreview = null;
+  state.sweepSelected.clear();
+  $('#sweep-preview').hidden = true;
+  $('#sweep-error').hidden = true;
+}
+
+function showSweepError(message) {
+  $('#sweep-error').textContent = message;
+  $('#sweep-error').hidden = false;
+}
+
+function validateSweepDraft(draft) {
+  if (!draft.template.trim()) return 'Add a base prompt template.';
+  if (!draft.slots.length) return 'Add at least one named wording slot.';
+  const names = draft.slots.map((slot) => slot.name);
+  if (names.some((name) => !/^[A-Za-z_][A-Za-z0-9_-]*$/.test(name))) return 'Slot names must start with a letter or underscore and contain only letters, numbers, underscores, or hyphens.';
+  if (new Set(names).size !== names.length) return 'Give each wording slot a unique name.';
+  if (draft.slots.some((slot) => !slot.candidates.length || slot.candidates.some((candidate) => !candidate.label || !candidate.value.trim()))) {
+    return 'Each slot needs at least one candidate with a label and prompt wording.';
+  }
+  return '';
+}
+
+function renderSweepPreview() {
+  const preview = state.sweepPreview;
+  if (!preview) return;
+  const combinations = preview.combinations || [];
+  const caseCount = Number(preview.case_count || 0);
+  $('#sweep-preview-meta').textContent = `${combinations.length} combinations · ${caseCount} ${caseCount === 1 ? 'case' : 'cases'} · exact prompts shown below`;
+  $('#sweep-combinations').innerHTML = combinations.map((combination) => {
+    const index = Number(combination.index);
+    const choices = combination.choices || {};
+    const values = combination.values || {};
+    const choiceChips = Object.entries(choices).map(([name, choice]) => {
+      const value = values[name] ?? (typeof choice === 'object' ? choice.value ?? choice.label : choice);
+      return `<span class="sweep-choice-chip">${escapeHTML(name)}: ${escapeHTML(value)}</span>`;
+    }).join('');
+    const prompts = combination.prompts || [];
+    return `<article class="sweep-combination">
+      <div class="sweep-combination-head">
+        <input type="checkbox" class="sweep-combination-check" data-combination-index="${index}" aria-label="Select ${escapeHTML(combination.name)}" ${state.sweepSelected.has(index) ? 'checked' : ''}>
+        <div class="sweep-combination-name"><strong>${escapeHTML(combination.name)}</strong><small>Combination ${index + 1}</small></div>
+        <div class="sweep-choice-list">${choiceChips}</div>
+      </div>
+      <details class="sweep-prompt-preview"><summary>Show exact rendered prompts for ${prompts.length} ${prompts.length === 1 ? 'case' : 'cases'}</summary>
+        ${prompts.map((item) => `<div class="sweep-prompt-case"><strong>${escapeHTML(caseLabel(findCase(item.case_id) || { id: item.case_id }))}</strong><pre>${escapeHTML(item.prompt)}</pre></div>`).join('')}
+      </details>
+    </article>`;
+  }).join('');
+  $('#sweep-preview').hidden = false;
+  updateSweepCallCount();
+}
+
+function updateSweepCallCount() {
+  if (!state.sweepPreview) return;
+  const selectedCalls = state.sweepSelected.size * Number(state.sweepPreview.case_count || 0);
+  const allCalls = (state.sweepPreview.combinations || []).length * Number(state.sweepPreview.case_count || 0);
+  $('#sweep-call-count').textContent = `${selectedCalls} model calls selected · ${allCalls} total`;
+  $('#run-sweep').disabled = state.sweepSelected.size === 0;
+  const totalCombinations = (state.sweepPreview.combinations || []).length;
+  $('#sweep-select-all').textContent = totalCombinations && state.sweepSelected.size === totalCombinations ? 'Clear selection' : 'Select all';
+}
+
+async function previewSweep() {
+  $('#sweep-error').hidden = true;
+  saveSweepDraft();
+  const draft = state.sweepDraft;
+  const validationMessage = validateSweepDraft(draft);
+  if (validationMessage) return showSweepError(validationMessage);
+  const caseIds = state.cases.filter((item) => state.selected.has(item.id) && matchesTagFilter(item)).map((item) => item.id);
+  if (!caseIds.length) return showSweepError('Select at least one case in Prompt shootouts before previewing.');
+  const request = { template: draft.template, slots: draft.slots, case_ids: caseIds };
+  if (state.datasetId) request.dataset_id = state.datasetId;
+  try {
+    const preview = await api('/api/prompt-sweeps/preview', { method: 'POST', body: JSON.stringify(request) });
+    state.sweepPreview = preview;
+    state.sweepSelected = new Set();
+    renderSweepPreview();
+  } catch (error) {
+    showSweepError(`Could not preview the prompt sweep: ${error.message}`);
+  }
+}
+
+async function runSweep() {
+  if (!state.sweepPreview || !state.sweepSelected.size) return;
+  saveSweepDraft();
+  $('#sweep-error').hidden = true;
+  const caseIds = state.cases.filter((item) => state.selected.has(item.id) && matchesTagFilter(item)).map((item) => item.id);
+  const request = {
+    template: state.sweepDraft.template,
+    slots: state.sweepDraft.slots,
+    selected_indices: [...state.sweepSelected].sort((a, b) => a - b),
+    case_ids: caseIds,
+  };
+  if (state.datasetId) request.dataset_id = state.datasetId;
+  $('#run-sweep').disabled = true;
+  $('#sweep-progress').hidden = false;
+  $('#sweep-progress-label').textContent = `Running ${request.selected_indices.length} combinations across ${caseIds.length} cases (${request.selected_indices.length * caseIds.length} model calls)…`;
+  try {
+    const result = await api('/api/prompt-sweeps', { method: 'POST', body: JSON.stringify(request) });
+    renderSweepResult(result);
+    await refreshSweepEvaluations(result.id);
+    $('#sweep-results').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (error) {
+    showSweepError(`The prompt sweep did not complete: ${error.message}`);
+  } finally {
+    $('#run-sweep').disabled = state.sweepSelected.size === 0;
+    $('#sweep-progress').hidden = true;
+  }
+}
+
+async function refreshSweepEvaluations(selectedId = '') {
+  try {
+    state.sweepEvaluations = await api('/api/prompt-sweeps');
+    renderSweepSavedEvaluations(selectedId);
+  } catch (_) {
+    renderSweepSavedEvaluations(selectedId);
+  }
+}
+
+function renderSweepSavedEvaluations(selectedId = '') {
+  const select = $('#saved-sweep-evaluation');
+  const selected = selectedId || select.value;
+  select.innerHTML = `<option value="">Choose a saved sweep…</option>${state.sweepEvaluations.map((item) => {
+    const date = item.created_at ? new Date(item.created_at).toLocaleString() : 'saved sweep';
+    const count = item.prompt_sweep?.selected_combinations?.length ?? item.prompt_sweep?.combination_count ?? item.combination_count ?? '';
+    return `<option value="${escapeHTML(item.id)}">${escapeHTML(date)} · ${item.case_count} cases${count ? ` · ${count} combinations` : ''}</option>`;
+  }).join('')}`;
+  if (state.sweepEvaluations.some((item) => item.id === selected)) select.value = selected;
+  $('#open-sweep-evaluation').disabled = !select.value;
+}
+
+async function openSweepEvaluation(evaluationId) {
+  if (!evaluationId) return;
+  try {
+    const result = await api(`/api/prompt-sweeps/${encodeURIComponent(evaluationId)}`);
+    renderSweepResult(result);
+    $('#sweep-results').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (error) {
+    showSweepError(`Could not open the saved prompt sweep: ${error.message}`);
+  }
+}
+
+function variantUsage(variant) {
+  const rows = variant.rows || [];
+  const average = (key) => {
+    const values = rows.map((row) => row[key]).filter((value) => value !== null && value !== undefined && Number.isFinite(Number(value))).map(Number);
+    return values.length ? values.reduce((total, value) => total + value, 0) / values.length : null;
+  };
+  return { input: average('input_tokens'), output: average('output_tokens') };
+}
+
+function displayUsage(usage) {
+  if (usage.input == null && usage.output == null) return 'Not reported';
+  const input = usage.input == null ? '—' : Math.round(usage.input).toLocaleString();
+  const output = usage.output == null ? '—' : Math.round(usage.output).toLocaleString();
+  return `${input} / ${output}`;
+}
+
+function variantChoiceText(variant) {
+  const choices = variant.choices || {};
+  return Object.entries(choices).map(([name, choice]) => {
+    const value = typeof choice === 'object' ? choice.label ?? choice.value : choice;
+    return `${name}: ${value}`;
+  }).join(' · ') || '—';
+}
+
+function renderSweepAnswers(variant) {
+  const rows = variant.rows || [];
+  const cards = rows.map((row) => {
+    const passed = rowPassed(row);
+    const checkLines = (row.checks || []).map((check) => `<div class="check-line ${check.passed ? 'pass' : 'fail'}"><span class="check-mark">${check.passed ? '✓' : '×'}</span><span>${escapeHTML(check.type || 'check')}${check.detail ? `<span class="check-detail"> — ${escapeHTML(check.detail)}</span>` : ''}</span></div>`).join('');
+    const usage = displayUsage({ input: row.input_tokens, output: row.output_tokens });
+    const prompt = row.prompt ?? variant.template ?? '';
+    return `<article class="sweep-answer">
+      <div class="sweep-answer-head"><strong>${escapeHTML(caseLabel(findCase(row.case_id) || { id: row.case_id }))}</strong><span class="status-pill ${passed ? 'pass' : 'fail'}">${passed ? '✓ PASS' : '× FAIL'}</span></div>
+      <div class="answer-meta"><span>${escapeHTML(displayLatency(row.latency_ms))}</span><span>${escapeHTML(usage)} tokens</span></div>
+      <pre>${escapeHTML(row.response || row.error || '(empty response)')}</pre>
+      ${checkLines ? `<div class="checks">${checkLines}</div>` : ''}
+      ${prompt ? `<details class="sweep-answer-prompt"><summary>Exact prompt</summary><pre>${escapeHTML(prompt)}</pre></details>` : ''}
+    </article>`;
+  }).join('');
+  return `<details class="sweep-answers"><summary>Inspect ${rows.length} ${rows.length === 1 ? 'answer' : 'answers'}</summary><div class="sweep-answer-list">${cards}</div></details>`;
+}
+
+function renderSweepScoreTable(result) {
+  const variants = [...(result.variants || [])];
+  const metric = (variant, key) => {
+    if (key === 'usage') {
+      const usage = variantUsage(variant);
+      return usage.input == null && usage.output == null ? null : (usage.input || 0) + (usage.output || 0);
+    }
+    if (key === 'name') return variant.name || '';
+    return variant[key] ?? null;
+  };
+  const { key, direction } = state.sweepSort;
+  variants.sort((left, right) => {
+    const a = metric(left, key);
+    const b = metric(right, key);
+    if (a == null && b == null) return 0;
+    if (a == null) return 1;
+    if (b == null) return -1;
+    const resultOrder = typeof a === 'string' ? a.localeCompare(b) : Number(a) - Number(b);
+    return resultOrder * (direction === 'asc' ? 1 : -1);
+  });
+  $('#sweep-result-rows').innerHTML = variants.map((variant) => {
+    const usage = variantUsage(variant);
+    const choiceText = variantChoiceText(variant);
+    const caseCount = Number(variant.case_count || 0);
+    return `<tr>
+      <td><span class="sweep-variant-name">${escapeHTML(variant.name)}</span></td>
+      <td><div class="sweep-choice-text">${escapeHTML(choiceText)}</div></td>
+      <td>${displayRate(variant.pass_rate ?? (caseCount ? variant.passed_cases / caseCount : 0))}</td>
+      <td>${displayRate(variant.check_pass_rate)}</td>
+      <td>${displayLatency(variant.avg_latency_ms)}</td>
+      <td>${escapeHTML(displayUsage(usage))}</td>
+      <td>${renderSweepAnswers(variant)}</td>
+      <td><button class="sweep-promote" type="button" data-variant-name="${escapeHTML(variant.name)}">Promote</button></td>
+    </tr>`;
+  }).join('');
+  const sortLabels = { name: 'Variant', pass_rate: 'Pass rate', check_pass_rate: 'Check pass', avg_latency_ms: 'Avg. latency', usage: 'Avg. tokens in / out' };
+  document.querySelectorAll('[data-sweep-sort]').forEach((button) => {
+    const isActive = button.dataset.sweepSort === key;
+    button.textContent = `${sortLabels[button.dataset.sweepSort]}${isActive ? direction === 'asc' ? ' ↑' : ' ↓' : ''}`;
+  });
+}
+
+function renderSweepResult(result) {
+  renderResult(result);
+  state.sweepResult = result;
+  setWorkflowMode('sweeps');
+  const date = result.created_at ? new Date(result.created_at).toLocaleString() : 'just now';
+  $('#sweep-result-meta').textContent = `${result.model || state.config.model || 'Configured model'} · ${result.case_count || 0} cases · ${result.variants?.length || 0} combinations · ${date}`;
+  $('#sweep-export-link').href = `/api/evaluations/${encodeURIComponent(result.id)}/report.html`;
+  $('#sweep-results').hidden = false;
+  $('#sweep-empty').hidden = true;
+  renderSweepScoreTable(result);
+  history.replaceState({}, '', `${location.pathname}${location.search}#sweep=${encodeURIComponent(result.id)}`);
+  renderSweepSavedEvaluations(result.id);
+}
+
+async function promoteSweepVariant(variantName) {
+  if (!state.sweepResult) return;
+  try {
+    const promoted = await api('/api/prompt-sweeps/promote', {
+      method: 'POST',
+      body: JSON.stringify({ evaluation_id: state.sweepResult.id, variant_name: variantName }),
+    });
+    const drafts = state.variants.length ? [...state.variants] : loadDraft();
+    drafts[0] = { name: promoted.name, template: promoted.template, templateName: '' };
+    state.variants = drafts;
+    renderVariants();
+    saveDraft();
+    setWorkflowMode('shootouts');
+    $('#setup').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    showError(`“${promoted.name}” is in the prompt editor.`);
+  } catch (error) {
+    showSweepError(`Could not promote this variant: ${error.message}`);
+  }
 }
 
 function renumberVariants() {
@@ -561,6 +908,7 @@ function renderInspectCases() {
 }
 
 function renderResult(result) {
+  state.sweepResult = null;
   state.result = result;
   state.blindSession = null;
   setWorkflowMode('shootouts');
@@ -970,16 +1318,21 @@ function editAndRerunCandidate(index) {
 function setWorkflowMode(mode) {
   state.workflow = mode;
   const conversations = mode === 'conversation';
+  const sweeps = mode === 'sweeps';
   $('#blind-section').hidden = true;
-  $('#setup').hidden = conversations;
-  $('#case-editor').hidden = conversations || $('#case-editor').hidden;
-  $('#results-section').hidden = conversations || !state.result;
-  $('#empty-results').hidden = conversations || Boolean(state.result);
+  $('#setup').hidden = conversations || sweeps;
+  $('#sweep-workbench').hidden = !sweeps;
+  $('#case-editor').hidden = conversations || sweeps || $('#case-editor').hidden;
+  $('#results-section').hidden = conversations || sweeps || !state.result;
+  $('#sweep-results').hidden = !sweeps || !state.sweepResult;
+  $('#empty-results').hidden = conversations || sweeps || Boolean(state.result);
+  $('#sweep-empty').hidden = !sweeps || Boolean(state.sweepResult);
   $('#conversation-workbench').hidden = !conversations;
-  $('#show-shootouts').classList.toggle('active', !conversations);
+  $('#show-shootouts').classList.toggle('active', !conversations && !sweeps);
+  $('#show-sweeps').classList.toggle('active', sweeps);
   $('#show-conversations').classList.toggle('active', conversations);
-  $('#hero-title').textContent = conversations ? 'See which prompt remembers.' : 'Find the prompt that holds up.';
-  $('#hero-intro').textContent = conversations ? 'Run the same sequence of user turns against real models. Inspect each reply, its checks, and the context behind it.' : 'Run your own cases against real model responses. Compare the score, then inspect every answer that passed or failed.';
+  $('#hero-title').textContent = conversations ? 'See which prompt remembers.' : sweeps ? 'Find which wording improves answers.' : 'Find the prompt that holds up.';
+  $('#hero-intro').textContent = conversations ? 'Run the same sequence of user turns against real models. Inspect each reply, its checks, and the context behind it.' : sweeps ? 'Compare a small grid of wording choices against the same cases and model. Preview every prompt before sending it.' : 'Run your own cases against real model responses. Compare the score, then inspect every answer that passed or failed.';
   $('#case-stat').hidden = conversations;
   $('#provider-label').textContent = [state.config.provider, state.config.model].filter(Boolean).join(' · ') || 'Runner connected';
 }
@@ -1282,14 +1635,16 @@ function showConversationError(message) {
 
 async function load() {
   try {
-    const [config, cases, templates, evaluations, conversationRuns] = await Promise.all([
+    const [config, cases, templates, evaluations, sweepEvaluations, conversationRuns] = await Promise.all([
       api('/api/config'), api('/api/cases'), api('/api/templates'), api('/api/evaluations'),
+      api('/api/prompt-sweeps').catch(() => []),
       api('/api/conversation-runs').catch(() => []),
     ]);
     state.config = config;
     state.cases = Array.isArray(cases) ? cases : cases.cases || [];
     state.templates = Array.isArray(templates) ? templates : templates.templates || [];
     state.evaluations = Array.isArray(evaluations) ? evaluations : [];
+    state.sweepEvaluations = Array.isArray(sweepEvaluations) ? sweepEvaluations : [];
     state.conversationRuns = Array.isArray(conversationRuns) ? conversationRuns : [];
     const requestedDatasetId = new URLSearchParams(location.search).get('dataset');
     if (requestedDatasetId) {
@@ -1304,16 +1659,20 @@ async function load() {
     $('#config-summary').innerHTML = `<span class="config-badge">${escapeHTML(config.provider || 'provider')} / ${escapeHTML(config.model || 'model')}${escapeHTML(datasetBadge)}</span>`;
     renderCases();
     renderSavedEvaluations();
+    renderSweepSavedEvaluations();
     renderSavedConversationRuns();
     renderConversationEditor(loadConversationDraft());
     await loadBudgetPicker();
     renderBaselineList();
     state.variants = loadDraft();
     renderVariants();
+    initializeSweepEditor();
     const savedParams = new URLSearchParams(location.hash.replace(/^#/, ''));
     const conversationId = savedParams.get('conversation');
+    const sweepId = savedParams.get('sweep');
     const savedId = savedParams.get('evaluation');
     if (conversationId) await openConversationRun(conversationId);
+    else if (sweepId) await openSweepEvaluation(sweepId);
     else if (savedId) await openEvaluation(savedId, savedParams.get('case_id') || '');
   } catch (error) {
     $('#provider-label').textContent = 'Runner unavailable';
@@ -1335,6 +1694,7 @@ $('#saved-evaluation').addEventListener('change', () => {
 });
 $('#load-conversation').addEventListener('click', () => openConversationRun($('#saved-conversation').value));
 $('#show-shootouts').addEventListener('click', () => setWorkflowMode('shootouts'));
+$('#show-sweeps').addEventListener('click', () => setWorkflowMode('sweeps'));
 $('#show-conversations').addEventListener('click', () => setWorkflowMode('conversation'));
 $('#blind-judge-button').addEventListener('click', () => beginBlindJudging());
 $('#blind-saved-evaluation').addEventListener('click', () => beginBlindJudging($('#saved-evaluation').value));
@@ -1364,6 +1724,112 @@ $('#archive-baseline').addEventListener('click', archiveBaseline);
 $('#rerun-baseline').addEventListener('click', rerunBaseline);
 $('#comparison-status').addEventListener('change', renderBaselineComparison);
 $('#comparison-threshold').addEventListener('input', renderBaselineComparison);
+
+$('#sweep-template').addEventListener('input', () => {
+  saveSweepDraft();
+  renderSweepTemplateOptions();
+  invalidateSweepPreview();
+});
+$('#sweep-template-select').addEventListener('change', () => {
+  saveSweepDraft();
+  const match = $('#sweep-template-select').value.match(/^template-(\d+)$/);
+  if (!match) return;
+  const selected = state.templates[Number(match[1])];
+  if (!selected) return;
+  const slotName = state.sweepDraft.slots[0]?.name;
+  const marker = slotName ? `{{slot.${slotName}}}` : '';
+  const hasSlot = slotName && replaceSweepSlotMarker(selected.template, slotName, '') !== selected.template;
+  $('#sweep-template').value = marker && !hasSlot ? `${marker}\n\n${selected.template}` : selected.template;
+  saveSweepDraft();
+  renderSweepTemplateOptions();
+  invalidateSweepPreview();
+});
+$('#sweep-slots').addEventListener('input', (event) => {
+  const nameField = event.target.closest('.sweep-slot-name');
+  if (nameField) {
+    const slotCard = nameField.closest('.sweep-slot');
+    const previousName = slotCard.dataset.markerName;
+    const nextName = nameField.value.trim();
+    if (previousName && nextName && previousName !== nextName) {
+      $('#sweep-template').value = replaceSweepSlotMarker($('#sweep-template').value, previousName, `{{slot.${nextName}}}`);
+      slotCard.dataset.markerName = nextName;
+    }
+  }
+  saveSweepDraft();
+  renderSweepTemplateOptions();
+  invalidateSweepPreview();
+});
+$('#sweep-slots').addEventListener('click', (event) => {
+  const addCandidate = event.target.closest('.add-sweep-candidate');
+  const removeCandidate = event.target.closest('.sweep-candidate-remove');
+  const removeSlot = event.target.closest('.sweep-slot-remove');
+  if (!addCandidate && !removeCandidate && !removeSlot) return;
+  saveSweepDraft();
+  if (addCandidate) {
+    const slotIndex = Number(addCandidate.dataset.slotIndex);
+    const candidates = state.sweepDraft.slots[slotIndex].candidates;
+    candidates.push({ label: `Option ${candidates.length + 1}`, value: '' });
+  } else if (removeCandidate) {
+    const slotIndex = Number(removeCandidate.dataset.slotIndex);
+    const candidateIndex = Number(removeCandidate.dataset.candidateIndex);
+    state.sweepDraft.slots[slotIndex].candidates.splice(candidateIndex, 1);
+  } else {
+    const slotIndex = Number(removeSlot.dataset.slotIndex);
+    const markerName = removeSlot.closest('.sweep-slot').dataset.markerName;
+    if (markerName) $('#sweep-template').value = replaceSweepSlotMarker($('#sweep-template').value, markerName, '');
+    state.sweepDraft.slots.splice(slotIndex, 1);
+  }
+  renderSweepSlots();
+  saveSweepDraft();
+  renderSweepTemplateOptions();
+  invalidateSweepPreview();
+});
+$('#add-sweep-slot').addEventListener('click', () => {
+  saveSweepDraft();
+  const names = new Set(state.sweepDraft.slots.map((slot) => slot.name));
+  let number = state.sweepDraft.slots.length + 1;
+  while (names.has(`slot_${number}`)) number += 1;
+  const slotName = `slot_${number}`;
+  $('#sweep-template').value = `{{slot.${slotName}}}\n\n${$('#sweep-template').value}`;
+  state.sweepDraft.slots.push({ name: slotName, candidates: [{ label: 'Option A', value: '' }, { label: 'Option B', value: '' }] });
+  renderSweepSlots();
+  saveSweepDraft();
+  renderSweepTemplateOptions();
+  invalidateSweepPreview();
+});
+$('#preview-sweep').addEventListener('click', previewSweep);
+$('#run-sweep').addEventListener('click', runSweep);
+$('#sweep-select-all').addEventListener('click', () => {
+  if (!state.sweepPreview) return;
+  const combinations = state.sweepPreview.combinations || [];
+  if (state.sweepSelected.size === combinations.length) state.sweepSelected.clear();
+  else state.sweepSelected = new Set(combinations.map((item) => Number(item.index)));
+  renderSweepPreview();
+});
+$('#sweep-combinations').addEventListener('change', (event) => {
+  const input = event.target.closest('.sweep-combination-check');
+  if (!input) return;
+  const index = Number(input.dataset.combinationIndex);
+  if (input.checked) state.sweepSelected.add(index);
+  else state.sweepSelected.delete(index);
+  updateSweepCallCount();
+});
+$('#saved-sweep-evaluation').addEventListener('change', () => {
+  $('#open-sweep-evaluation').disabled = !$('#saved-sweep-evaluation').value;
+});
+$('#open-sweep-evaluation').addEventListener('click', () => openSweepEvaluation($('#saved-sweep-evaluation').value));
+document.querySelectorAll('[data-sweep-sort]').forEach((button) => button.addEventListener('click', () => {
+  const key = button.dataset.sweepSort;
+  const sameKey = state.sweepSort.key === key;
+  let direction = key === 'name' ? 'asc' : 'desc';
+  if (sameKey) direction = state.sweepSort.direction === 'desc' ? 'asc' : 'desc';
+  state.sweepSort = { key, direction };
+  if (state.sweepResult) renderSweepScoreTable(state.sweepResult);
+}));
+$('#sweep-result-rows').addEventListener('click', (event) => {
+  const button = event.target.closest('.sweep-promote');
+  if (button) promoteSweepVariant(button.dataset.variantName);
+});
 
 $('#add-conversation-candidate').addEventListener('click', () => {
   const draft = readConversationDraft();

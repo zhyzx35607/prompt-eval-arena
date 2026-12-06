@@ -15,6 +15,7 @@ from prompt_eval_arena.failure_workbench import (
     load_dataset,
     save_dataset,
 )
+from prompt_eval_arena.prompt_sweeps import preview_sweep, promote_variant, run_sweep
 
 from .conversation import ConversationRunner as ScenarioConversationRunner
 from .conversation import load_scenario
@@ -191,6 +192,29 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
     scenarios = load_conversation_scenarios(config["conversation_scenarios_path"])
     scenarios_by_id = {scenario["id"]: scenario for scenario in scenarios}
 
+    def sweep_cases(payload: dict[str, Any]) -> tuple[list[dict[str, Any]], str | None]:
+        dataset_id = payload.get("dataset_id")
+        if dataset_id is None:
+            cases = runner.select_cases(payload.get("case_ids"), payload.get("tags"), payload.get("tag_match", "any"))
+        else:
+            if not isinstance(dataset_id, str) or not dataset_id:
+                raise ValueError("Choose a saved repair dataset")
+            if payload.get("tags"):
+                raise ValueError("Choose cases from the repair dataset")
+            cases = load_dataset(config["failure_workbench_path"], dataset_id)["cases"]
+            case_ids = payload.get("case_ids")
+            if case_ids is not None:
+                if not isinstance(case_ids, list) or any(not isinstance(case_id, str) for case_id in case_ids):
+                    raise ValueError("case_ids must be a list of case ids")
+                wanted = set(case_ids)
+                unknown = wanted - {case["id"] for case in cases}
+                if unknown:
+                    raise ValueError(f"Unknown case ids: {', '.join(sorted(unknown))}")
+                cases = [case for case in cases if case["id"] in wanted]
+        if not cases:
+            raise ValueError("Select at least one case")
+        return cases, dataset_id
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
             print(f"{self.log_date_time_string()} {format % args}")
@@ -221,6 +245,22 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                 self._json(200, load_templates(config["templates_path"]))
             elif path == "/api/evaluations":
                 self._json(200, runner.list_evaluations())
+            elif path == "/api/prompt-sweeps":
+                summaries = []
+                for evaluation in runner.list_saved_evaluations():
+                    if "prompt_sweep" not in evaluation:
+                        continue
+                    summaries.append({key: evaluation.get(key) for key in (
+                        "id", "created_at", "model", "provider", "case_count", "leaderboard", "prompt_sweep"
+                    )})
+                self._json(200, summaries)
+            elif path.startswith("/api/prompt-sweeps/"):
+                evaluation_id = path.removeprefix("/api/prompt-sweeps/").strip("/")
+                evaluation = runner.get_evaluation(evaluation_id)
+                if evaluation is None or "prompt_sweep" not in evaluation:
+                    self._json(404, {"error": "Prompt sweep not found"})
+                else:
+                    self._json(200, evaluation)
             elif path == "/api/budget-picker":
                 self._json(200, {"cases": runner.cases, "evaluations": runner.list_saved_evaluations()})
             elif path == "/api/failure-workbench/datasets":

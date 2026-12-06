@@ -1,0 +1,19 @@
+{
+  "template": "You extract invoice fields from the provided text. {{slot.tone}}\n{{slot.guidance}}\nReturn only a JSON object with these keys: invoice_number, vendor, invoice_date, due_date, total_due. Use YYYY-MM-DD dates, JSON null for a missing due date, and a number for total_due.\n\nInvoice text:\n{{text}}",
+  "slots": [
+    {
+      "name": "tone",
+      "candidates": [
+        {"label": "Concise", "value": "Be concise and direct."},
+        {"label": "Careful", "value": "Read carefully and prioritize accurate field extraction."}
+      ]
+    },
+    {
+      "name": "guidance",
+      "candidates": [
+        {"label": "Use labeled totals", "value": "Use the amount explicitly labeled as due or payable."},
+        {"label": "Check distractors", "value": "Distinguish the final amount due from subtotal, tax, and other amounts."}
+      ]
+    }
+  ]
+}

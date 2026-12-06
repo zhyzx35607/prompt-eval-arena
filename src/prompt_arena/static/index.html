@@ -73,6 +73,46 @@
       <div class="progress-wrap" id="progress-wrap" hidden><div class="progress-track"><div class="progress-fill"></div></div><span id="progress-label">Sending prompts to the configured model…</span></div>
     </section>
 
+    <section class="sweep-workbench" id="sweep-workbench" hidden>
+      <section class="panel sweep-setup">
+        <div class="section-head">
+          <div><p class="eyebrow">01 / PROMPT SWEEP</p><h2>Compare wording choices</h2><p class="subtle sweep-intro">Add named slots to a prompt, preview every combination, and choose which ones to run against the selected cases.</p></div>
+          <div class="sweep-saved">
+            <label for="saved-sweep-evaluation">Saved sweep</label>
+            <select id="saved-sweep-evaluation" aria-label="Saved prompt sweep"></select>
+            <button class="text-button" id="open-sweep-evaluation" type="button" disabled>Open</button>
+          </div>
+        </div>
+        <div class="sweep-template-block">
+          <div class="sweep-template-heading"><label for="sweep-template">Base prompt template</label><select id="sweep-template-select" aria-label="Start from a reusable prompt template"></select></div>
+          <textarea id="sweep-template" spellcheck="false" aria-label="Base prompt template"></textarea>
+          <p class="field-hint">Insert each slot with <code>{{slot.name}}</code>, using its name. Case fields such as <code>{{input.text}}</code> keep working.</p>
+        </div>
+        <div class="sweep-slot-heading"><div><h3>Wording slots</h3><p>Each candidate value replaces its matching slot marker.</p></div><button class="text-button" id="add-sweep-slot" type="button">＋ Add slot</button></div>
+        <div class="sweep-slots" id="sweep-slots"></div>
+        <div class="sweep-actions"><span class="run-note" id="sweep-case-count">Choose cases in Prompt shootouts first.</span><button class="primary-button" id="preview-sweep" type="button">Preview combinations</button></div>
+        <div class="error-banner" id="sweep-error" role="alert" hidden></div>
+        <div class="progress-wrap" id="sweep-progress" hidden><div class="progress-track"><div class="progress-fill"></div></div><span id="sweep-progress-label">Running selected prompt combinations…</span></div>
+        <div class="sweep-preview" id="sweep-preview" hidden>
+          <div class="sweep-preview-summary"><div><h3>Previewed combinations</h3><p id="sweep-preview-meta"></p></div><div class="sweep-preview-actions"><button class="text-button" id="sweep-select-all" type="button">Select all</button><strong id="sweep-call-count" aria-live="polite"></strong></div></div>
+          <div class="sweep-combinations" id="sweep-combinations"></div>
+          <div class="sweep-run-row"><span class="run-note">Only checked combinations will run. Calls equal selected combinations × cases.</span><button class="primary-button" id="run-sweep" type="button" disabled>Run selected combinations</button></div>
+        </div>
+      </section>
+
+      <section class="sweep-results" id="sweep-results" hidden>
+        <div class="section-head sweep-results-heading">
+          <div><p class="eyebrow">02 / RESULTS</p><h2>Prompt sweep results</h2><p class="subtle" id="sweep-result-meta"></p></div>
+          <a class="secondary-button" id="sweep-export-link" href="#" target="_blank" rel="noopener">↧ Export HTML report</a>
+        </div>
+        <div class="panel sweep-table-panel">
+          <div class="panel-title-row"><div><h3>Variant scores</h3><p>Sort by score, latency, or reported token use.</p></div><span class="table-label">SELECT A VARIANT TO PROMOTE</span></div>
+          <div class="sweep-table-scroll"><table class="sweep-table"><thead><tr><th><button type="button" data-sweep-sort="name">Variant</button></th><th>Choices</th><th><button type="button" data-sweep-sort="pass_rate">Pass rate</button></th><th><button type="button" data-sweep-sort="check_pass_rate">Check pass</button></th><th><button type="button" data-sweep-sort="avg_latency_ms">Avg. latency</button></th><th><button type="button" data-sweep-sort="usage">Avg. tokens in / out</button></th><th>Answers</th><th></th></tr></thead><tbody id="sweep-result-rows"></tbody></table></div>
+        </div>
+      </section>
+      <div class="empty-results sweep-empty" id="sweep-empty"><div class="empty-icon">◇</div><div><strong>Your sweep results will appear here</strong><span>Preview the wording grid, select combinations, and run them on the same cases.</span></div></div>
+    </section>
+
     <section class="conversation-workbench" id="conversation-workbench" hidden>
       <section class="panel conversation-setup">
         <div class="section-head">

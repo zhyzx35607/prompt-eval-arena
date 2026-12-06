@@ -1,4 +1,4 @@
-"""Command-line entry point for scripted conversation evaluations."""
+"""脚本化多轮对话评测的命令行入口。"""
 
 import argparse
 import json
@@ -12,6 +12,13 @@ from prompt_arena.server import load_config
 from .dataset import load_dataset
 
 DEFAULT_DATASET = Path("examples/conversation_eval/instruction_following.json")
+
+
+class ChineseArgumentParser(argparse.ArgumentParser):
+    def __init__(self, *args, **kwargs):
+        kwargs["add_help"] = False
+        super().__init__(*args, **kwargs)
+        self.add_argument("-h", "--help", action="help", help="显示此帮助信息并退出")
 
 
 def _run(args: argparse.Namespace) -> None:
@@ -47,16 +54,16 @@ def _run(args: argparse.Namespace) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="prompt-eval", description="Evaluate scripted conversations with configured models")
+    parser = ChineseArgumentParser(prog="prompt-eval", description="使用已配置的模型评测脚本化多轮对话")
     commands = parser.add_subparsers(dest="command", required=True)
-    conversations = commands.add_parser("conversations", help="run scripted multi-turn evaluations")
+    conversations = commands.add_parser("conversations", help="运行脚本化多轮对话评测")
     conversation_commands = conversations.add_subparsers(dest="conversation_command", required=True)
-    run = conversation_commands.add_parser("run", help="run a conversation dataset and save its transcript")
-    run.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"), help="provider and result-storage configuration")
-    run.add_argument("--dataset", type=Path, default=DEFAULT_DATASET, help="editable JSON or YAML conversation dataset")
-    run.add_argument("--model", action="append", help="provider model to evaluate; repeat to compare models")
-    run.add_argument("--judge", action="store_true", help="also score each answer against its rubric using the configured model")
-    run.add_argument("--judge-model", help="model for rubric judging; implies --judge")
+    run = conversation_commands.add_parser("run", help="运行对话数据集并保存对话记录")
+    run.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"), help="模型服务与结果存储配置文件")
+    run.add_argument("--dataset", type=Path, default=DEFAULT_DATASET, help="可编辑的 JSON 或 YAML 对话数据集")
+    run.add_argument("--model", action="append", help="要评测的模型；可重复传入以比较多个模型")
+    run.add_argument("--judge", action="store_true", help="同时使用已配置的模型，依据评分标准评估每条回答")
+    run.add_argument("--judge-model", help="用于评分的模型；指定后会自动启用 --judge")
     return parser
 
 

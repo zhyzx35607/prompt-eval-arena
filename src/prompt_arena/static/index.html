@@ -1,17 +1,17 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <title>Prompt Arena — Prompt shootouts</title>
+  <title>Prompt Arena — 提示词评测</title>
   <link rel="stylesheet" href="/styles.css">
   <script src="/app.js" defer></script>
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="/" aria-label="Prompt Arena home"><span class="brand-mark">P</span><span>prompt arena</span></a>
-    <div class="top-meta"><span class="live-dot"></span><span id="provider-label">Connecting to runner…</span><span class="top-divider"></span><nav class="workflow-nav" aria-label="Evaluation mode"><button class="mode-button active" id="show-shootouts" type="button">Prompt shootouts</button><button class="mode-button" id="show-conversations" type="button">Conversation runs</button></nav><a href="/failure-workbench.html">Failure review</a><a href="#budget-picker">Budget picker</a></div>
+    <div class="top-meta"><span class="live-dot"></span><span id="provider-label">正在连接评测服务…</span><span class="top-divider"></span><nav class="workflow-nav" aria-label="评测模式"><button class="mode-button active" id="show-shootouts" type="button">提示词评测</button><button class="mode-button" id="show-conversations" type="button">多轮对话</button></nav><a href="/blind-review.html">答案盲评</a><a href="/failure-workbench.html">失败复盘</a><a href="#budget-picker">预算筛选</a></div>
   </header>
 
   <main>
@@ -34,6 +34,7 @@
             <select id="saved-evaluation" aria-label="Saved evaluation"></select>
             <button class="text-button" id="load-evaluation" type="button">Open</button>
             <button class="text-button" id="blind-saved-evaluation" type="button" title="Compare anonymized answers without opening the run first">Blind judge</button>
+            <a class="text-button" id="blind-review-saved" href="/blind-review.html" hidden>发起答案盲评</a>
           </div>
           <div class="saved-runs baseline-controls" id="baseline-controls" hidden>
             <label for="saved-baseline">Baseline</label>
@@ -151,6 +152,7 @@
       <div class="section-head results-heading">
         <div><p class="eyebrow">02 / RESULTS</p><h2>How they performed</h2><p class="subtle" id="run-meta"></p></div>
         <div class="result-actions">
+          <a class="secondary-button" id="blind-review-button" href="/blind-review.html" hidden>从本次评测发起盲评</a>
           <button class="secondary-button" id="blind-judge-button" type="button" hidden>Blind judge answers</button>
           <a class="secondary-button export-button" id="export-link" href="#" target="_blank" rel="noopener">↧ Export HTML report</a>
         </div>

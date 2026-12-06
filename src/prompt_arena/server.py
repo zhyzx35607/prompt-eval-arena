@@ -8,6 +8,7 @@ from typing import Any
 from urllib.parse import unquote, urlparse
 
 from prompt_eval_arena.blind_judging import BlindJudgingStore, render_blind_report
+from prompt_eval_arena.blind_review import BlindReviewStore, render_report
 from prompt_eval_arena.failure_workbench import (
     build_repair_cases,
     list_datasets,
@@ -186,6 +187,7 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
     conversation_runner = conversation_runner or ScenarioConversationRunner(config, config["storage_path"])
     conversations = LegacyConversationRunner(config, config["storage_path"])
     blind_judging = BlindJudgingStore(config["storage_path"])
+    blind_review = BlindReviewStore(config["storage_path"])
     scenarios = load_conversation_scenarios(config["conversation_scenarios_path"])
     scenarios_by_id = {scenario["id"]: scenario for scenario in scenarios}
 
@@ -246,6 +248,39 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                 self._json(200, result) if result else self._json(404, {"error": "Conversation run not found"})
             elif path == "/api/conversations":
                 self._json(200, conversation_runner.list_conversations())
+            elif path == "/api/blind-review/example":
+                example_path = Path.cwd() / "examples" / "blind_review" / "pairs.json"
+                if not example_path.is_file():
+                    example_path = Path(__file__).resolve().parents[2] / "examples" / "blind_review" / "pairs.json"
+                if example_path.is_file():
+                    self._send(200, example_path.read_bytes(), "application/json; charset=utf-8")
+                else:
+                    self._json(404, {"error": "找不到内置盲评示例"})
+            elif path == "/api/blind-review/sessions":
+                self._json(200, blind_review.list_sessions())
+            elif path.startswith("/api/blind-review/sessions/"):
+                route = path.removeprefix("/api/blind-review/sessions/")
+                if route.endswith("/export.csv"):
+                    session_id = route.removesuffix("/export.csv").strip("/")
+                    try:
+                        body = blind_review.export_csv(session_id).encode("utf-8-sig")
+                        self._send(200, body, "text/csv; charset=utf-8", f"blind-review-{session_id}.csv")
+                    except ValueError as error:
+                        self._json(400, {"error": str(error)})
+                elif route.endswith("/report.html"):
+                    session_id = route.removesuffix("/report.html").strip("/")
+                    session = blind_review.get(session_id)
+                    if session is None:
+                        self._json(404, {"error": "找不到盲评会话"})
+                    else:
+                        try:
+                            body = render_report(session).encode("utf-8")
+                            self._send(200, body, "text/html; charset=utf-8", f"blind-review-{session_id}.html")
+                        except ValueError as error:
+                            self._json(400, {"error": str(error)})
+                else:
+                    session = blind_review.get(route.strip("/"))
+                    self._json(200, session) if session else self._json(404, {"error": "找不到盲评会话"})
             elif path.startswith("/api/conversations/") and path.endswith("/report.html"):
                 conversation_id = path[len("/api/conversations/"):-len("/report.html")].strip("/")
                 evaluation = conversation_runner.get_conversation(conversation_id)
@@ -306,7 +341,7 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                 evaluation = runner.get_evaluation(path.rsplit("/", 1)[-1])
                 self._json(200, evaluation) if evaluation else self._json(404, {"error": "Evaluation not found"})
             elif path == "/" or path.startswith("/"):
-                asset = path.lstrip("/")
+                asset = "blind-review.html" if path == "/blind-review" else path.lstrip("/")
                 if not asset:
                     asset = "index.html"
                 static = Path(__file__).parent / "static"
@@ -327,6 +362,48 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
 
         def do_POST(self) -> None:
             path = unquote(urlparse(self.path).path)
+            if path == "/api/blind-review/sessions":
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if not isinstance(payload, dict):
+                        raise TypeError("请求内容必须是 JSON 对象")
+                    session = blind_review.create(payload.get("title", "盲评会话"), payload.get("pairs"))
+                    self._json(201, session)
+                except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+                    self._json(400, {"error": str(error)})
+                return
+            if path == "/api/blind-review/sessions/from-evaluation":
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    evaluation_id = payload.get("evaluation_id") if isinstance(payload, dict) else None
+                    if not isinstance(evaluation_id, str) or not evaluation_id:
+                        raise ValueError("请选择一份已有评测结果")
+                    evaluation = runner.get_evaluation(evaluation_id)
+                    if evaluation is None:
+                        self._json(404, {"error": "找不到这份评测结果"})
+                        return
+                    self._json(201, blind_review.create_from_evaluation(evaluation))
+                except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+                    self._json(400, {"error": str(error)})
+                return
+            if path.startswith("/api/blind-review/sessions/") and path.endswith("/votes"):
+                session_id = path[len("/api/blind-review/sessions/"):-len("/votes")].strip("/")
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if not isinstance(payload, dict):
+                        raise TypeError("投票内容必须是 JSON 对象")
+                    self._json(200, blind_review.vote(session_id, payload.get("question_id"),
+                                                     payload.get("choice"), payload.get("comment", "")))
+                except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+                    self._json(400, {"error": str(error)})
+                return
+            if path.startswith("/api/blind-review/sessions/") and path.endswith("/reveal"):
+                session_id = path[len("/api/blind-review/sessions/"):-len("/reveal")].strip("/")
+                try:
+                    self._json(200, blind_review.reveal(session_id))
+                except ValueError as error:
+                    self._json(400, {"error": str(error)})
+                return
             if path == "/api/conversation-runs":
                 try:
                     payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
@@ -506,11 +583,11 @@ def serve(config_path: Path) -> None:
     host = config.get("server", {}).get("host", "127.0.0.1")
     port = int(config.get("server", {}).get("port", 8000))
     server = ThreadingHTTPServer((host, port), create_handler(config, runner, conversation_runner))
-    print(f"Prompt Arena using {runner.provider.kind}/{runner.provider.model} with {len(cases)} cases")
-    print(f"Open http://{host}:{port}")
+    print(f"Prompt Arena 已连接 {runner.provider.kind}/{runner.provider.model}，已加载 {len(cases)} 个案例")
+    print(f"打开网页工作台：http://{host}:{port}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("Stopping Prompt Arena")
+        print("正在停止 Prompt Arena")
     finally:
         server.server_close()

@@ -7,6 +7,9 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+_RETRYABLE_HTTP_STATUS = {408, 429, 500, 502, 503, 504}
+_MAX_HTTP_ATTEMPTS = 3
+
 
 class ProviderError(RuntimeError):
     """A generation request failed or returned an invalid response."""
@@ -42,16 +45,25 @@ class Provider:
         headers = {"Content-Type": "application/json", "User-Agent": "PromptArena/1.0"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
-        request = Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
-        try:
-            with urlopen(request, timeout=self.timeout) as response:
-                data = json.loads(response.read())
-        except HTTPError as error:
-            body = error.read().decode("utf-8", "replace")[:1000]
-            raise ProviderError(f"Provider returned HTTP {error.code}: {body}") from None
-        except (URLError, TimeoutError, OSError, HTTPException) as error:
-            raise ProviderError(f"Could not reach {self.kind} provider at {self.base_url}: {error}") from None
-        except (json.JSONDecodeError, UnicodeDecodeError):
+        for attempt in range(_MAX_HTTP_ATTEMPTS):
+            request = Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
+            try:
+                with urlopen(request, timeout=self.timeout) as response:
+                    data = json.loads(response.read())
+                break
+            except HTTPError as error:
+                body = error.read().decode("utf-8", "replace")[:1000]
+                status = error.code
+                error.close()
+                if status in _RETRYABLE_HTTP_STATUS and attempt + 1 < _MAX_HTTP_ATTEMPTS:
+                    time.sleep(0.5 * (attempt + 1))
+                    continue
+                raise ProviderError(f"Provider returned HTTP {status}: {body}") from None
+            except (URLError, TimeoutError, OSError, HTTPException) as error:
+                raise ProviderError(f"Could not reach {self.kind} provider at {self.base_url}: {error}") from None
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                raise ProviderError("Provider returned invalid JSON") from None
+        if not isinstance(data, dict):
             raise ProviderError("Provider returned invalid JSON") from None
         try:
             if self.kind == "ollama":

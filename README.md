@@ -21,19 +21,19 @@ uv run prompt-arena serve --config examples/ollama.yaml
 
 模型评测会向配置的服务发送真实请求。Prompt Arena 不会生成或模拟模型回答；使用 Ollama 时，需要先启动 Ollama 并下载所选模型。
 
-## 双答案盲评
+## 答案盲评
 
-盲评期间，页面只显示问题和随机放置在左右两侧的答案，不显示模型名称。选择左侧、右侧或平局，可以为每题补充评语。投票会自动保存；刷新页面或稍后重新打开会话时，可以从原来的进度继续。全部问题完成投票后才能揭晓身份，随后可查看各模型的胜场、平局、负场、胜率以及逐题答案和评语，并导出 CSV 或可离线分享的静态 HTML。
+在顶部导航打开“答案盲评”，从已保存评测结果直接创建匿名比较。每道题取相同问题下已有的两份真实回答，随机放在左右两侧。投票前，页面和接口只提供问题、回答与左右标签，不提供模型身份。可以选择左侧更好、右侧更好、两者相当或跳过。投票自动保存，刷新或稍后从“已保存的盲评”继续；所有题目都作出选择后才能揭晓。
 
-可以从已有评测结果创建盲评，也可以导入自己准备的答案对。项目附带中文示例，适合在不配置模型密钥、也不启动模型服务的情况下体验完整流程：
+揭晓后可以查看各模型的胜、平、负和有效样本量，也能按评测案例标签查看不同问题类型下的偏好，并逐条核对原问题、回答和选择。跳过题目保留在记录中，但不计入模型胜负或样本量。CSV 可导出投票记录。小样本只反映本次题目和评审者的偏好，不代表客观能力排名。
+
+无需密钥或模型服务即可体验完整流程。使用仓库中的原创中文回答集：
 
 ```sh
 uv run prompt-arena serve --config examples/ollama.yaml
 ```
 
-打开网页中的“盲评”页面，导入 `examples/blind_review/pairs.json` 并开始评审。导入答案时无需调用模型；只有主动运行新评测时才会请求模型服务。自备 JSON 文件应包含 `title` 和 `pairs`，每一项包含 `question`、`answer_a`、`model_a`、`answer_b`、`model_b` 字段。
-
-盲评能减少模型名称和左右顺序对判断的影响，但小样本的胜率只描述本次题目与评审者的结果，不代表模型的普遍能力排名。
+打开“答案盲评”，选择“载入中文示例”，再开始盲评。也可在盲评页导入包含 `title` 和 `pairs` 的 JSON 文件，每项包含 `question`、`answer_a`、`model_a`、`answer_b`、`model_b`，并可选填 `question_type`。导入已有答案、投票、揭晓和导出均为本地操作，不会再次调用模型。
 
 旧版“盲审”功能仍可对已保存的多提示词评测，按正确性、实用性和偏好三个维度逐项投票。它使用单独的评测入口和示例数据：
 
@@ -145,11 +145,11 @@ uv run --with playwright playwright install chromium
 uv run --with playwright python scripts/browser_smoke.py
 ```
 
-盲评烟测使用免凭据的示例答案启动真实 Web 入口，导入答案对、投票、刷新并继续会话，最后揭晓身份并检查 CSV 与 HTML 导出：
+答案盲评烟测会启动真实 Web 应用，从首页导航进入，载入免凭据的中文示例，完成投票、刷新续评、揭晓并核对逐题记录与 CSV 导出：
 
 ```sh
 uv run --with playwright python -m playwright install chromium
-python scripts/smoke_blind_review.py
+uv run --with playwright python scripts/smoke_blind_voting.py
 ```
 
 旧版盲审也有独立的免凭据浏览器烟测：

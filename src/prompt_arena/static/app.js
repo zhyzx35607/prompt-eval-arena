@@ -1336,7 +1336,6 @@ function setWorkflowMode(mode) {
   $('#sweep-empty').hidden = !sweeps || Boolean(state.sweepResult);
   $('#conversation-workbench').hidden = !conversations;
   $('#show-shootouts').classList.toggle('active', !conversations && !sweeps);
-  $('#show-sweeps').classList.toggle('active', sweeps);
   $('#show-conversations').classList.toggle('active', conversations);
   $('#hero-title').textContent = conversations ? '看看哪种提示词更能记住上下文。' : sweeps ? '找出能改善回答的措辞。' : '找到经得起检验的提示词。';
   $('#hero-intro').textContent = conversations ? '使用真实模型处理相同的用户对话轮次。检查每条回答、对应检查项及其上下文。' : sweeps ? '使用相同案例和模型比较一组选定措辞。发送前可预览每条提示词。' : '使用自己的案例获取真实模型回答。比较得分，并检查通过或未通过的每条回答。';
@@ -1701,7 +1700,6 @@ $('#saved-evaluation').addEventListener('change', () => {
 });
 $('#load-conversation').addEventListener('click', () => openConversationRun($('#saved-conversation').value));
 $('#show-shootouts').addEventListener('click', () => setWorkflowMode('shootouts'));
-$('#show-sweeps').addEventListener('click', () => setWorkflowMode('sweeps'));
 $('#show-conversations').addEventListener('click', () => setWorkflowMode('conversation'));
 $('#blind-judge-button').addEventListener('click', () => beginBlindJudging());
 $('#blind-saved-evaluation').addEventListener('click', () => beginBlindJudging($('#saved-evaluation').value));

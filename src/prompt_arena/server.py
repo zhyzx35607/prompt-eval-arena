@@ -8,7 +8,7 @@ from typing import Any
 from urllib.parse import unquote, urlparse
 
 from prompt_eval_arena.blind_judging import BlindJudgingStore, render_blind_report
-from prompt_eval_arena.blind_review import BlindReviewStore, render_report
+from prompt_eval_arena.blind_voting import BlindVotingStore, render_report
 from prompt_eval_arena.failure_workbench import (
     build_repair_cases,
     list_datasets,
@@ -188,7 +188,7 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
     conversation_runner = conversation_runner or ScenarioConversationRunner(config, config["storage_path"])
     conversations = LegacyConversationRunner(config, config["storage_path"])
     blind_judging = BlindJudgingStore(config["storage_path"])
-    blind_review = BlindReviewStore(config["storage_path"])
+    blind_review = BlindVotingStore(config["storage_path"])
     scenarios = load_conversation_scenarios(config["conversation_scenarios_path"])
     scenarios_by_id = {scenario["id"]: scenario for scenario in scenarios}
 

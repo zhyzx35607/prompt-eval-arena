@@ -20,4 +20,5 @@ jobs:
       - run: uv run --with pytest pytest -q
       - run: uv build
       - run: uv run --with playwright python -m playwright install --with-deps chromium
+      - run: uv run --with playwright python scripts/smoke_blind_voting.py
       - run: uv run --with playwright python -m prompt_eval_arena.blind_judging.smoke --output .prompt-arena/blind-judging-smoke

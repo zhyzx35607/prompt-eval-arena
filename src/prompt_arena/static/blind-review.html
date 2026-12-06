@@ -12,7 +12,7 @@
 <body>
   <header class="topbar">
     <a class="brand" href="/" aria-label="返回 Prompt Arena"><span class="brand-mark">P</span><span>Prompt Arena</span></a>
-    <div class="top-meta"><a href="/">返回评测工作台</a></div>
+    <div class="top-meta"><a href="/">返回评测工作台</a><a href="/blind-review.html?new=1">新建盲评</a></div>
   </header>
   <main class="review-main">
     <section class="review-hero">
@@ -21,7 +21,7 @@
       <p class="intro">评审时只显示随机放置的左右答案。完成全部投票后，再查看模型胜率、平局和逐题评语。</p>
     </section>
 
-    <section class="panel review-create">
+    <section class="panel review-create" id="review-create">
       <div class="section-head"><div><p class="eyebrow">新建盲评</p><h2>从评测结果开始，或导入答案对</h2></div></div>
       <div class="review-source-row">
         <label for="review-evaluation">已有评测结果</label>
@@ -34,7 +34,7 @@
         <span>也可以粘贴 JSON 答案对：</span>
       </div>
       <label class="visually-hidden" for="pair-json">粘贴 JSON 答案对</label>
-      <textarea id="pair-json" class="pair-json" rows="4" spellcheck="false" placeholder='[{"question":"问题","answer_a":"答案甲","model_a":"模型甲","answer_b":"答案乙","model_b":"模型乙"}]'></textarea>
+      <textarea id="pair-json" class="pair-json" rows="4" spellcheck="false" placeholder='[{"question":"问题","question_type":"问题类型","answer_a":"答案甲","model_a":"模型甲","answer_b":"答案乙","model_b":"模型乙"}]'></textarea>
       <button class="text-button" id="import-json" type="button">将 JSON 填入编辑器</button>
       <div class="review-title-row"><label for="review-title">盲评名称</label><input id="review-title" maxlength="120" value="新建盲评"></div>
       <div id="pair-list" class="pair-list"></div>
@@ -48,20 +48,21 @@
     </section>
 
     <section class="review-session" id="blind-review" hidden>
-      <div class="section-head review-session-heading"><div><p class="eyebrow">匿名评审</p><h2 id="session-title">盲评会话</h2><p class="subtle">模型名称在揭晓前不会发送到评审页面。</p></div><div class="review-progress"><strong data-progress>0 / 0</strong><span>题已完成</span></div></div>
+      <div class="section-head review-session-heading"><div><p class="eyebrow">匿名比较</p><h2 id="session-title">匿名比较</h2><p class="subtle">投票期间仅显示随机排列的答案；所有选择都会保存，可稍后继续。</p></div><div class="review-progress"><strong data-progress>0 / 0</strong><span>题已判断</span></div></div>
       <div id="review-questions" class="review-questions"></div>
-      <div class="review-reveal-row"><p id="review-status" class="subtle" aria-live="polite">投票会自动保存，可刷新页面后继续。</p><button class="primary-button" id="reveal-review" type="button" disabled>完成投票并揭晓模型</button></div>
+      <div class="review-reveal-row"><p id="review-status" class="subtle" aria-live="polite">选择左侧、右侧、平局或跳过。投票会自动保存。</p><button class="primary-button" id="reveal-review" type="button" disabled>完成并揭晓模型</button></div>
       <p id="review-error" class="review-error" role="alert" hidden></p>
     </section>
 
     <section class="panel review-results" id="review-results" hidden>
-      <div class="section-head review-results-heading"><div><p class="eyebrow">盲评结果</p><h2>模型统计与逐题复盘</h2><p class="subtle">胜率将平局按半胜折算；小样本结果不代表模型的普遍能力排名。</p></div>
+      <div class="section-head review-results-heading"><div><p class="eyebrow">投票揭晓</p><h2>偏好统计与逐题复盘</h2><p class="subtle">统计仅反映本轮有效投票。样本较少时结果不代表模型的客观能力排名。</p></div>
         <div class="review-export"><a class="secondary-button" id="review-export-csv" href="#">导出 CSV</a><a class="secondary-button" id="review-export-html" href="#" target="_blank" rel="noopener">分享静态 HTML</a></div>
       </div>
-      <div class="review-table-wrap"><table class="review-table"><thead><tr><th>模型</th><th>胜</th><th>平</th><th>负</th><th>胜率（平局折半）</th></tr></thead><tbody id="review-result-rows"></tbody></table></div>
+      <div class="review-table-wrap"><table class="review-table"><thead><tr><th>模型</th><th>胜</th><th>平</th><th>负</th><th>有效样本</th><th>胜率（平局折半）</th></tr></thead><tbody id="review-result-rows"></tbody></table></div>
+      <h3>按问题类型的偏好</h3><div class="review-table-wrap"><table class="review-table"><thead><tr><th>问题类型</th><th>模型</th><th>胜</th><th>平</th><th>负</th><th>有效样本</th><th>偏好得分</th></tr></thead><tbody id="review-type-rows"></tbody></table></div>
       <h3>逐题复盘</h3><div id="review-recap" class="review-recap"></div>
     </section>
-    <footer><span>Prompt Arena · 答案盲评</span><span>小样本胜率仅描述本次评审，不构成普遍能力排名。</span></footer>
+    <footer><span>Prompt Arena · 答案盲评</span><span>跳过的问题不计入胜负与有效样本数。</span></footer>
   </main>
 </body>
 </html>

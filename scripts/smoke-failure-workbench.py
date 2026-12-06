@@ -99,7 +99,7 @@ def main() -> None:
             base_url = f"http://127.0.0.1:{app.server_port}"
 
             status, body, _ = api_request(base_url, "/failure-workbench.html")
-            assert status == 200 and b"Failure review" in body
+            assert status == 200 and "失败复盘".encode("utf-8") in body
             status, body, _ = api_request(base_url, "/")
             assert status == 200 and b"/failure-workbench.html" in body
 

@@ -157,9 +157,9 @@ def build_configurations(runs: list[dict[str, Any]], *, input_price_per_million:
             candidates.append({
                 "evaluation_id": run.get("id"),
                 "created_at": run.get("created_at"),
-                "model": run.get("model", "Unknown model"),
-                "provider": run.get("provider", "Unknown provider"),
-                "variant": variant.get("name", "Unnamed configuration"),
+                "model": run.get("model", "未知模型"),
+                "provider": run.get("provider", "未知服务提供方"),
+                "variant": variant.get("name", "未命名配置"),
                 "template": variant.get("template"),
                 "case_ids": case_ids,
                 "cohort_id": json.dumps([score_metric, score_scale, case_ids], ensure_ascii=False, separators=(",", ":")),

@@ -49,8 +49,8 @@ def test_cli_report_uses_saved_usage_and_recommends_cheapest_qualifying_run(tmp_
     capsys.readouterr()
 
     html = report.read_text(encoding="utf-8")
-    assert "Recommended: cheap-model / accurate" in html
-    assert "$0.0375 per 1,000 requests" in html
+    assert "推荐配置：cheap-model / accurate" in html
+    assert "每 1,000 次请求预估费用 $0.0375" in html
     assert "case-a" in html and "case-b" in html
     assert "expensive-model" in html
 
@@ -98,8 +98,8 @@ def test_incompatible_scales_are_not_qualified_or_grouped_with_case_pass_rate():
     assert candidates[1]["eligible"] is False
     assert candidates[0]["cohort_id"] != candidates[1]["cohort_id"]
     report = render_report(candidates)
-    assert "Incompatible score scale: rubric_score / 0_to_5" in report
-    assert report.count("Recommended:") == 1
+    assert "评分尺度不兼容：rubric_score / 0_to_5" in report
+    assert report.count("推荐配置：") == 1
 
 
 def test_missing_price_is_unknown_even_when_usage_is_recorded():

@@ -3,16 +3,16 @@ const state = { config: {}, cases: [], templates: [], evaluations: [], sweepEval
 const draftKey = 'prompt-arena-variants-v1';
 const conversationDraftKey = 'prompt-arena-conversation-variants-v1';
 const sweepDraftKey = 'prompt-arena-sweep-v1';
-const starterPrompt = 'Extract the requested fields from this record. Return only valid JSON.\n\nRecord:\n{{input.text}}';
+const starterPrompt = '请从以下记录中提取所需字段。只返回有效 JSON。\n\n记录：\n{{input.text}}';
 const starterConversation = {
   candidates: [
-    { name: 'Conversation aware', system_prompt: 'Track the user’s preferences across the conversation. Treat later corrections as the current preference, and use all relevant earlier details.' },
-    { name: 'Turn by turn', system_prompt: 'Answer each user message independently and concisely.' },
+    { name: '跨轮记忆', system_prompt: '在整个对话中跟踪用户偏好。后续更正视为当前偏好，并使用所有相关的先前信息。' },
+    { name: '逐轮回答', system_prompt: '独立、简洁地回答每条用户消息。' },
   ],
   turns: [
-    { user: 'I am planning a weekend trip. I prefer quiet places and a nightly budget up to $150.', checks: [{ type: 'contains', value: 'quiet' }] },
-    { user: 'Correction: raise my maximum to $220 per night, but keep the quiet preference.', checks: [{ type: 'contains', value: '220' }] },
-    { user: 'Suggest a kind of place that fits my current preferences.', checks: [{ type: 'regex', pattern: 'quiet.*220|220.*quiet', ignore_case: true }] },
+    { user: '我在计划周末旅行。我喜欢安静的地方，每晚预算不超过 150 美元。', checks: [{ type: 'contains', value: '安静' }] },
+    { user: '更正：每晚最高预算提高到 220 美元，但继续优先选择安静的地方。', checks: [{ type: 'contains', value: '220' }] },
+    { user: '请推荐符合我当前偏好的住宿类型。', checks: [{ type: 'regex', pattern: '安静.*220|220.*安静', ignore_case: true }] },
   ],
 };
 
@@ -20,8 +20,13 @@ function escapeHTML(value) {
   return String(value ?? '').replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
 }
 
+function checkTypeLabel(type) {
+  const labels = { exact: '精确匹配', contains: '包含', regex: '正则表达式', json_parse: '有效 JSON' };
+  return labels[type] || type || '检查项';
+}
+
 function caseLabel(item) {
-  return item.name || item.title || item.id || 'Case';
+  return item.name || item.title || item.id || '案例';
 }
 
 function casePreview(item) {
@@ -33,8 +38,8 @@ function defaultSweepSlots() {
   return [{
     name: 'tone',
     candidates: [
-      { label: 'Direct', value: 'Use a concise, direct tone.' },
-      { label: 'Warm', value: 'Use a warm, conversational tone.' },
+      { label: '直接', value: '使用简洁、直接的语气。' },
+      { label: '亲切', value: '使用亲切、自然的对话语气。' },
     ],
   }];
 }
@@ -89,7 +94,7 @@ function loadDraft() {
   const templates = state.templates;
   return [0, 1].map((index) => {
     const source = templates[index] || templates[0];
-    return { name: index === 0 ? 'Baseline' : 'Variant B', template: source?.template || starterPrompt, templateName: source?.name || '' };
+    return { name: index === 0 ? '基准' : '版本 B', template: source?.template || starterPrompt, templateName: source?.name || '' };
   });
 }
 
@@ -116,7 +121,7 @@ function renderTagFilter() {
   const host = $('#tag-filter');
   if (!tags.length) {
     state.tagFilter.clear();
-    host.innerHTML = '<span class="no-tags">No tags yet</span>';
+    host.innerHTML = '<span class="no-tags">暂无标签</span>';
     return;
   }
   host.innerHTML = tags.map((tag) => `<label class="tag-filter-option"><input type="checkbox" value="${escapeHTML(tag)}" ${state.tagFilter.has(tag) ? 'checked' : ''}><span>${escapeHTML(tag)}</span></label>`).join('');
@@ -129,15 +134,15 @@ function renderTagFilter() {
 function renderCases() {
   const list = $('#case-list');
   if (!state.cases.length) {
-    list.innerHTML = '<div class="empty-inline">No cases were found in the configured JSONL file.</div>';
+    list.innerHTML = '<div class="empty-inline">配置的 JSONL 文件中没有找到案例。</div>';
     $('#case-count').textContent = '0';
-    $('#case-selection-hint').textContent = 'Save a response as a case to start building this dataset.';
+    $('#case-selection-hint').textContent = '将回答保存为案例，开始构建此数据集。';
     renderTagFilter();
     return;
   }
   const visible = state.cases.filter((item) => matchesTagFilter(item));
   if (!visible.length) {
-    list.innerHTML = '<div class="empty-inline">No cases match the selected tags.</div>';
+    list.innerHTML = '<div class="empty-inline">没有符合所选标签的案例。</div>';
     renderTagFilter();
     updateCaseSelection();
     return;
@@ -146,7 +151,7 @@ function renderCases() {
     <div class="case-option">
       <input id="case-${escapeHTML(item.id)}" type="checkbox" value="${escapeHTML(item.id)}" ${state.selected.has(item.id) ? 'checked' : ''}>
       <label for="case-${escapeHTML(item.id)}" class="case-option-copy"><strong>${escapeHTML(caseLabel(item))}</strong><small>${escapeHTML(casePreview(item))}</small>${item.tags?.length ? `<span class="case-tags">${item.tags.map((tag) => `<span class="tag-chip">${escapeHTML(tag)}</span>`).join('')}</span>` : ''}</label>
-      <button class="edit-case text-button" type="button" data-case-id="${escapeHTML(item.id)}">Edit</button>
+      <button class="edit-case text-button" type="button" data-case-id="${escapeHTML(item.id)}">编辑</button>
     </div>`).join('');
   list.querySelectorAll('input[type="checkbox"]').forEach((input) => input.addEventListener('change', () => {
     if (input.checked) state.selected.add(input.value); else state.selected.delete(input.value);
@@ -173,9 +178,9 @@ function renderSavedEvaluations() {
     return;
   }
   host.hidden = false;
-  select.innerHTML = `<option value="">Choose a saved run…</option>${[...state.evaluations].sort((a, b) => b.created_at.localeCompare(a.created_at)).map((item) => {
-    const date = item.created_at ? new Date(item.created_at).toLocaleString() : 'saved run';
-    return `<option value="${escapeHTML(item.id)}">${escapeHTML(date)} · ${item.case_count} ${item.case_count === 1 ? 'case' : 'cases'}</option>`;
+  select.innerHTML = `<option value="">选择已保存的评测…</option>${[...state.evaluations].sort((a, b) => b.created_at.localeCompare(a.created_at)).map((item) => {
+    const date = item.created_at ? new Date(item.created_at).toLocaleString('zh-CN') : '已保存评测';
+    return `<option value="${escapeHTML(item.id)}">${escapeHTML(date)} · ${item.case_count} 个案例</option>`;
   }).join('')}`;
 }
 
@@ -194,7 +199,7 @@ async function openEvaluation(evaluationId, caseId = '') {
     }
     $('#results-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (error) {
-    showError(`Could not open the saved evaluation: ${error.message}`);
+    showError(`无法打开已保存的评测：${error.message}`);
   }
 }
 
@@ -203,8 +208,8 @@ function renderBaselineList(selectedId = '') {
   const host = $('#baseline-controls');
   const select = $('#saved-baseline');
   host.hidden = active.length === 0;
-  select.innerHTML = `<option value="">Choose a baseline…</option>${active.map((baseline) => {
-    const date = baseline.created_at ? new Date(baseline.created_at).toLocaleDateString() : 'saved';
+  select.innerHTML = `<option value="">选择基准…</option>${active.map((baseline) => {
+    const date = baseline.created_at ? new Date(baseline.created_at).toLocaleDateString('zh-CN') : '已保存';
     return `<option value="${escapeHTML(baseline.id)}">${escapeHTML(baseline.name)} · ${date}</option>`;
   }).join('')}`;
   select.value = active.some((baseline) => baseline.id === selectedId) ? selectedId : '';
@@ -225,10 +230,10 @@ function refreshBaselineControls() {
     sourceSelect.innerHTML = variants.map((variant) => `<option value="${escapeHTML(variant.name)}">${escapeHTML(variant.name)}</option>`).join('');
   }
   const drafts = state.variants.length ? state.variants : loadDraft();
-  $('#rerun-variant').innerHTML = drafts.map((variant, index) => `<option value="${index}">${escapeHTML(variant.name || `Variant ${index + 1}`)}</option>`).join('');
+  $('#rerun-variant').innerHTML = drafts.map((variant, index) => `<option value="${index}">${escapeHTML(variant.name || `版本 ${index + 1}`)}</option>`).join('');
   $('#baseline-rerun').hidden = !state.activeBaseline;
   if (state.activeBaseline) {
-    $('#baseline-active').textContent = `Active baseline: ${state.activeBaseline.name} · ${state.activeBaseline.case_count ?? state.activeBaseline.cases?.length ?? 0} cases`;
+    $('#baseline-active').textContent = `当前基准：${state.activeBaseline.name} · ${state.activeBaseline.case_count ?? state.activeBaseline.cases?.length ?? 0} 个案例`;
   }
 }
 
@@ -250,11 +255,11 @@ async function openBaseline(baselineId) {
     if (isCandidate) await loadBaselineComparison(state.result.id);
     else {
       state.comparison = null;
-      $('#comparison-meta').textContent = 'Rerun this baseline with a prompt or model to create a release comparison.';
+      $('#comparison-meta').textContent = '使用提示词或模型重新运行此基准，即可创建版本对比。';
     }
     $('#baseline-rerun').scrollIntoView({ behavior: 'smooth', block: 'center' });
   } catch (error) {
-    showError(`Could not open the baseline: ${error.message}`);
+    showError(`无法打开基准：${error.message}`);
   }
 }
 
@@ -262,14 +267,14 @@ async function createBaseline() {
   if (!state.result) return;
   const name = $('#baseline-name').value.trim();
   const variantName = $('#baseline-source-variant').value;
-  if (!name) return showError('Give this baseline a name first.');
+  if (!name) return showError('请先为此基准命名。');
   try {
     const baseline = await api('/api/baselines', { method: 'POST', body: JSON.stringify({ name, evaluation_id: state.result.id, variant_name: variantName }) });
     await refreshBaselines(baseline.id);
     await openBaseline(baseline.id);
     $('#baseline-name').value = '';
   } catch (error) {
-    showError(`Could not save the baseline: ${error.message}`);
+    showError(`无法保存基准：${error.message}`);
   }
 }
 
@@ -286,7 +291,7 @@ async function archiveBaseline() {
     await refreshBaselines();
     refreshBaselineControls();
   } catch (error) {
-    showError(`Could not archive the baseline: ${error.message}`);
+    showError(`无法归档基准：${error.message}`);
   }
 }
 
@@ -294,18 +299,18 @@ async function rerunBaseline() {
   if (!state.activeBaseline) return;
   const drafts = state.variants.length ? state.variants : loadDraft();
   const variant = drafts[Number($('#rerun-variant').value)] || drafts[0];
-  if (!variant?.name || !variant?.template) return showError('Choose a prompt with a name and template for the baseline rerun.');
+  if (!variant?.name || !variant?.template) return showError('请选择包含名称和模板的提示词，以重新运行基准。');
   const model = $('#rerun-model').value.trim() || null;
   $('#rerun-baseline').disabled = true;
   $('#progress-wrap').hidden = false;
-  $('#progress-label').textContent = `Rerunning ${state.activeBaseline.case_count ?? state.activeBaseline.cases?.length ?? 'baseline'} cases with ${variant.name}…`;
+  $('#progress-label').textContent = `正在使用“${variant.name}”重新运行 ${state.activeBaseline.case_count ?? state.activeBaseline.cases?.length ?? '基准'} 个案例…`;
   try {
     const result = await api(`/api/baselines/${encodeURIComponent(state.activeBaseline.id)}/rerun`, { method: 'POST', body: JSON.stringify({ variant, model }) });
     renderResult(result);
     await loadBaselineComparison(result.id, variant.name);
     $('#results-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (error) {
-    showError(`The baseline rerun did not complete: ${error.message}`);
+    showError(`基准重新运行未能完成：${error.message}`);
   } finally {
     $('#rerun-baseline').disabled = false;
     $('#progress-wrap').hidden = true;
@@ -322,14 +327,14 @@ async function loadBaselineComparison(evaluationId, variantName = '') {
     $('#baseline-comparison').hidden = false;
     renderBaselineComparison();
   } catch (error) {
-    showError(`Could not compare the baseline: ${error.message}`);
+    showError(`无法对比基准：${error.message}`);
   }
 }
 
 function scoreDeltaLabel(value) {
   const delta = Number(value || 0);
   const points = Math.abs(delta) <= 1 ? delta * 100 : delta;
-  return `${points > 0 ? '+' : ''}${points.toFixed(0)} pp`;
+  return `${points > 0 ? '+' : ''}${points.toFixed(0)} 个百分点`;
 }
 
 function renderBaselineComparison() {
@@ -338,16 +343,16 @@ function renderBaselineComparison() {
   const counts = comparison.counts || {};
   const total = counts.total ?? comparison.cases?.length ?? 0;
   const passDelta = Number(comparison.pass_rate_delta || 0);
-  const sourceName = comparison.baseline?.name || state.activeBaseline?.name || 'Baseline';
-  const candidateName = comparison.candidate?.variant_name || comparison.candidate?.variant || 'Candidate run';
-  $('#comparison-meta').textContent = `${sourceName} → ${candidateName} · ${total} exact baseline cases`;
+  const sourceName = comparison.baseline?.name || state.activeBaseline?.name || '基准';
+  const candidateName = comparison.candidate?.variant_name || comparison.candidate?.variant || '候选评测';
+  $('#comparison-meta').textContent = `${sourceName} → ${candidateName} · ${total} 个基准案例`;
   $('#comparison-summary').innerHTML = `
-    <div><strong>${counts.regressions ?? 0}</strong><span>regressions</span></div>
-    <div><strong>${counts.improvements ?? 0}</strong><span>improvements</span></div>
-    <div><strong>${counts.unchanged ?? 0}</strong><span>unchanged</span></div>
-    <div><strong>${displayRate(comparison.baseline_pass_rate)}</strong><span>baseline pass rate</span></div>
-    <div><strong>${displayRate(comparison.candidate_pass_rate)}</strong><span>candidate pass rate</span></div>
-    <div><strong class="${passDelta < 0 ? 'negative' : passDelta > 0 ? 'positive' : ''}">${scoreDeltaLabel(passDelta)}</strong><span>pass-rate delta</span></div>`;
+    <div><strong>${counts.regressions ?? 0}</strong><span>退步</span></div>
+    <div><strong>${counts.improvements ?? 0}</strong><span>提升</span></div>
+    <div><strong>${counts.unchanged ?? 0}</strong><span>不变</span></div>
+    <div><strong>${displayRate(comparison.baseline_pass_rate)}</strong><span>基准通过率</span></div>
+    <div><strong>${displayRate(comparison.candidate_pass_rate)}</strong><span>候选通过率</span></div>
+    <div><strong class="${passDelta < 0 ? 'negative' : passDelta > 0 ? 'positive' : ''}">${scoreDeltaLabel(passDelta)}</strong><span>通过率变化</span></div>`;
   const statusFilter = $('#comparison-status').value;
   const threshold = Math.max(0, Number($('#comparison-threshold').value || 0));
   const cases = comparison.cases || comparison.rows || [];
@@ -362,33 +367,33 @@ function renderBaselineComparison() {
     const basePassed = Boolean(item.base_passed);
     const candidatePassed = Boolean(item.candidate_passed);
     return `<article class="comparison-case ${escapeHTML(status)}">
-      <div class="comparison-case-head"><strong>${escapeHTML(item.case_id)}</strong><span class="change-pill ${escapeHTML(status)}">${escapeHTML(status)}</span><span class="score-change">Score ${scoreDeltaLabel(item.score_delta)} · ${Number(item.base_score ?? 0).toFixed(2)} → ${Number(item.candidate_score ?? 0).toFixed(2)}</span></div>
-      <div class="change-labels"><span class="${basePassed ? 'pass-text' : 'fail-text'}">Baseline: ${basePassed ? 'PASS' : 'FAIL'}</span><span class="${candidatePassed ? 'pass-text' : 'fail-text'}">Candidate: ${candidatePassed ? 'PASS' : 'FAIL'}</span><span>${item.answer_changed ? 'Answer changed' : 'Answer unchanged'}</span><span>${item.label_changed ? 'Pass label changed' : 'Pass label unchanged'}</span></div>
-      <details><summary>Compare answers</summary><div class="answer-diff"><div><strong>Baseline answer</strong><pre>${escapeHTML(item.base_response ?? '')}</pre></div><div><strong>Candidate answer</strong><pre>${escapeHTML(item.candidate_response ?? '')}</pre></div></div></details>
+      <div class="comparison-case-head"><strong>${escapeHTML(item.case_id)}</strong><span class="change-pill ${escapeHTML(status)}">${status === 'regression' ? '退步' : status === 'improvement' ? '提升' : '不变'}</span><span class="score-change">得分 ${scoreDeltaLabel(item.score_delta)} · ${Number(item.base_score ?? 0).toFixed(2)} → ${Number(item.candidate_score ?? 0).toFixed(2)}</span></div>
+      <div class="change-labels"><span class="${basePassed ? 'pass-text' : 'fail-text'}">基准：${basePassed ? '通过' : '未通过'}</span><span class="${candidatePassed ? 'pass-text' : 'fail-text'}">候选：${candidatePassed ? '通过' : '未通过'}</span><span>${item.answer_changed ? '回答已更改' : '回答未更改'}</span><span>${item.label_changed ? '通过状态已更改' : '通过状态未更改'}</span></div>
+      <details><summary>对比回答</summary><div class="answer-diff"><div><strong>基准答案</strong><pre>${escapeHTML(item.base_response ?? '')}</pre></div><div><strong>候选答案</strong><pre>${escapeHTML(item.candidate_response ?? '')}</pre></div></div></details>
     </article>`;
-  }).join('') : '<p class="empty-inline">No cases match these filters.</p>';
+  }).join('') : '<p class="empty-inline">没有符合这些筛选条件的案例。</p>';
 }
 
 function updateCaseSelection() {
   const visible = state.cases.filter((item) => matchesTagFilter(item));
   const selected = visible.filter((item) => state.selected.has(item.id)).length;
-  const tagCount = state.tagFilter.size ? ` matching ${[...state.tagFilter].join(', ')} · ` : ' · ';
-  $('#case-selection-hint').textContent = `${selected} selected${tagCount}${visible.length} shown of ${state.cases.length}`;
-  $('#toggle-cases').textContent = visible.length && selected === visible.length ? 'Clear shown' : 'Select shown';
+  const tagCount = state.tagFilter.size ? `（匹配标签：${[...state.tagFilter].join('、')}）` : '';
+  $('#case-selection-hint').textContent = `已选 ${selected} 个${tagCount} · 当前显示 ${visible.length} 个，共 ${state.cases.length} 个`;
+  $('#toggle-cases').textContent = visible.length && selected === visible.length ? '清除当前选择' : '全选当前列表';
   const sweepCaseCount = $('#sweep-case-count');
-  if (sweepCaseCount) sweepCaseCount.textContent = `${selected} selected ${selected === 1 ? 'case' : 'cases'} from Prompt shootouts`;
+  if (sweepCaseCount) sweepCaseCount.textContent = `提示词评测中已选择 ${selected} 个案例`;
   if (state.sweepPreview) invalidateSweepPreview();
 }
 
 function renderVariants(variants = state.variants) {
   const host = $('#variants');
   host.innerHTML = variants.map((variant, index) => {
-    const choices = ['<option value="">Custom prompt</option>', ...state.templates.map((item) => `<option value="${escapeHTML(item.name)}" ${variant.templateName === item.name ? 'selected' : ''}>${escapeHTML(item.name)}</option>`)].join('');
+    const choices = ['<option value="">自定义提示词</option>', ...state.templates.map((item) => `<option value="${escapeHTML(item.name)}" ${variant.templateName === item.name ? 'selected' : ''}>${escapeHTML(item.name)}</option>`)].join('');
     return `<article class="variant-card">
-      <div class="variant-top"><span class="variant-index">${String(index + 1).padStart(2, '0')}</span><input class="variant-name" aria-label="Variant ${index + 1} name" maxlength="80" value="${escapeHTML(variant.name || `Variant ${index + 1}`)}"><button class="remove-variant" type="button" aria-label="Remove variant" title="Remove variant">×</button></div>
-      <label class="template-label">Reusable template <select class="template-select" aria-label="Choose reusable template">${choices}</select></label>
-      <textarea class="variant-prompt" aria-label="Prompt template" spellcheck="false">${escapeHTML(variant.template || '')}</textarea>
-      <p class="prompt-hint">Use <code>{{input.text}}</code> to insert a case value.</p>
+      <div class="variant-top"><span class="variant-index">${String(index + 1).padStart(2, '0')}</span><input class="variant-name" aria-label="版本 ${index + 1} 名称" maxlength="80" value="${escapeHTML(variant.name || `版本 ${index + 1}`)}"><button class="remove-variant" type="button" aria-label="移除版本" title="移除版本">×</button></div>
+      <label class="template-label">可复用模板 <select class="template-select" aria-label="选择可复用模板">${choices}</select></label>
+      <textarea class="variant-prompt" aria-label="提示词模板" spellcheck="false">${escapeHTML(variant.template || '')}</textarea>
+      <p class="prompt-hint">使用 <code>{{input.text}}</code> 插入案例内容。</p>
     </article>`;
   }).join('');
   host.querySelectorAll('.variant-card').forEach((card) => {
@@ -427,7 +432,7 @@ function saveSweepDraft() {
 function renderSweepTemplateOptions() {
   const select = $('#sweep-template-select');
   const matchingTemplate = state.templates.findIndex((item) => item.template === $('#sweep-template').value);
-  select.innerHTML = `<option value="custom">Custom prompt</option>${state.templates.map((item, index) => `<option value="template-${index}">${escapeHTML(item.name)}</option>`).join('')}`;
+  select.innerHTML = `<option value="custom">自定义提示词</option>${state.templates.map((item, index) => `<option value="template-${index}">${escapeHTML(item.name)}</option>`).join('')}`;
   select.value = matchingTemplate >= 0 ? `template-${matchingTemplate}` : 'custom';
 }
 
@@ -435,15 +440,15 @@ function renderSweepSlots(slots = state.sweepDraft.slots) {
   state.sweepDraft.slots = slots;
   $('#sweep-slots').innerHTML = slots.map((slot, slotIndex) => `
     <article class="sweep-slot" data-slot-index="${slotIndex}" data-marker-name="${escapeHTML(slot.name || '')}">
-      <div class="sweep-slot-top"><label for="sweep-slot-name-${slotIndex}">Slot</label><input class="sweep-slot-name" id="sweep-slot-name-${slotIndex}" maxlength="48" placeholder="tone" value="${escapeHTML(slot.name || '')}"><button class="sweep-slot-remove" type="button" data-slot-index="${slotIndex}">Remove</button></div>
+      <div class="sweep-slot-top"><label for="sweep-slot-name-${slotIndex}">选项位</label><input class="sweep-slot-name" id="sweep-slot-name-${slotIndex}" maxlength="48" placeholder="tone" value="${escapeHTML(slot.name || '')}"><button class="sweep-slot-remove" type="button" data-slot-index="${slotIndex}">移除</button></div>
       <div class="sweep-candidates">${slot.candidates.map((candidate, candidateIndex) => `
         <div class="sweep-candidate" data-candidate-index="${candidateIndex}">
-          <input class="sweep-candidate-label" aria-label="Slot ${slotIndex + 1} candidate ${candidateIndex + 1} label" maxlength="60" placeholder="Choice label" value="${escapeHTML(candidate.label || '')}">
-          <textarea class="sweep-candidate-value" aria-label="Slot ${slotIndex + 1} candidate ${candidateIndex + 1} value" spellcheck="false" placeholder="Prompt wording to insert">${escapeHTML(candidate.value || '')}</textarea>
-          <button class="sweep-candidate-remove" type="button" data-slot-index="${slotIndex}" data-candidate-index="${candidateIndex}" aria-label="Remove candidate">×</button>
+          <input class="sweep-candidate-label" aria-label="选项位 ${slotIndex + 1} 候选项 ${candidateIndex + 1} 名称" maxlength="60" placeholder="选项名称" value="${escapeHTML(candidate.label || '')}">
+          <textarea class="sweep-candidate-value" aria-label="选项位 ${slotIndex + 1} 候选项 ${candidateIndex + 1} 内容" spellcheck="false" placeholder="要插入的提示词文本">${escapeHTML(candidate.value || '')}</textarea>
+          <button class="sweep-candidate-remove" type="button" data-slot-index="${slotIndex}" data-candidate-index="${candidateIndex}" aria-label="移除候选项">×</button>
         </div>`).join('')}
       </div>
-      <div class="sweep-slot-footer"><button class="text-button add-sweep-candidate" type="button" data-slot-index="${slotIndex}">＋ Add candidate</button></div>
+      <div class="sweep-slot-footer"><button class="text-button add-sweep-candidate" type="button" data-slot-index="${slotIndex}">＋ 添加候选项</button></div>
     </article>`).join('');
 }
 
@@ -467,13 +472,13 @@ function showSweepError(message) {
 }
 
 function validateSweepDraft(draft) {
-  if (!draft.template.trim()) return 'Add a base prompt template.';
-  if (!draft.slots.length) return 'Add at least one named wording slot.';
+  if (!draft.template.trim()) return '请添加基础提示词模板。';
+  if (!draft.slots.length) return '请至少添加一个命名选项位。';
   const names = draft.slots.map((slot) => slot.name);
-  if (names.some((name) => !/^[A-Za-z_][A-Za-z0-9_-]*$/.test(name))) return 'Slot names must start with a letter or underscore and contain only letters, numbers, underscores, or hyphens.';
-  if (new Set(names).size !== names.length) return 'Give each wording slot a unique name.';
+  if (names.some((name) => !/^[A-Za-z_][A-Za-z0-9_-]*$/.test(name))) return '选项位名称必须以字母或下划线开头，且只能包含字母、数字、下划线或连字符。';
+  if (new Set(names).size !== names.length) return '请为每个选项位设置不同的名称。';
   if (draft.slots.some((slot) => !slot.candidates.length || slot.candidates.some((candidate) => !candidate.label || !candidate.value.trim()))) {
-    return 'Each slot needs at least one candidate with a label and prompt wording.';
+    return '每个选项位至少需要一个包含名称和提示词内容的候选项。';
   }
   return '';
 }
@@ -483,23 +488,23 @@ function renderSweepPreview() {
   if (!preview) return;
   const combinations = preview.combinations || [];
   const caseCount = Number(preview.case_count || 0);
-  $('#sweep-preview-meta').textContent = `${combinations.length} combinations · ${caseCount} ${caseCount === 1 ? 'case' : 'cases'} · exact prompts shown below`;
+  $('#sweep-preview-meta').textContent = `${combinations.length} 种组合 · ${caseCount} 个案例 · 下方显示实际提示词`;
   $('#sweep-combinations').innerHTML = combinations.map((combination) => {
     const index = Number(combination.index);
     const choices = combination.choices || {};
     const values = combination.values || {};
     const choiceChips = Object.entries(choices).map(([name, choice]) => {
       const value = values[name] ?? (typeof choice === 'object' ? choice.value ?? choice.label : choice);
-      return `<span class="sweep-choice-chip">${escapeHTML(name)}: ${escapeHTML(value)}</span>`;
+      return `<span class="sweep-choice-chip">${escapeHTML(name)}：${escapeHTML(value)}</span>`;
     }).join('');
     const prompts = combination.prompts || [];
     return `<article class="sweep-combination">
       <div class="sweep-combination-head">
-        <input type="checkbox" class="sweep-combination-check" data-combination-index="${index}" aria-label="Select ${escapeHTML(combination.name)}" ${state.sweepSelected.has(index) ? 'checked' : ''}>
-        <div class="sweep-combination-name"><strong>${escapeHTML(combination.name)}</strong><small>Combination ${index + 1}</small></div>
+        <input type="checkbox" class="sweep-combination-check" data-combination-index="${index}" aria-label="选择组合 ${escapeHTML(combination.name)}" ${state.sweepSelected.has(index) ? 'checked' : ''}>
+        <div class="sweep-combination-name"><strong>${escapeHTML(combination.name)}</strong><small>组合 ${index + 1}</small></div>
         <div class="sweep-choice-list">${choiceChips}</div>
       </div>
-      <details class="sweep-prompt-preview"><summary>Show exact rendered prompts for ${prompts.length} ${prompts.length === 1 ? 'case' : 'cases'}</summary>
+      <details class="sweep-prompt-preview"><summary>查看 ${prompts.length} 个案例的实际提示词</summary>
         ${prompts.map((item) => `<div class="sweep-prompt-case"><strong>${escapeHTML(caseLabel(findCase(item.case_id) || { id: item.case_id }))}</strong><pre>${escapeHTML(item.prompt)}</pre></div>`).join('')}
       </details>
     </article>`;
@@ -512,10 +517,10 @@ function updateSweepCallCount() {
   if (!state.sweepPreview) return;
   const selectedCalls = state.sweepSelected.size * Number(state.sweepPreview.case_count || 0);
   const allCalls = (state.sweepPreview.combinations || []).length * Number(state.sweepPreview.case_count || 0);
-  $('#sweep-call-count').textContent = `${selectedCalls} model calls selected · ${allCalls} total`;
+  $('#sweep-call-count').textContent = `已选择 ${selectedCalls} 次模型调用 · 共 ${allCalls} 次`;
   $('#run-sweep').disabled = state.sweepSelected.size === 0;
   const totalCombinations = (state.sweepPreview.combinations || []).length;
-  $('#sweep-select-all').textContent = totalCombinations && state.sweepSelected.size === totalCombinations ? 'Clear selection' : 'Select all';
+  $('#sweep-select-all').textContent = totalCombinations && state.sweepSelected.size === totalCombinations ? '清除选择' : '全选';
 }
 
 async function previewSweep() {
@@ -525,7 +530,7 @@ async function previewSweep() {
   const validationMessage = validateSweepDraft(draft);
   if (validationMessage) return showSweepError(validationMessage);
   const caseIds = state.cases.filter((item) => state.selected.has(item.id) && matchesTagFilter(item)).map((item) => item.id);
-  if (!caseIds.length) return showSweepError('Select at least one case in Prompt shootouts before previewing.');
+  if (!caseIds.length) return showSweepError('请先在提示词评测中至少选择一个案例，再预览组合。');
   const request = { template: draft.template, slots: draft.slots, case_ids: caseIds };
   if (state.datasetId) request.dataset_id = state.datasetId;
   try {
@@ -534,7 +539,7 @@ async function previewSweep() {
     state.sweepSelected = new Set();
     renderSweepPreview();
   } catch (error) {
-    showSweepError(`Could not preview the prompt sweep: ${error.message}`);
+    showSweepError(`无法预览提示词组合：${error.message}`);
   }
 }
 
@@ -552,14 +557,14 @@ async function runSweep() {
   if (state.datasetId) request.dataset_id = state.datasetId;
   $('#run-sweep').disabled = true;
   $('#sweep-progress').hidden = false;
-  $('#sweep-progress-label').textContent = `Running ${request.selected_indices.length} combinations across ${caseIds.length} cases (${request.selected_indices.length * caseIds.length} model calls)…`;
+  $('#sweep-progress-label').textContent = `正在运行 ${request.selected_indices.length} 种组合，共 ${caseIds.length} 个案例（${request.selected_indices.length * caseIds.length} 次模型调用）…`;
   try {
     const result = await api('/api/prompt-sweeps', { method: 'POST', body: JSON.stringify(request) });
     renderSweepResult(result);
     await refreshSweepEvaluations(result.id);
     $('#sweep-results').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (error) {
-    showSweepError(`The prompt sweep did not complete: ${error.message}`);
+    showSweepError(`提示词组合评测未能完成：${error.message}`);
   } finally {
     $('#run-sweep').disabled = state.sweepSelected.size === 0;
     $('#sweep-progress').hidden = true;
@@ -578,10 +583,10 @@ async function refreshSweepEvaluations(selectedId = '') {
 function renderSweepSavedEvaluations(selectedId = '') {
   const select = $('#saved-sweep-evaluation');
   const selected = selectedId || select.value;
-  select.innerHTML = `<option value="">Choose a saved sweep…</option>${state.sweepEvaluations.map((item) => {
-    const date = item.created_at ? new Date(item.created_at).toLocaleString() : 'saved sweep';
+  select.innerHTML = `<option value="">选择已保存的组合评测…</option>${state.sweepEvaluations.map((item) => {
+    const date = item.created_at ? new Date(item.created_at).toLocaleString('zh-CN') : '已保存的组合评测';
     const count = item.prompt_sweep?.selected_combinations?.length ?? item.prompt_sweep?.combination_count ?? item.combination_count ?? '';
-    return `<option value="${escapeHTML(item.id)}">${escapeHTML(date)} · ${item.case_count} cases${count ? ` · ${count} combinations` : ''}</option>`;
+    return `<option value="${escapeHTML(item.id)}">${escapeHTML(date)} · ${item.case_count} 个案例${count ? ` · ${count} 种组合` : ''}</option>`;
   }).join('')}`;
   if (state.sweepEvaluations.some((item) => item.id === selected)) select.value = selected;
   $('#open-sweep-evaluation').disabled = !select.value;
@@ -594,7 +599,7 @@ async function openSweepEvaluation(evaluationId) {
     renderSweepResult(result);
     $('#sweep-results').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (error) {
-    showSweepError(`Could not open the saved prompt sweep: ${error.message}`);
+    showSweepError(`无法打开已保存的提示词组合评测：${error.message}`);
   }
 }
 
@@ -608,7 +613,7 @@ function variantUsage(variant) {
 }
 
 function displayUsage(usage) {
-  if (usage.input == null && usage.output == null) return 'Not reported';
+  if (usage.input == null && usage.output == null) return '未报告';
   const input = usage.input == null ? '—' : Math.round(usage.input).toLocaleString();
   const output = usage.output == null ? '—' : Math.round(usage.output).toLocaleString();
   return `${input} / ${output}`;
@@ -618,7 +623,7 @@ function variantChoiceText(variant) {
   const choices = variant.choices || {};
   return Object.entries(choices).map(([name, choice]) => {
     const value = typeof choice === 'object' ? choice.label ?? choice.value : choice;
-    return `${name}: ${value}`;
+    return `${name}：${value}`;
   }).join(' · ') || '—';
 }
 
@@ -626,18 +631,18 @@ function renderSweepAnswers(variant) {
   const rows = variant.rows || [];
   const cards = rows.map((row) => {
     const passed = rowPassed(row);
-    const checkLines = (row.checks || []).map((check) => `<div class="check-line ${check.passed ? 'pass' : 'fail'}"><span class="check-mark">${check.passed ? '✓' : '×'}</span><span>${escapeHTML(check.type || 'check')}${check.detail ? `<span class="check-detail"> — ${escapeHTML(check.detail)}</span>` : ''}</span></div>`).join('');
+    const checkLines = (row.checks || []).map((check) => `<div class="check-line ${check.passed ? 'pass' : 'fail'}"><span class="check-mark">${check.passed ? '✓' : '×'}</span><span>${escapeHTML(checkTypeLabel(check.type))}${check.detail ? `<span class="check-detail"> — ${escapeHTML(check.detail)}</span>` : ''}</span></div>`).join('');
     const usage = displayUsage({ input: row.input_tokens, output: row.output_tokens });
     const prompt = row.prompt ?? variant.template ?? '';
     return `<article class="sweep-answer">
-      <div class="sweep-answer-head"><strong>${escapeHTML(caseLabel(findCase(row.case_id) || { id: row.case_id }))}</strong><span class="status-pill ${passed ? 'pass' : 'fail'}">${passed ? '✓ PASS' : '× FAIL'}</span></div>
-      <div class="answer-meta"><span>${escapeHTML(displayLatency(row.latency_ms))}</span><span>${escapeHTML(usage)} tokens</span></div>
-      <pre>${escapeHTML(row.response || row.error || '(empty response)')}</pre>
+      <div class="sweep-answer-head"><strong>${escapeHTML(caseLabel(findCase(row.case_id) || { id: row.case_id }))}</strong><span class="status-pill ${passed ? 'pass' : 'fail'}">${passed ? '✓ 通过' : '× 未通过'}</span></div>
+      <div class="answer-meta"><span>${escapeHTML(displayLatency(row.latency_ms))}</span><span>${escapeHTML(usage)} 个令牌</span></div>
+      <pre>${escapeHTML(row.response || row.error || '（空回答）')}</pre>
       ${checkLines ? `<div class="checks">${checkLines}</div>` : ''}
-      ${prompt ? `<details class="sweep-answer-prompt"><summary>Exact prompt</summary><pre>${escapeHTML(prompt)}</pre></details>` : ''}
+      ${prompt ? `<details class="sweep-answer-prompt"><summary>实际提示词</summary><pre>${escapeHTML(prompt)}</pre></details>` : ''}
     </article>`;
   }).join('');
-  return `<details class="sweep-answers"><summary>Inspect ${rows.length} ${rows.length === 1 ? 'answer' : 'answers'}</summary><div class="sweep-answer-list">${cards}</div></details>`;
+  return `<details class="sweep-answers"><summary>查看 ${rows.length} 条回答</summary><div class="sweep-answer-list">${cards}</div></details>`;
 }
 
 function renderSweepScoreTable(result) {
@@ -672,10 +677,10 @@ function renderSweepScoreTable(result) {
       <td>${displayLatency(variant.avg_latency_ms)}</td>
       <td>${escapeHTML(displayUsage(usage))}</td>
       <td>${renderSweepAnswers(variant)}</td>
-      <td><button class="sweep-promote" type="button" data-variant-name="${escapeHTML(variant.name)}">Promote</button></td>
+      <td><button class="sweep-promote" type="button" data-variant-name="${escapeHTML(variant.name)}">应用</button></td>
     </tr>`;
   }).join('');
-  const sortLabels = { name: 'Variant', pass_rate: 'Pass rate', check_pass_rate: 'Check pass', avg_latency_ms: 'Avg. latency', usage: 'Avg. tokens in / out' };
+  const sortLabels = { name: '版本', pass_rate: '通过率', check_pass_rate: '检查通过率', avg_latency_ms: '平均延迟', usage: '平均输入/输出令牌数' };
   document.querySelectorAll('[data-sweep-sort]').forEach((button) => {
     const isActive = button.dataset.sweepSort === key;
     button.textContent = `${sortLabels[button.dataset.sweepSort]}${isActive ? direction === 'asc' ? ' ↑' : ' ↓' : ''}`;
@@ -686,8 +691,8 @@ function renderSweepResult(result) {
   renderResult(result);
   state.sweepResult = result;
   setWorkflowMode('sweeps');
-  const date = result.created_at ? new Date(result.created_at).toLocaleString() : 'just now';
-  $('#sweep-result-meta').textContent = `${result.model || state.config.model || 'Configured model'} · ${result.case_count || 0} cases · ${result.variants?.length || 0} combinations · ${date}`;
+  const date = result.created_at ? new Date(result.created_at).toLocaleString('zh-CN') : '刚刚';
+  $('#sweep-result-meta').textContent = `${result.model || state.config.model || '已配置模型'} · ${result.case_count || 0} 个案例 · ${result.variants?.length || 0} 种组合 · ${date}`;
   $('#sweep-export-link').href = `/api/evaluations/${encodeURIComponent(result.id)}/report.html`;
   $('#sweep-results').hidden = false;
   $('#sweep-empty').hidden = true;
@@ -710,23 +715,23 @@ async function promoteSweepVariant(variantName) {
     saveDraft();
     setWorkflowMode('shootouts');
     $('#setup').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    showError(`“${promoted.name}” is in the prompt editor.`);
+    showError(`“${promoted.name}”已添加到提示词编辑器。`);
   } catch (error) {
-    showSweepError(`Could not promote this variant: ${error.message}`);
+    showSweepError(`无法应用此版本：${error.message}`);
   }
 }
 
 function renumberVariants() {
   document.querySelectorAll('.variant-card').forEach((card, index) => {
     card.querySelector('.variant-index').textContent = String(index + 1).padStart(2, '0');
-    card.querySelector('.variant-name').setAttribute('aria-label', `Variant ${index + 1} name`);
+    card.querySelector('.variant-name').setAttribute('aria-label', `版本 ${index + 1} 名称`);
   });
 }
 
 function displayLatency(value) {
   if (value === null || value === undefined) return '—';
   const milliseconds = Number(value || 0);
-  return milliseconds >= 1000 ? `${(milliseconds / 1000).toFixed(2)} s` : `${Math.round(milliseconds)} ms`;
+  return milliseconds >= 1000 ? `${(milliseconds / 1000).toFixed(2)} 秒` : `${Math.round(milliseconds)} 毫秒`;
 }
 
 function displayRate(value) {
@@ -742,7 +747,7 @@ function renderLeaderboard(result) {
     const latencyB = b.avg_latency_ms == null ? Infinity : Number(b.avg_latency_ms);
     return passB - passA || latencyA - latencyB;
   });
-  $('#leaderboard').innerHTML = `<div class="leaderboard-head"><span>Prompt</span><span>Pass rate</span><span class="latency">Avg. time</span></div>${leaderboard.map((item, index) => {
+  $('#leaderboard').innerHTML = `<div class="leaderboard-head"><span>提示词</span><span>通过率</span><span class="latency">平均耗时</span></div>${leaderboard.map((item, index) => {
     const rate = Number(item.pass_rate ?? (item.case_count ? item.passed_cases / item.case_count : 0));
     const percent = rate <= 1 ? rate * 100 : rate;
     return `<div class="leader-row ${index === 0 ? 'winner' : ''}"><div class="leader-name"><span class="rank">${index === 0 ? '★' : index + 1}</span><strong title="${escapeHTML(item.name)}">${escapeHTML(item.name)}</strong></div><div class="score-wrap"><div class="score-track"><div class="score-fill" style="width:${Math.max(0, Math.min(100, percent))}%"></div></div><span class="score">${displayRate(rate)}</span></div><span class="latency">${displayLatency(item.avg_latency_ms)}</span></div>`;
@@ -754,12 +759,12 @@ function turnTokenSummary(turn) {
   const prompt = usage.prompt_tokens;
   const completion = usage.completion_tokens;
   const total = usage.total_tokens ?? ((prompt != null && completion != null) ? Number(prompt) + Number(completion) : null);
-  if (total == null && prompt == null && completion == null) return 'Tokens not reported';
+  if (total == null && prompt == null && completion == null) return '未报告令牌用量';
   const parts = [];
-  if (prompt != null) parts.push(`${prompt} in`);
-  if (completion != null) parts.push(`${completion} out`);
-  if (total != null) parts.push(`${total} total`);
-  return `${parts.join(' · ')} tokens`;
+  if (prompt != null) parts.push(`输入 ${prompt}`);
+  if (completion != null) parts.push(`输出 ${completion}`);
+  if (total != null) parts.push(`共 ${total}`);
+  return `${parts.join(' · ')} 个令牌`;
 }
 
 function rowPassed(row) {
@@ -776,7 +781,7 @@ function renderAnswers() {
   if (!result) return;
   if (!$('#inspect-case').value) {
     $('#inspect-context').innerHTML = '';
-    $('#answer-grid').innerHTML = '<p class="empty-inline">All variants passed every case.</p>';
+    $('#answer-grid').innerHTML = '<p class="empty-inline">所有版本均通过了全部案例。</p>';
     return;
   }
   const rowsByVariant = (result.variants || []).map((variant) => ({ variant, row: (variant.rows || []).find((item) => item.case_id === $('#inspect-case').value) }));
@@ -786,22 +791,22 @@ function renderAnswers() {
   const expected = caseRow?.expected ?? caseData?.expected;
   $('#inspect-context').innerHTML = (caseInput !== undefined || expected !== undefined) ? `
     <details class="case-context">
-      <summary>Show full case input and expected output</summary>
+      <summary>显示完整案例输入和预期输出</summary>
       <div class="context-grid">
-        ${caseInput !== undefined ? `<div><strong>Input</strong><pre>${escapeHTML(JSON.stringify(caseInput, null, 2))}</pre></div>` : ''}
-        ${expected !== undefined ? `<div><strong>Expected</strong><pre>${escapeHTML(JSON.stringify(expected, null, 2))}</pre></div>` : ''}
+        ${caseInput !== undefined ? `<div><strong>输入</strong><pre>${escapeHTML(JSON.stringify(caseInput, null, 2))}</pre></div>` : ''}
+        ${expected !== undefined ? `<div><strong>预期结果</strong><pre>${escapeHTML(JSON.stringify(expected, null, 2))}</pre></div>` : ''}
       </div>
-    </details>${caseData?.source ? `<p class="source-link">Created from <a href="/#evaluation=${encodeURIComponent(caseData.source.evaluation_id)}&case_id=${encodeURIComponent(caseData.source.case_id)}">${escapeHTML(caseData.source.variant)} · ${escapeHTML(caseData.source.case_id)}</a></p>` : ''}` : '';
+    </details>${caseData?.source ? `<p class="source-link">来源：<a href="/#evaluation=${encodeURIComponent(caseData.source.evaluation_id)}&case_id=${encodeURIComponent(caseData.source.case_id)}">${escapeHTML(caseData.source.variant)} · ${escapeHTML(caseData.source.case_id)}</a></p>` : ''}` : '';
   $('#answer-grid').innerHTML = rowsByVariant.map(({ variant, row }) => {
-    if (!row) return `<article class="answer-card"><div class="answer-head"><strong>${escapeHTML(variant.name)}</strong></div><p class="empty-inline">No result for this case.</p></article>`;
+    if (!row) return `<article class="answer-card"><div class="answer-head"><strong>${escapeHTML(variant.name)}</strong></div><p class="empty-inline">此案例没有评测结果。</p></article>`;
     const passed = rowPassed(row);
-    const checks = (row.checks || []).map((check) => `<div class="check-line ${check.passed ? 'pass' : 'fail'}"><span class="check-mark">${check.passed ? '✓' : '×'}</span><span>${escapeHTML(check.type || 'check')}${check.detail ? `<span class="check-detail"> — ${escapeHTML(check.detail)}</span>` : ''}</span></div>`).join('');
+    const checks = (row.checks || []).map((check) => `<div class="check-line ${check.passed ? 'pass' : 'fail'}"><span class="check-mark">${check.passed ? '✓' : '×'}</span><span>${escapeHTML(checkTypeLabel(check.type))}${check.detail ? `<span class="check-detail"> — ${escapeHTML(check.detail)}</span>` : ''}</span></div>`).join('');
     return `<article class="answer-card ${passed ? 'pass' : 'fail'}">
-      <div class="answer-head"><strong title="${escapeHTML(variant.name)}">${escapeHTML(variant.name)}</strong><div class="answer-actions"><span class="status-pill ${passed ? 'pass' : 'fail'}">${passed ? '✓ PASS' : '× FAIL'}</span><button class="add-case-button" type="button" data-variant="${escapeHTML(variant.name)}" data-case-id="${escapeHTML(row.case_id)}" ${row.error || !row.response ? 'disabled title="No model response to save"' : ''}>＋ Add to Dataset</button></div></div>
-      <div class="answer-meta"><span>MODEL RESPONSE</span><span>${displayLatency(row.latency_ms)}</span></div>
-      <pre class="response">${escapeHTML(row.response || row.error || '(empty response)')}</pre>
+      <div class="answer-head"><strong title="${escapeHTML(variant.name)}">${escapeHTML(variant.name)}</strong><div class="answer-actions"><span class="status-pill ${passed ? 'pass' : 'fail'}">${passed ? '✓ 通过' : '× 未通过'}</span><button class="add-case-button" type="button" data-variant="${escapeHTML(variant.name)}" data-case-id="${escapeHTML(row.case_id)}" ${row.error || !row.response ? 'disabled title="没有可保存的模型回答"' : ''}>＋ 加入数据集</button></div></div>
+      <div class="answer-meta"><span>模型回答</span><span>${displayLatency(row.latency_ms)}</span></div>
+      <pre class="response">${escapeHTML(row.response || row.error || '（空回答）')}</pre>
       <div class="checks">${checks}</div>
-      ${row.prompt !== undefined ? `<details class="case-context"><summary>Rendered prompt</summary><pre class="response">${escapeHTML(row.prompt)}</pre></details>` : ''}
+      ${row.prompt !== undefined ? `<details class="case-context"><summary>实际发送的提示词</summary><pre class="response">${escapeHTML(row.prompt)}</pre></details>` : ''}
     </article>`;
   }).join('');
   $('#answer-grid').querySelectorAll('.add-case-button:not(:disabled)').forEach((button) => button.addEventListener('click', () => {
@@ -829,8 +834,8 @@ function openCaseEditor(item, isNew) {
   const check = checks[0] || { type: 'exact', value: typeof item.expected === 'string' ? item.expected : JSON.stringify(item.expected ?? '') };
   const kind = String(check.type || 'exact').toLowerCase().replace('-', '_');
   const kindForUI = ['json', 'valid_json', 'json_parse'].includes(kind) ? 'json_parse' : ['regex'].includes(kind) ? 'regex' : kind === 'contains' ? 'contains' : 'exact';
-  $('#editor-title').textContent = isNew ? 'Add answer to dataset' : 'Edit evaluation case';
-  $('#editor-name').value = item.name || item.title || (isNew ? `${item.source?.case_id || 'response'} — ${item.source?.variant || 'saved answer'}` : item.id);
+  $('#editor-title').textContent = isNew ? '将回答加入数据集' : '编辑评测案例';
+  $('#editor-name').value = item.name || item.title || (isNew ? `${item.source?.case_id || '回答'} — ${item.source?.variant || '已保存答案'}` : item.id);
   $('#editor-tags').value = (item.tags || []).join(', ');
   $('#editor-input').value = textOf(item.input);
   $('#editor-expected').value = textOf(item.expected);
@@ -839,9 +844,9 @@ function openCaseEditor(item, isNew) {
   $('#editor-check-value').value = typeof checkValue === 'string' ? checkValue : JSON.stringify(checkValue);
   $('#editor-check-value-wrap').hidden = kindForUI === 'json_parse';
   const source = item.source;
-  $('#editor-source').innerHTML = source ? `Based on <a href="/#evaluation=${encodeURIComponent(source.evaluation_id)}&case_id=${encodeURIComponent(source.case_id)}">${escapeHTML(source.variant)} · ${escapeHTML(source.case_id)}</a> in the original saved result. The original answer remains unchanged.` : 'Edit the input, expected answer, and scoring check before saving.';
+  $('#editor-source').innerHTML = source ? `来源于原始已保存评测中的 <a href="/#evaluation=${encodeURIComponent(source.evaluation_id)}&case_id=${encodeURIComponent(source.case_id)}">${escapeHTML(source.variant)} · ${escapeHTML(source.case_id)}</a>。原回答不会更改。` : '保存前可编辑输入、预期答案和评分检查项。';
   $('#editor-message').textContent = '';
-  $('#save-case').textContent = isNew ? 'Save case' : 'Update case';
+  $('#save-case').textContent = isNew ? '保存案例' : '更新案例';
   $('#case-editor').hidden = false;
   $('#case-editor').scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
@@ -851,7 +856,7 @@ async function createCaseFromResult(variantName, row) {
     const item = await api('/api/cases/from-result', { method: 'POST', body: JSON.stringify({ evaluation_id: state.result.id, variant_name: variantName, case_id: row.case_id }) });
     openCaseEditor(item, true);
   } catch (error) {
-    showError(`Could not prepare this answer as a case: ${error.message}`);
+    showError(`无法将此回答设为案例：${error.message}`);
   }
 }
 
@@ -871,7 +876,7 @@ async function saveCase() {
     checks,
   };
   $('#save-case').disabled = true;
-  $('#editor-message').textContent = 'Saving to the configured JSONL dataset…';
+  $('#editor-message').textContent = '正在保存到已配置的 JSONL 数据集…';
   try {
     const url = state.editorIsNew ? '/api/cases' : `/api/cases/${encodeURIComponent(item.id)}`;
     const saved = await api(url, { method: state.editorIsNew ? 'POST' : 'PUT', body: JSON.stringify(caseToSave) });
@@ -879,7 +884,7 @@ async function saveCase() {
     if (index < 0) state.cases.push(saved); else state.cases[index] = saved;
     state.selected.add(saved.id);
     renderCases();
-    $('#editor-message').textContent = 'Saved. This case is ready for the next evaluation.';
+    $('#editor-message').textContent = '已保存。此案例可用于下一次评测。';
     $('#case-editor').hidden = true;
   } catch (error) {
     $('#editor-message').textContent = error.message;
@@ -922,8 +927,8 @@ function renderResult(result) {
   reviewButton.hidden = (result.variants || []).length < 2;
   reviewButton.href = `/blind-review.html?evaluation_id=${encodeURIComponent(result.id)}`;
   const caseCount = Number(result.case_count || 0);
-  const date = result.created_at ? new Date(result.created_at).toLocaleString() : 'just now';
-  $('#run-meta').textContent = `${result.model || state.config.model || 'Configured model'} · ${caseCount} ${caseCount === 1 ? 'case' : 'cases'} · ${date}`;
+  const date = result.created_at ? new Date(result.created_at).toLocaleString('zh-CN') : '刚刚';
+  $('#run-meta').textContent = `${result.model || state.config.model || '已配置模型'} · ${caseCount} 个案例 · ${date}`;
   $('#export-link').href = `/api/evaluations/${encodeURIComponent(result.id)}/report.html`;
   refreshBaselineControls();
   if (state.activeBaseline && result.id === baselineSourceEvaluationId(state.activeBaseline)) {
@@ -951,17 +956,17 @@ async function refreshBlindAction(evaluationId) {
     if (isSelectedRun) savedButton.hidden = !status.available;
     if (!status.available) return;
     const session = status.session;
-    const label = session?.revealed ? 'View blind results' : session ? 'Resume blind judging' : 'Blind judge answers';
+    const label = session?.revealed ? '查看盲审结果' : session ? '继续盲审' : '盲审答案';
     if (isActiveResult) button.textContent = label;
     if (isSelectedRun) savedButton.textContent = label;
   } catch (_) {
     if (isActiveResult) {
       button.hidden = false;
-      button.textContent = 'Blind judge answers';
+      button.textContent = '盲审答案';
     }
     if (isSelectedRun) {
       savedButton.hidden = false;
-      savedButton.textContent = 'Blind judge';
+      savedButton.textContent = '盲审';
     }
   }
 }
@@ -984,7 +989,7 @@ function showBlindSession(session) {
   $('#results-section').hidden = true;
   $('#empty-results').hidden = true;
   $('#blind-section').hidden = false;
-  $('#provider-label').textContent = 'Blind judging';
+  $('#provider-label').textContent = '盲审模式';
   if (!session.revealed) {
     $('#variants').replaceChildren();
     $('#leaderboard').replaceChildren();
@@ -992,10 +997,10 @@ function showBlindSession(session) {
     $('#inspect-context').replaceChildren();
     $('#run-meta').textContent = '';
   }
-  $('#blind-title').textContent = session.revealed ? 'Judging results revealed' : 'Compare answers without identities';
+  $('#blind-title').textContent = session.revealed ? '盲审结果已揭晓' : '匿名比较答案';
   $('#blind-summary').textContent = session.revealed
-    ? `Answer identities are visible. Model: ${session.model || 'unknown'}. Counts describe this judging session.`
-    : 'Model and prompt identities stay hidden until every comparison has a decision for each criterion.';
+    ? `答案身份已显示。模型：${session.model || '未知'}。统计数据仅反映本次盲审。`
+    : '在每个评审维度完成所有比较前，模型和提示词身份都会保持隐藏。';
   $('#blind-export').hidden = !session.revealed;
   $('#blind-voting').hidden = session.revealed;
   $('#blind-results').hidden = !session.revealed;
@@ -1015,19 +1020,20 @@ function renderBlindVoting(session) {
   const comparisons = session.comparisons || [];
   const selected = comparisons.find((item) => item.id === state.blindComparisonId) || nextUnvotedComparison(session, state.blindCriterion);
   state.blindComparisonId = selected?.id || '';
-  $('#blind-comparison').innerHTML = comparisons.map((item, index) => `<option value="${escapeHTML(item.id)}">${escapeHTML(item.label || `Example ${index + 1}`)} · Pair ${item.number || index + 1}</option>`).join('');
+  $('#blind-comparison').innerHTML = comparisons.map((item, index) => `<option value="${escapeHTML(item.id)}">${escapeHTML(item.label || `示例 ${index + 1}`)} · 答案对 ${item.number || index + 1}</option>`).join('');
   $('#blind-comparison').value = state.blindComparisonId;
   const progress = session.progress?.by_criterion?.[state.blindCriterion] || { voted: 0, total: comparisons.length };
-  $('#blind-progress').textContent = `${progress.voted} of ${progress.total} decided for ${state.blindCriterion} · ${session.progress?.voted || 0} of ${session.progress?.total || 0} overall`;
+  const criterionNames = { correctness: '正确性', usefulness: '实用性', preference: '偏好' };
+  $('#blind-progress').textContent = `${criterionNames[state.blindCriterion]}：已完成 ${progress.voted}/${progress.total} 项 · 总进度 ${session.progress?.voted || 0}/${session.progress?.total || 0}`;
   const choice = selected && blindVote(selected.id, state.blindCriterion)?.choice;
   if (!selected) {
-    $('#blind-pair').innerHTML = '<p class="empty-inline">This run has no answer pairs to compare.</p>';
+    $('#blind-pair').innerHTML = '<p class="empty-inline">本次评测没有可比较的答案对。</p>';
   } else {
-    const caseInput = selected.input === undefined ? '' : `<details class="case-context"><summary>Case input</summary><pre>${escapeHTML(JSON.stringify(selected.input, null, 2))}</pre></details>`;
+    const caseInput = selected.input === undefined ? '' : `<details class="case-context"><summary>案例输入</summary><pre>${escapeHTML(JSON.stringify(selected.input, null, 2))}</pre></details>`;
     $('#blind-pair').innerHTML = `${caseInput}<div class="blind-answer-grid">
-      <article class="blind-answer"><div class="blind-answer-label">Answer A</div><pre>${escapeHTML(selected.left?.response || '(empty response)')}</pre><button id="blind-left" class="secondary-button blind-vote ${choice === 'left' ? 'selected' : ''}" data-choice="left" type="button">Choose A</button></article>
-      <article class="blind-answer"><div class="blind-answer-label">Answer B</div><pre>${escapeHTML(selected.right?.response || '(empty response)')}</pre><button id="blind-right" class="secondary-button blind-vote ${choice === 'right' ? 'selected' : ''}" data-choice="right" type="button">Choose B</button></article>
-    </div><div class="blind-tie-actions"><button id="blind-tie" class="secondary-button blind-vote ${choice === 'tie' ? 'selected' : ''}" data-choice="tie" type="button">Tie</button><button id="blind-skip" class="secondary-button blind-vote ${choice === 'skip' ? 'selected' : ''}" data-choice="skip" type="button">Skip this pair</button></div>`;
+      <article class="blind-answer"><div class="blind-answer-label">答案甲</div><pre>${escapeHTML(selected.left?.response || '（空回答）')}</pre><button id="blind-left" class="secondary-button blind-vote ${choice === 'left' ? 'selected' : ''}" data-choice="left" type="button">选择甲</button></article>
+      <article class="blind-answer"><div class="blind-answer-label">答案乙</div><pre>${escapeHTML(selected.right?.response || '（空回答）')}</pre><button id="blind-right" class="secondary-button blind-vote ${choice === 'right' ? 'selected' : ''}" data-choice="right" type="button">选择乙</button></article>
+    </div><div class="blind-tie-actions"><button id="blind-tie" class="secondary-button blind-vote ${choice === 'tie' ? 'selected' : ''}" data-choice="tie" type="button">平局</button><button id="blind-skip" class="secondary-button blind-vote ${choice === 'skip' ? 'selected' : ''}" data-choice="skip" type="button">跳过此答案对</button></div>`;
     $('#blind-pair').querySelectorAll('.blind-vote').forEach((button) => button.addEventListener('click', () => submitBlindVote(button.dataset.choice)));
   }
   $('#blind-message').textContent = '';
@@ -1038,19 +1044,20 @@ function renderBlindResults(session) {
   const criterion = $('#blind-results-criterion').value || state.blindCriterion;
   state.blindCriterion = criterion;
   const leaderboard = session.leaderboards?.[criterion] || [];
-  $('#blind-leaderboard').innerHTML = `<div class="blind-table-wrap"><table class="blind-table"><thead><tr><th>Rank</th><th>Prompt</th><th>Wins</th><th>Ties</th><th>Losses</th><th>Skips</th><th>Votes</th><th>Comparisons</th><th>Points</th></tr></thead><tbody>${leaderboard.map((item) => `<tr><td>${item.place}</td><th scope="row">${escapeHTML(item.name)}</th><td>${item.wins}</td><td>${item.ties}</td><td>${item.losses}</td><td>${item.skips}</td><td>${item.votes}</td><td>${item.comparisons}</td><td>${item.points}</td></tr>`).join('')}</tbody></table></div>`;
+  $('#blind-leaderboard').innerHTML = `<div class="blind-table-wrap"><table class="blind-table"><thead><tr><th>排名</th><th>提示词</th><th>胜</th><th>平</th><th>负</th><th>跳过</th><th>投票数</th><th>比较数</th><th>得分</th></tr></thead><tbody>${leaderboard.map((item) => `<tr><td>${item.place}</td><th scope="row">${escapeHTML(item.name)}</th><td>${item.wins}</td><td>${item.ties}</td><td>${item.losses}</td><td>${item.skips}</td><td>${item.votes}</td><td>${item.comparisons}</td><td>${item.points}</td></tr>`).join('')}</tbody></table></div>`;
   $('#blind-revealed').innerHTML = (session.comparisons || []).map((comparison) => {
     const votes = (session.votes || []).filter((vote) => vote.comparison_id === comparison.id);
     const voteSummary = ['correctness', 'usefulness', 'preference'].map((key) => {
       const vote = votes.find((item) => item.criterion === key);
       const outcome = vote?.choice === 'left' ? comparison.left?.name
         : vote?.choice === 'right' ? comparison.right?.name
-          : vote?.choice === 'tie' ? 'Tie' : vote?.choice === 'skip' ? 'Skipped' : '—';
-      return `<span><strong>${key}</strong> ${escapeHTML(outcome)}</span>`;
+          : vote?.choice === 'tie' ? '平局' : vote?.choice === 'skip' ? '已跳过' : '—';
+      const criterionNames = { correctness: '正确性', usefulness: '实用性', preference: '偏好' };
+      return `<span><strong>${criterionNames[key]}</strong> ${escapeHTML(outcome)}</span>`;
     }).join('');
     return `<article class="revealed-comparison"><div class="revealed-comparison-head"><h4>${escapeHTML(comparison.case_id || comparison.label)}</h4><div class="revealed-votes">${voteSummary}</div></div>
-      <div class="blind-answer-grid"><article class="blind-answer"><div class="blind-answer-label">${escapeHTML(comparison.left?.name || 'Answer A')}</div><pre>${escapeHTML(comparison.left?.response || '(empty response)')}</pre><details><summary>Prompt template</summary><pre>${escapeHTML(comparison.left?.template || '')}</pre></details></article>
-      <article class="blind-answer"><div class="blind-answer-label">${escapeHTML(comparison.right?.name || 'Answer B')}</div><pre>${escapeHTML(comparison.right?.response || '(empty response)')}</pre><details><summary>Prompt template</summary><pre>${escapeHTML(comparison.right?.template || '')}</pre></details></article></div></article>`;
+      <div class="blind-answer-grid"><article class="blind-answer"><div class="blind-answer-label">${escapeHTML(comparison.left?.name || '答案甲')}</div><pre>${escapeHTML(comparison.left?.response || '（空回答）')}</pre><details><summary>提示词模板</summary><pre>${escapeHTML(comparison.left?.template || '')}</pre></details></article>
+      <article class="blind-answer"><div class="blind-answer-label">${escapeHTML(comparison.right?.name || '答案乙')}</div><pre>${escapeHTML(comparison.right?.response || '（空回答）')}</pre><details><summary>提示词模板</summary><pre>${escapeHTML(comparison.right?.template || '')}</pre></details></article></div></article>`;
   }).join('');
 }
 
@@ -1058,7 +1065,7 @@ async function submitBlindVote(choice) {
   const session = state.blindSession;
   if (!session || !state.blindComparisonId) return;
   const currentIndex = session.comparisons.findIndex((item) => item.id === state.blindComparisonId);
-  $('#blind-message').textContent = 'Saving vote…';
+  $('#blind-message').textContent = '正在保存投票…';
   try {
     const updated = await api(`/api/blind-judging/${encodeURIComponent(session.id)}/votes`, {
       method: 'POST', body: JSON.stringify({ comparison_id: state.blindComparisonId, criterion: state.blindCriterion, choice }),
@@ -1073,7 +1080,7 @@ async function submitBlindVote(choice) {
 }
 
 async function beginBlindJudging(evaluationId = state.result?.id || $('#saved-evaluation').value) {
-  if (!evaluationId) return showError('Choose a saved evaluation to judge.');
+  if (!evaluationId) return showError('请选择要进行盲审的已保存评测。');
   const buttons = [$('#blind-judge-button'), $('#blind-saved-evaluation')];
   buttons.forEach((button) => { button.disabled = true; });
   try {
@@ -1082,7 +1089,7 @@ async function beginBlindJudging(evaluationId = state.result?.id || $('#saved-ev
     state.blindComparisonId = '';
     showBlindSession(session);
   } catch (error) {
-    showError(`Could not open blind judging: ${error.message}`);
+    showError(`无法打开盲审：${error.message}`);
   } finally {
     buttons.forEach((button) => { button.disabled = false; });
   }
@@ -1136,13 +1143,13 @@ function renderConversationEditor(draft = state.conversationDraft) {
   const candidateHost = $('#conversation-candidates');
   candidateHost.innerHTML = state.conversationDraft.candidates.map((candidate, index) => `
     <article class="conversation-candidate">
-      <div class="conversation-candidate-top"><span class="variant-index">${String(index + 1).padStart(2, '0')}</span><input class="conversation-candidate-name" aria-label="Candidate ${index + 1} name" maxlength="80" value="${escapeHTML(candidate.name || `Candidate ${index + 1}`)}"><button class="remove-variant remove-candidate" type="button" aria-label="Remove candidate" title="Remove candidate">×</button></div>
-      <label class="conversation-model-label">Model <input class="conversation-candidate-model" aria-label="Model for ${escapeHTML(candidate.name || `candidate ${index + 1}`)}" value="${escapeHTML(candidate.model || state.config.model || '')}" placeholder="Use configured model"></label>
-      <label class="template-label">System prompt</label><textarea class="conversation-system-prompt" aria-label="${escapeHTML(candidate.name || `Candidate ${index + 1}`)} system prompt" spellcheck="false">${escapeHTML(candidate.system_prompt || '')}</textarea>
+      <div class="conversation-candidate-top"><span class="variant-index">${String(index + 1).padStart(2, '0')}</span><input class="conversation-candidate-name" aria-label="候选项 ${index + 1} 名称" maxlength="80" value="${escapeHTML(candidate.name || `候选项 ${index + 1}`)}"><button class="remove-variant remove-candidate" type="button" aria-label="移除候选项" title="移除候选项">×</button></div>
+      <label class="conversation-model-label">模型 <input class="conversation-candidate-model" aria-label="${escapeHTML(candidate.name || `候选项 ${index + 1}`)} 使用的模型" value="${escapeHTML(candidate.model || state.config.model || '')}" placeholder="使用已配置的模型"></label>
+      <label class="template-label">系统提示词</label><textarea class="conversation-system-prompt" aria-label="${escapeHTML(candidate.name || `候选项 ${index + 1}`)} 的系统提示词" spellcheck="false">${escapeHTML(candidate.system_prompt || '')}</textarea>
     </article>`).join('');
   const turnHost = $('#conversation-turns');
   turnHost.innerHTML = state.conversationDraft.turns.map((turn, index) => {
-    const choices = [['contains', 'Contains'], ['exact', 'Exact match'], ['regex', 'Regular expression'], ['json_parse', 'Valid JSON']]
+    const choices = [['contains', '包含'], ['exact', '完全匹配'], ['regex', '正则表达式'], ['json_parse', '有效 JSON']]
       .map(([value, label]) => `<option value="${value}">${label}</option>`).join('');
     const checks = Array.isArray(turn.checks) && turn.checks.length ? turn.checks : [{ type: 'contains', value: '' }];
     const checkRows = checks.map((check) => {
@@ -1150,13 +1157,13 @@ function renderConversationEditor(draft = state.conversationDraft) {
       const kind = ['json', 'valid_json', 'json_parse'].includes(rawKind) ? 'json_parse' : ['exact_match'].includes(rawKind) ? 'exact' : ['exact', 'contains', 'regex'].includes(rawKind) ? rawKind : 'contains';
       const checkValue = kind === 'regex' ? check.pattern || '' : check.expected ?? check.value ?? '';
       const checkChoices = choices.replace(`value="${kind}"`, `value="${kind}" selected`);
-      return `<div class="turn-check-row"><select class="turn-check-type" aria-label="Response check type">${checkChoices}</select><input class="turn-check-value" aria-label="Expected response content" placeholder="Expected text or pattern" value="${escapeHTML(checkValue)}" ${kind === 'json_parse' ? 'hidden' : ''}><button type="button" class="text-button remove-turn-check" aria-label="Remove response check" ${checks.length <= 1 ? 'disabled' : ''}>×</button></div>`;
+      return `<div class="turn-check-row"><select class="turn-check-type" aria-label="回答检查类型">${checkChoices}</select><input class="turn-check-value" aria-label="预期回答内容" placeholder="预期文本或匹配模式" value="${escapeHTML(checkValue)}" ${kind === 'json_parse' ? 'hidden' : ''}><button type="button" class="text-button remove-turn-check" aria-label="移除回答检查项" ${checks.length <= 1 ? 'disabled' : ''}>×</button></div>`;
     }).join('');
     return `<article class="conversation-turn">
       <span class="conversation-turn-index">${String(index + 1).padStart(2, '0')}</span>
-      <label>User turn<textarea class="turn-user" rows="3" placeholder="What should the user say?">${escapeHTML(turn.user || '')}</textarea></label>
-      <div class="turn-check"><div class="turn-check-title">Response checks <button type="button" class="text-button add-turn-check">＋ Add check</button></div><div class="turn-check-list">${checkRows}</div>
-        <div class="turn-actions"><button type="button" class="text-button move-turn-up" ${index === 0 ? 'disabled' : ''}>↑ Move up</button><button type="button" class="text-button move-turn-down" ${index === state.conversationDraft.turns.length - 1 ? 'disabled' : ''}>↓ Move down</button><button type="button" class="text-button remove-turn">Remove</button></div>
+      <label>用户发言<textarea class="turn-user" rows="3" placeholder="用户应该说什么？">${escapeHTML(turn.user || '')}</textarea></label>
+      <div class="turn-check"><div class="turn-check-title">回答检查项 <button type="button" class="text-button add-turn-check">＋ 添加检查项</button></div><div class="turn-check-list">${checkRows}</div>
+        <div class="turn-actions"><button type="button" class="text-button move-turn-up" ${index === 0 ? 'disabled' : ''}>↑ 上移</button><button type="button" class="text-button move-turn-down" ${index === state.conversationDraft.turns.length - 1 ? 'disabled' : ''}>↓ 下移</button><button type="button" class="text-button remove-turn">移除</button></div>
       </div>
     </article>`;
   }).join('');
@@ -1168,8 +1175,8 @@ function renderConversationEditor(draft = state.conversationDraft) {
     saveConversationDraft();
   }));
   candidateHost.querySelectorAll('.conversation-candidate-name').forEach((field) => field.addEventListener('input', () => {
-    field.closest('.conversation-candidate').querySelector('.conversation-system-prompt').setAttribute('aria-label', `${field.value || 'Candidate'} system prompt`);
-    field.closest('.conversation-candidate').querySelector('.conversation-candidate-model').setAttribute('aria-label', `Model for ${field.value || 'candidate'}`);
+    field.closest('.conversation-candidate').querySelector('.conversation-system-prompt').setAttribute('aria-label', `${field.value || '候选项'}的系统提示词`);
+    field.closest('.conversation-candidate').querySelector('.conversation-candidate-model').setAttribute('aria-label', `${field.value || '候选项'}使用的模型`);
   }));
   candidateHost.querySelectorAll('input,textarea').forEach((field) => field.addEventListener('input', saveConversationDraft));
   turnHost.querySelectorAll('textarea,input,select').forEach((field) => field.addEventListener('input', saveConversationDraft));
@@ -1215,9 +1222,9 @@ function renderConversationEditor(draft = state.conversationDraft) {
 function renderSavedConversationRuns() {
   const select = $('#saved-conversation');
   const rows = [...state.conversationRuns].sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
-  select.innerHTML = `<option value="">Choose a saved conversation…</option>${rows.map((item) => {
-    const date = item.created_at ? new Date(item.created_at).toLocaleString() : 'saved run';
-    return `<option value="${escapeHTML(item.id)}">${escapeHTML(date)} · ${item.candidate_count ?? item.leaderboard?.length ?? 0} candidates · ${item.turn_count ?? 0} turns</option>`;
+  select.innerHTML = `<option value="">选择已保存的对话…</option>${rows.map((item) => {
+    const date = item.created_at ? new Date(item.created_at).toLocaleString('zh-CN') : '已保存的评测';
+    return `<option value="${escapeHTML(item.id)}">${escapeHTML(date)} · ${item.candidate_count ?? item.leaderboard?.length ?? 0} 个候选项 · ${item.turn_count ?? 0} 轮</option>`;
   }).join('')}`;
 }
 
@@ -1240,8 +1247,8 @@ function renderConversationResult(result) {
   $('#saved-conversation').value = result.id;
   const turns = conversationTurnsOf(result);
   const candidates = result.candidates || [];
-  const date = result.created_at ? new Date(result.created_at).toLocaleString() : 'just now';
-  $('#conversation-run-meta').textContent = `${result.provider || state.config.provider || 'Provider'} / ${result.model || state.config.model || 'Configured model'} · ${candidates.length} ${candidates.length === 1 ? 'candidate' : 'candidates'} · ${turns.length} turns · ${date}`;
+  const date = result.created_at ? new Date(result.created_at).toLocaleString('zh-CN') : '刚刚';
+  $('#conversation-run-meta').textContent = `${result.provider || state.config.provider || '服务提供方'} / ${result.model || state.config.model || '已配置模型'} · ${candidates.length} 个候选项 · ${turns.length} 轮 · ${date}`;
   $('#conversation-export').href = `/api/conversation-runs/${encodeURIComponent(result.id)}`;
 
   const summaries = candidates.map((candidate) => {
@@ -1258,13 +1265,13 @@ function renderConversationResult(result) {
     const count = item.turn_count ?? summary?.turnCount ?? turns.length;
     const finalPassed = typeof item.final_passed === 'boolean' ? item.final_passed : summary?.candidate.final_passed;
     const candidateIndex = candidates.findIndex((candidate) => candidate.name === item.name);
-    const finalOutcome = typeof finalPassed === 'boolean' ? ` · Final turn ${finalPassed ? 'passed' : 'failed'}` : '';
+    const finalOutcome = typeof finalPassed === 'boolean' ? ` · 最后一轮${finalPassed ? '通过' : '未通过'}` : '';
     const candidate = summary?.candidate;
     const tokenUsage = candidate?.token_usage;
     const totalTokens = tokenUsage?.total_tokens;
-    const timing = candidate?.avg_latency_ms == null ? '' : ` · ${displayLatency(candidate.avg_latency_ms)} avg`;
-    const tokens = totalTokens == null ? '' : ` · ${totalTokens} tokens`;
-    return `<article class="conversation-score-card ${passed ? 'pass' : 'fail'}"><div><strong>${index === 0 ? '★ ' : ''}${escapeHTML(item.name)}</strong><small>${passedTurns}/${count} turns passed${finalOutcome}${timing}${tokens}</small></div><div class="answer-actions"><span class="status-pill ${passed ? 'pass' : 'fail'}">${passed ? '✓ PASS' : '× FAIL'}</span><button class="conversation-rerun" type="button" data-candidate-index="${candidateIndex}">Edit &amp; rerun</button></div></article>`;
+    const timing = candidate?.avg_latency_ms == null ? '' : ` · 平均 ${displayLatency(candidate.avg_latency_ms)}`;
+    const tokens = totalTokens == null ? '' : ` · ${totalTokens} 个令牌`;
+    return `<article class="conversation-score-card ${passed ? 'pass' : 'fail'}"><div><strong>${index === 0 ? '★ ' : ''}${escapeHTML(item.name)}</strong><small>${passedTurns}/${count} 轮通过${finalOutcome}${timing}${tokens}</small></div><div class="answer-actions"><span class="status-pill ${passed ? 'pass' : 'fail'}">${passed ? '✓ 通过' : '× 未通过'}</span><button class="conversation-rerun" type="button" data-candidate-index="${candidateIndex}">编辑并重跑</button></div></article>`;
   }).join('');
   $('#conversation-scoreboard').querySelectorAll('.conversation-rerun').forEach((button) => button.addEventListener('click', () => {
     editAndRerunCandidate(Number(button.dataset.candidateIndex));
@@ -1272,13 +1279,13 @@ function renderConversationResult(result) {
   $('#conversation-timeline').innerHTML = turns.map((turn, index) => {
     const replies = candidates.map((candidate) => {
       const row = conversationTurnFor(candidate, index);
-      const checks = (row.checks || []).map((check) => `<div class="check-line ${check.passed ? 'pass' : 'fail'}"><span class="check-mark">${check.passed ? '✓' : '×'}</span><span>${escapeHTML(check.type || 'check')}${check.detail ? `<span class="check-detail"> — ${escapeHTML(check.detail)}</span>` : ''}</span></div>`).join('');
+      const checks = (row.checks || []).map((check) => `<div class="check-line ${check.passed ? 'pass' : 'fail'}"><span class="check-mark">${check.passed ? '✓' : '×'}</span><span>${escapeHTML(checkTypeLabel(check.type))}${check.detail ? `<span class="check-detail"> — ${escapeHTML(check.detail)}</span>` : ''}</span></div>`).join('');
       const passed = row.passed === true || (row.passed === undefined && checks && row.checks?.length && row.checks.every((check) => check.passed));
       const judge = row.judge;
-      const judgeCard = judge ? `<div class="conversation-judge-outcome ${judge.passed === true ? 'pass' : judge.passed === false || judge.error ? 'fail' : ''}"><strong>Model judge${judge.score == null ? '' : ` · ${escapeHTML(judge.score)}/5`}${typeof judge.passed === 'boolean' ? ` · ${judge.passed ? 'PASS' : 'FAIL'}` : ''}</strong>${judge.model ? `<span>${escapeHTML(judge.model)}</span>` : ''}<p>${escapeHTML(judge.reason || judge.error || 'No judge explanation was recorded.')}</p></div>` : '';
-      return `<article class="conversation-reply ${passed ? 'pass' : 'fail'}"><div class="conversation-reply-head"><strong>${escapeHTML(candidate.name)}</strong><span class="status-pill ${passed ? 'pass' : 'fail'}">${passed ? '✓ PASS' : '× FAIL'}</span></div>${row.error ? `<p class="conversation-error">${escapeHTML(row.error)}</p>` : ''}<div class="answer-meta"><span>${escapeHTML(candidate.model || result.model || state.config.model || 'Configured model')} · ACTUAL ASSISTANT RESPONSE</span><span>${displayLatency(row.latency_ms)} · ${escapeHTML(turnTokenSummary(row))}</span></div><pre class="response">${escapeHTML(row.response || '(no response)')}</pre><div class="checks">${checks}</div>${judgeCard}${row.history ? `<details class="case-context"><summary>Conversation history after this reply</summary><pre class="response">${escapeHTML(JSON.stringify(row.history, null, 2))}</pre></details>` : ''}</article>`;
+      const judgeCard = judge ? `<div class="conversation-judge-outcome ${judge.passed === true ? 'pass' : judge.passed === false || judge.error ? 'fail' : ''}"><strong>模型评分${judge.score == null ? '' : ` · ${escapeHTML(judge.score)}/5`}${typeof judge.passed === 'boolean' ? ` · ${judge.passed ? '通过' : '未通过'}` : ''}</strong>${judge.model ? `<span>${escapeHTML(judge.model)}</span>` : ''}<p>${escapeHTML(judge.reason || judge.error || '没有可显示的评分说明。')}</p></div>` : '';
+      return `<article class="conversation-reply ${passed ? 'pass' : 'fail'}"><div class="conversation-reply-head"><strong>${escapeHTML(candidate.name)}</strong><span class="status-pill ${passed ? 'pass' : 'fail'}">${passed ? '✓ 通过' : '× 未通过'}</span></div>${row.error ? `<p class="conversation-error">${escapeHTML(row.error)}</p>` : ''}<div class="answer-meta"><span>${escapeHTML(candidate.model || result.model || state.config.model || '已配置模型')} · 助手实际回答</span><span>${displayLatency(row.latency_ms)} · ${escapeHTML(turnTokenSummary(row))}</span></div><pre class="response">${escapeHTML(row.response || '（无回答）')}</pre><div class="checks">${checks}</div>${judgeCard}${row.history ? `<details class="case-context"><summary>本轮回答后的对话历史</summary><pre class="response">${escapeHTML(JSON.stringify(row.history, null, 2))}</pre></details>` : ''}</article>`;
     }).join('');
-    return `<section class="panel conversation-turn-result"><div class="conversation-turn-result-head"><span class="conversation-turn-index">${String(index + 1).padStart(2, '0')}</span><h3>Turn ${index + 1}</h3></div><div class="conversation-user-message">${escapeHTML(turn.user || '')}</div><div class="conversation-replies">${replies}</div></section>`;
+    return `<section class="panel conversation-turn-result"><div class="conversation-turn-result-head"><span class="conversation-turn-index">${String(index + 1).padStart(2, '0')}</span><h3>第 ${index + 1} 轮</h3></div><div class="conversation-user-message">${escapeHTML(turn.user || '')}</div><div class="conversation-replies">${replies}</div></section>`;
   }).join('');
   $('#conversation-results').hidden = false;
   $('#conversation-empty').hidden = true;
@@ -1294,7 +1301,7 @@ async function openConversationRun(runId) {
     setWorkflowMode('conversation');
     $('#conversation-results').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (error) {
-    $('#conversation-error').textContent = `Could not open the saved conversation: ${error.message}`;
+    $('#conversation-error').textContent = `无法打开已保存的对话：${error.message}`;
     $('#conversation-error').hidden = false;
   }
 }
@@ -1310,7 +1317,7 @@ function editAndRerunCandidate(index) {
   state.conversationDraft = { candidates: [{ name: candidate.name, model: candidate.model || '', system_prompt: candidate.system_prompt || '' }], turns };
   renderConversationEditor(state.conversationDraft);
   saveConversationDraft();
-  $('#conversation-run-note').textContent = `Edit “${candidate.name}” above. It will restart from turn 1 with a fresh history.`;
+  $('#conversation-run-note').textContent = `在上方编辑“${candidate.name}”，重跑时将从第 1 轮开始并使用全新对话历史。`;
   setWorkflowMode('conversation');
   $('#conversation-workbench').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
@@ -1331,22 +1338,22 @@ function setWorkflowMode(mode) {
   $('#show-shootouts').classList.toggle('active', !conversations && !sweeps);
   $('#show-sweeps').classList.toggle('active', sweeps);
   $('#show-conversations').classList.toggle('active', conversations);
-  $('#hero-title').textContent = conversations ? 'See which prompt remembers.' : sweeps ? 'Find which wording improves answers.' : 'Find the prompt that holds up.';
-  $('#hero-intro').textContent = conversations ? 'Run the same sequence of user turns against real models. Inspect each reply, its checks, and the context behind it.' : sweeps ? 'Compare a small grid of wording choices against the same cases and model. Preview every prompt before sending it.' : 'Run your own cases against real model responses. Compare the score, then inspect every answer that passed or failed.';
+  $('#hero-title').textContent = conversations ? '看看哪种提示词更能记住上下文。' : sweeps ? '找出能改善回答的措辞。' : '找到经得起检验的提示词。';
+  $('#hero-intro').textContent = conversations ? '使用真实模型处理相同的用户对话轮次。检查每条回答、对应检查项及其上下文。' : sweeps ? '使用相同案例和模型比较一组选定措辞。发送前可预览每条提示词。' : '使用自己的案例获取真实模型回答。比较得分，并检查通过或未通过的每条回答。';
   $('#case-stat').hidden = conversations;
-  $('#provider-label').textContent = [state.config.provider, state.config.model].filter(Boolean).join(' · ') || 'Runner connected';
+  $('#provider-label').textContent = [state.config.provider, state.config.model].filter(Boolean).join(' · ') || '评测服务已连接';
 }
 
 async function runConversation() {
   saveConversationDraft();
   const conversation = state.conversationDraft;
   if (!conversation.candidates.length || conversation.candidates.some((candidate) => !candidate.name || !candidate.system_prompt.trim())) {
-    $('#conversation-error').textContent = 'Every candidate needs a name and system prompt.';
+    $('#conversation-error').textContent = '每个候选项都需要填写名称和系统提示词。';
     $('#conversation-error').hidden = false;
     return;
   }
   if (!conversation.turns.length || conversation.turns.some((turn) => !turn.user.trim() || !turn.checks?.length || turn.checks.some((check) => !check.type || (check.type === 'regex' ? !check.pattern?.trim() : check.type !== 'json_parse' && !check.value?.trim())))) {
-    $('#conversation-error').textContent = 'Add at least one complete user turn and a response check for each turn.';
+    $('#conversation-error').textContent = '请至少添加一轮完整的用户发言，并为每轮设置回答检查项。';
     $('#conversation-error').hidden = false;
     return;
   }
@@ -1354,13 +1361,13 @@ async function runConversation() {
   const button = $('#run-conversation');
   button.disabled = true;
   $('#conversation-progress').hidden = false;
-  $('#conversation-progress-label').textContent = `Running ${conversation.candidates.length} candidates across ${conversation.turns.length} turns. Waiting for real model responses…`;
+  $('#conversation-progress-label').textContent = `正在运行 ${conversation.candidates.length} 个候选项，共 ${conversation.turns.length} 轮。正在等待模型实际回答…`;
   try {
     const result = await api('/api/conversation-runs', { method: 'POST', body: JSON.stringify(conversation) });
     renderConversationResult(result);
     $('#conversation-results').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (error) {
-    $('#conversation-error').textContent = `The conversation did not complete: ${error.message}`;
+    $('#conversation-error').textContent = `对话评测未能完成：${error.message}`;
     $('#conversation-error').hidden = false;
   } finally {
     button.disabled = false;
@@ -1369,8 +1376,8 @@ async function runConversation() {
 }
 
 function budgetRunLabel(evaluation) {
-  const date = evaluation.created_at ? new Date(evaluation.created_at).toLocaleString() : 'saved run';
-  return `${evaluation.provider || state.config.provider || 'Provider'} / ${evaluation.model || state.config.model || 'Model'} · ${date}`;
+  const date = evaluation.created_at ? new Date(evaluation.created_at).toLocaleString() : '已保存评测';
+  return `${evaluation.provider || state.config.provider || '服务提供方'} / ${evaluation.model || state.config.model || '模型'} · ${date}`;
 }
 
 function budgetCaseTags(row) {
@@ -1396,20 +1403,20 @@ function renderBudgetPicker() {
     .sort((a, b) => a.localeCompare(b));
   const knownTags = new Set(tags);
   state.budgetTags = new Set([...state.budgetTags].filter((tag) => knownTags.has(tag)));
-  $('#budget-tags').innerHTML = tags.length ? tags.map((tag) => `<label class="tag-filter-option"><input type="checkbox" value="${escapeHTML(tag)}" ${state.budgetTags.has(tag) ? 'checked' : ''}><span>${escapeHTML(tag)}</span></label>`).join('') : '<span class="no-tags">No saved cases have tags</span>';
+  $('#budget-tags').innerHTML = tags.length ? tags.map((tag) => `<label class="tag-filter-option"><input type="checkbox" value="${escapeHTML(tag)}" ${state.budgetTags.has(tag) ? 'checked' : ''}><span>${escapeHTML(tag)}</span></label>`).join('') : '<span class="no-tags">已保存案例没有标签</span>';
   $('#budget-tags').querySelectorAll('input').forEach((input) => input.addEventListener('change', () => {
     if (input.checked) state.budgetTags.add(input.value); else state.budgetTags.delete(input.value);
   }));
 
   $('#budget-runs').innerHTML = evaluations.length ? evaluations.map((evaluation) => {
     const caseCount = evaluation.case_count ?? evaluation.selected_case_ids?.length ?? 0;
-    return `<label class="budget-run-option"><input type="checkbox" value="${escapeHTML(evaluation.id)}" ${state.budgetRuns.has(evaluation.id) ? 'checked' : ''}><span><strong>${escapeHTML(budgetRunLabel(evaluation))}</strong><small>${caseCount} ${caseCount === 1 ? 'case' : 'cases'} · ${escapeHTML(evaluation.provider || 'saved result')}</small></span></label>`;
-  }).join('') : '<div class="empty-inline">No saved evaluations are available yet. Run an evaluation, then return here.</div>';
+    return `<label class="budget-run-option"><input type="checkbox" value="${escapeHTML(evaluation.id)}" ${state.budgetRuns.has(evaluation.id) ? 'checked' : ''}><span><strong>${escapeHTML(budgetRunLabel(evaluation))}</strong><small>${caseCount} 个案例 · ${escapeHTML(evaluation.provider || '已保存结果')}</small></span></label>`;
+  }).join('') : '<div class="empty-inline">目前没有已保存的评测。请先运行一次评测，再返回此处。</div>';
   $('#budget-runs').querySelectorAll('input').forEach((input) => input.addEventListener('change', () => {
     if (input.checked) state.budgetRuns.add(input.value); else state.budgetRuns.delete(input.value);
-    $('#budget-run-hint').textContent = `${state.budgetRuns.size} ${state.budgetRuns.size === 1 ? 'run' : 'runs'} selected.`;
+    $('#budget-run-hint').textContent = `已选择 ${state.budgetRuns.size} 个评测。`;
   }));
-  $('#budget-run-hint').textContent = `${state.budgetRuns.size ? `${state.budgetRuns.size} selected` : 'Choose one or more runs to compare.'}`;
+  $('#budget-run-hint').textContent = state.budgetRuns.size ? `已选择 ${state.budgetRuns.size} 个评测` : '请选择一个或多个评测进行比较。';
 }
 
 async function loadBudgetPicker() {
@@ -1444,15 +1451,15 @@ function budgetTokenCount(row, kind) {
 }
 
 function budgetFormatCost(value) {
-  return value === null || !Number.isFinite(value) ? 'Unknown' : `$${value.toFixed(value < 1 ? 4 : 2)}`;
+  return value === null || !Number.isFinite(value) ? '未知' : `$${value.toFixed(value < 1 ? 4 : 2)}`;
 }
 
 function budgetFormatRate(value) {
-  return Number.isFinite(value) ? `${(value * 100).toFixed(1)}%` : 'Unknown';
+  return Number.isFinite(value) ? `${(value * 100).toFixed(1)}%` : '未知';
 }
 
 function budgetFormatLatency(value) {
-  return value === null || value === undefined || !Number.isFinite(Number(value)) ? 'Unknown' : displayLatency(Number(value));
+  return value === null || value === undefined || !Number.isFinite(Number(value)) ? '未知' : displayLatency(Number(value));
 }
 
 function budgetConfiguration(evaluation, variant, minimumScore, budgetCap, inputPrice, outputPrice) {
@@ -1497,17 +1504,17 @@ function compareBudgetConfigurations() {
   const inputPrice = finiteNumber($('#budget-input-price').value);
   const outputPrice = finiteNumber($('#budget-output-price').value);
   if (minimumScore === null || minimumScore > 1) {
-    error.textContent = 'Enter a minimum pass rate from 0 to 1.';
+    error.textContent = '请输入 0 到 1 之间的最低通过率。';
     error.hidden = false;
     return;
   }
   if (['budget-cap', 'budget-input-price', 'budget-output-price'].some((id) => $(`#${id}`).value !== '' && finiteNumber($(`#${id}`).value) === null)) {
-    error.textContent = 'Enter non-negative numbers for the budget and token prices, or leave a field blank.';
+    error.textContent = '预算和令牌价格必须为非负数，也可以留空。';
     error.hidden = false;
     return;
   }
   if (!state.budgetRuns.size) {
-    error.textContent = 'Choose at least one saved evaluation.';
+    error.textContent = '请至少选择一项已保存的评测。';
     error.hidden = false;
     return;
   }
@@ -1539,20 +1546,20 @@ function renderBudgetResults() {
   const candidates = state.budgetCandidates;
   $('#budget-results').hidden = false;
   $('#budget-empty').hidden = candidates.length > 0;
-  $('#budget-result-note').textContent = 'Scores are compared only within identical case sets and the same case pass-rate scale.';
+  $('#budget-result-note').textContent = '仅在案例集合和通过率量表相同的评测之间比较得分。';
   let lastCohort = '';
   host.innerHTML = candidates.map((item) => {
     const costLabel = budgetFormatCost(item.cost);
     const status = item.cost === null || !item.compatibleScale ? 'unknown' : item.budgetStatus === 'over' || item.score < item.minimumScore ? 'over' : 'within';
-    const statusLabel = !item.compatibleScale ? 'Unsupported scoring · not qualified' : item.cost === null ? 'Unknown cost' : item.budgetStatus === 'over' ? 'Over budget' : item.recommended ? 'Cheapest qualifying' : item.score < item.minimumScore ? 'Below score' : item.budgetCap === null ? 'Meets score' : 'Within budget';
+    const statusLabel = !item.compatibleScale ? '评分方式不受支持 · 不符合条件' : item.cost === null ? '费用未知' : item.budgetStatus === 'over' ? '超出预算' : item.recommended ? '符合条件且费用最低' : item.score < item.minimumScore ? '低于最低得分' : item.budgetCap === null ? '达到得分要求' : '符合预算';
     const displayScale = item.scale.replace(/_/g, ' ').replace(':', ' · ');
-    const cohortHeading = item.cohortId !== lastCohort ? `<tr class="budget-cohort"><td colspan="6">Same scored cases (${item.caseIds.length}): ${escapeHTML(item.caseIds.join(', '))} · ${escapeHTML(displayScale)}</td></tr>` : '';
+    const cohortHeading = item.cohortId !== lastCohort ? `<tr class="budget-cohort"><td colspan="6">相同评分案例（${item.caseIds.length} 个）：${escapeHTML(item.caseIds.join('、'))} · ${escapeHTML(displayScale)}</td></tr>` : '';
     lastCohort = item.cohortId;
     return `${cohortHeading}<tr class="${item.recommended ? 'recommended' : ''}">
-      <td class="config-cell"><strong>${escapeHTML(item.variant.name)}</strong><small>${escapeHTML(item.evaluation.provider || 'Provider')} / ${escapeHTML(item.evaluation.model || 'Model')} · ${escapeHTML(budgetRunLabel(item.evaluation))}</small></td>
+      <td class="config-cell"><strong>${escapeHTML(item.variant.name)}</strong><small>${escapeHTML(item.evaluation.provider || '服务提供方')} / ${escapeHTML(item.evaluation.model || '模型')} · ${escapeHTML(budgetRunLabel(item.evaluation))}</small></td>
       <td class="numeric">${budgetFormatRate(item.score)}</td><td class="numeric">${costLabel}<br><span class="budget-state ${status}">${escapeHTML(statusLabel)}</span></td>
       <td class="numeric">${budgetFormatLatency(item.avgLatency)}</td><td class="numeric">${item.rows.length}</td>
-      <td><button class="text-button budget-inspect" type="button" data-config-id="${escapeHTML(item.id)}">${state.budgetSelected === item.id ? 'Selected' : 'Inspect'}</button></td>
+      <td><button class="text-button budget-inspect" type="button" data-config-id="${escapeHTML(item.id)}">${state.budgetSelected === item.id ? '已选' : '查看'}</button></td>
     </tr>`;
   }).join('');
   host.querySelectorAll('.budget-inspect').forEach((button) => button.addEventListener('click', () => {
@@ -1568,14 +1575,14 @@ function renderBudgetInspection() {
   const caseSelect = $('#budget-inspect-case');
   const exportButton = $('#export-budget');
   if (!candidate) {
-    $('#budget-selected-label').textContent = 'Choose a configuration to inspect its recorded results.';
-    $('#budget-case-detail').innerHTML = '<p class="empty-inline">The selected configuration’s original scores, token use, and measured latency appear here.</p>';
+    $('#budget-selected-label').textContent = '请选择配置以查看已记录的结果。';
+    $('#budget-case-detail').innerHTML = '<p class="empty-inline">此处将显示所选配置的原始得分、令牌用量和实测延迟。</p>';
     caseSelect.innerHTML = '';
     caseSelect.disabled = true;
     exportButton.disabled = true;
     return;
   }
-  $('#budget-selected-label').textContent = `${candidate.variant.name} · ${budgetFormatRate(candidate.score)} case pass rate · ${budgetFormatCost(candidate.cost)} per 1,000 requests`;
+  $('#budget-selected-label').textContent = `${candidate.variant.name} · 案例通过率 ${budgetFormatRate(candidate.score)} · 每 1,000 次请求 ${budgetFormatCost(candidate.cost)}`;
   caseSelect.innerHTML = candidate.rows.map((row) => `<option value="${escapeHTML(row.case_id)}">${escapeHTML(row.case_id)}${budgetCaseTags(row).length ? ` · ${escapeHTML(budgetCaseTags(row).join(', '))}` : ''}</option>`).join('');
   caseSelect.disabled = !candidate.rows.length;
   exportButton.disabled = false;
@@ -1588,12 +1595,12 @@ function renderBudgetCaseDetail(candidate, row) {
   const inputTokens = budgetTokenCount(row, 'input');
   const outputTokens = budgetTokenCount(row, 'output');
   const passed = rowPassed(row);
-  const checks = (row.checks || []).map((check) => `<div class="check-line ${check.passed ? 'pass' : 'fail'}"><span class="check-mark">${check.passed ? '✓' : '×'}</span><span>${escapeHTML(check.type || 'check')}${check.detail ? `<span class="check-detail"> — ${escapeHTML(check.detail)}</span>` : ''}</span></div>`).join('');
+  const checks = (row.checks || []).map((check) => `<div class="check-line ${check.passed ? 'pass' : 'fail'}"><span class="check-mark">${check.passed ? '✓' : '×'}</span><span>${escapeHTML(checkTypeLabel(check.type))}${check.detail ? `<span class="check-detail"> — ${escapeHTML(check.detail)}</span>` : ''}</span></div>`).join('');
   const json = (value) => escapeHTML(JSON.stringify(value ?? null, null, 2));
-  $('#budget-case-detail').innerHTML = `<div class="budget-case-metrics"><span>${passed ? 'PASS' : 'FAIL'}</span><span>Latency ${escapeHTML(budgetFormatLatency(row.latency_ms))}</span><span>Input ${inputTokens === null ? 'Unknown' : inputTokens} tokens</span><span>Output ${outputTokens === null ? 'Unknown' : outputTokens} tokens</span><span>Tags ${escapeHTML(budgetCaseTags(row).join(', ') || 'None')}</span></div>
-    <details class="case-context" open><summary>Case input and expected result</summary><div class="context-grid"><div><strong>Input</strong><pre>${json(row.input ?? caseData.input)}</pre></div><div><strong>Expected</strong><pre>${json(row.expected ?? caseData.expected)}</pre></div></div></details>
-    <details class="case-context"><summary>Recorded model response and checks</summary><pre class="response">${escapeHTML(row.response || row.error || '(empty response)')}</pre><div class="checks">${checks}</div></details>
-    ${row.prompt !== undefined ? `<details class="case-context"><summary>Rendered prompt</summary><pre class="response">${escapeHTML(row.prompt)}</pre></details>` : ''}`;
+  $('#budget-case-detail').innerHTML = `<div class="budget-case-metrics"><span>${passed ? '通过' : '未通过'}</span><span>延迟 ${escapeHTML(budgetFormatLatency(row.latency_ms))}</span><span>输入 ${inputTokens === null ? '未知' : inputTokens} 个令牌</span><span>输出 ${outputTokens === null ? '未知' : outputTokens} 个令牌</span><span>标签 ${escapeHTML(budgetCaseTags(row).join('、') || '无')}</span></div>
+    <details class="case-context" open><summary>案例输入和预期结果</summary><div class="context-grid"><div><strong>输入</strong><pre>${json(row.input ?? caseData.input)}</pre></div><div><strong>预期结果</strong><pre>${json(row.expected ?? caseData.expected)}</pre></div></div></details>
+    <details class="case-context"><summary>模型回答和检查结果</summary><pre class="response">${escapeHTML(row.response || row.error || '（空回答）')}</pre><div class="checks">${checks}</div></details>
+    ${row.prompt !== undefined ? `<details class="case-context"><summary>实际发送的提示词</summary><pre class="response">${escapeHTML(row.prompt)}</pre></details>` : ''}`;
 }
 
 function exportBudgetSelection() {
@@ -1654,9 +1661,9 @@ async function load() {
     }
     state.selected = new Set(state.cases.map((item) => item.id));
     const providerName = [config.provider, config.model].filter(Boolean).join(' · ');
-    $('#provider-label').textContent = providerName || 'Runner connected';
-    const datasetBadge = state.datasetId ? ' · Repair dataset loaded' : '';
-    $('#config-summary').innerHTML = `<span class="config-badge">${escapeHTML(config.provider || 'provider')} / ${escapeHTML(config.model || 'model')}${escapeHTML(datasetBadge)}</span>`;
+    $('#provider-label').textContent = providerName || '评测服务已连接';
+    const datasetBadge = state.datasetId ? ' · 已载入复盘数据集' : '';
+    $('#config-summary').innerHTML = `<span class="config-badge">${escapeHTML(config.provider || '服务提供方')} / ${escapeHTML(config.model || '模型')}${escapeHTML(datasetBadge)}</span>`;
     renderCases();
     renderSavedEvaluations();
     renderSweepSavedEvaluations();
@@ -1675,10 +1682,10 @@ async function load() {
     else if (sweepId) await openSweepEvaluation(sweepId);
     else if (savedId) await openEvaluation(savedId, savedParams.get('case_id') || '');
   } catch (error) {
-    $('#provider-label').textContent = 'Runner unavailable';
-    $('#config-summary').textContent = 'Could not load runner configuration';
+    $('#provider-label').textContent = '评测服务不可用';
+    $('#config-summary').textContent = '无法载入评测服务配置';
     $('#case-list').innerHTML = `<div class="empty-inline">${escapeHTML(error.message)}</div>`;
-    showError(`Could not connect to the runner: ${error.message}`);
+    showError(`无法连接评测服务：${error.message}`);
     $('#run-button').disabled = true;
   }
 }
@@ -1768,7 +1775,7 @@ $('#sweep-slots').addEventListener('click', (event) => {
   if (addCandidate) {
     const slotIndex = Number(addCandidate.dataset.slotIndex);
     const candidates = state.sweepDraft.slots[slotIndex].candidates;
-    candidates.push({ label: `Option ${candidates.length + 1}`, value: '' });
+    candidates.push({ label: `选项 ${candidates.length + 1}`, value: '' });
   } else if (removeCandidate) {
     const slotIndex = Number(removeCandidate.dataset.slotIndex);
     const candidateIndex = Number(removeCandidate.dataset.candidateIndex);
@@ -1791,7 +1798,7 @@ $('#add-sweep-slot').addEventListener('click', () => {
   while (names.has(`slot_${number}`)) number += 1;
   const slotName = `slot_${number}`;
   $('#sweep-template').value = `{{slot.${slotName}}}\n\n${$('#sweep-template').value}`;
-  state.sweepDraft.slots.push({ name: slotName, candidates: [{ label: 'Option A', value: '' }, { label: 'Option B', value: '' }] });
+  state.sweepDraft.slots.push({ name: slotName, candidates: [{ label: '选项 A', value: '' }, { label: '选项 B', value: '' }] });
   renderSweepSlots();
   saveSweepDraft();
   renderSweepTemplateOptions();
@@ -1835,9 +1842,9 @@ $('#add-conversation-candidate').addEventListener('click', () => {
   const draft = readConversationDraft();
   let next = draft.candidates.length + 1;
   const names = new Set(draft.candidates.map((candidate) => candidate.name.toLowerCase()));
-  while (names.has(`candidate ${next}`.toLowerCase())) next += 1;
+  while (names.has(`候选项 ${next}`.toLowerCase())) next += 1;
   draft.candidates.push({
-    name: `Candidate ${next}`,
+    name: `候选项 ${next}`,
     model: state.config.model || '',
     system_prompt: draft.candidates[0]?.system_prompt || '',
   });
@@ -1875,7 +1882,7 @@ $('#toggle-cases').addEventListener('click', () => {
 $('#add-variant').addEventListener('click', () => {
   saveDraft();
   const next = document.querySelectorAll('.variant-card').length + 1;
-  state.variants.push({ name: `Variant ${String.fromCharCode(64 + next)}`, template: starterPrompt, templateName: '' });
+  state.variants.push({ name: `版本 ${String.fromCharCode(64 + next)}`, template: starterPrompt, templateName: '' });
   renderVariants();
   saveDraft();
 });
@@ -1885,13 +1892,13 @@ $('#run-button').addEventListener('click', async () => {
   const cards = [...document.querySelectorAll('.variant-card')];
   const variants = cards.map((card) => ({ name: card.querySelector('.variant-name').value.trim(), template: card.querySelector('.variant-prompt').value.trim() }));
   const selectedIds = state.cases.filter((item) => state.selected.has(item.id) && matchesTagFilter(item)).map((item) => item.id);
-  if (selectedIds.length === 0) return showError('Select at least one case in the current tag filter before running the shootout.');
-  if (variants.length < 2) return showError('Add at least two prompt variants to compare.');
-  if (variants.some((item) => !item.name || !item.template)) return showError('Every variant needs a name and prompt template.');
+  if (selectedIds.length === 0) return showError('请在当前标签筛选结果中至少选择一个案例，再开始评测。');
+  if (variants.length < 2) return showError('请至少添加两个提示词版本进行比较。');
+  if (variants.some((item) => !item.name || !item.template)) return showError('每个版本都需要填写名称和提示词模板。');
   saveDraft();
   $('#run-button').disabled = true;
   $('#progress-wrap').hidden = false;
-  $('#progress-label').textContent = `Running ${variants.length} prompts across ${selectedIds.length} cases. Waiting for real model responses…`;
+  $('#progress-label').textContent = `正在运行 ${variants.length} 个提示词版本，共 ${selectedIds.length} 个案例。正在等待模型实际回答…`;
   try {
     const request = { variants, case_ids: selectedIds };
     if (state.datasetId) request.dataset_id = state.datasetId;
@@ -1900,7 +1907,7 @@ $('#run-button').addEventListener('click', async () => {
     renderResult(result);
     $('#results-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (error) {
-    showError(`The evaluation did not complete: ${error.message}`);
+    showError(`评测未能完成：${error.message}`);
   } finally {
     $('#run-button').disabled = false;
     $('#progress-wrap').hidden = true;

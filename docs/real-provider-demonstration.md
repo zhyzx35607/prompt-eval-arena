@@ -1,11 +1,11 @@
-# Real-provider demonstration attempt
+# 真实模型服务演示记录
 
-Date: 2026-12-03
+日期：2026-12-03
 
-Status: blocked before a model response. This is not a completed evaluation.
+状态：在生成模型回答前受阻，本次未完成评测。
 
-The browser demonstration was run against an isolated one-case dataset so it would not change the bundled example data. The configured provider was `openai-compatible`, using the fallback model `gpt-4o-mini`. Its real chat request returned HTTP 404 `model_not_found` because that model is unsupported by the configured account group. The browser smoke check stopped at the response assertion; it did not add a case, save edited expected text or tags, or run a tagged subset.
+网页演示使用了一个隔离的单案例数据集，因此不会修改项目内置示例数据。配置的服务提供方为 `openai-compatible`，备用模型为 `gpt-4o-mini`。真实聊天请求返回 HTTP 404 `model_not_found`，原因是该模型不受当前账户组支持。网页烟测在检查回答的断言处停止；它没有添加案例、保存编辑后的预期文本或标签，也没有运行标签筛选子集。
 
-Additional availability checks found that `gpt-4.1-mini`, `gpt-4o`, `gpt-4.1`, and `gpt-5-mini` were also rejected by the configured endpoint. Direct access to OpenAI could not connect. No Ollama executable or local Ollama service was available, and no alternate provider credentials were configured.
+进一步检查模型可用性时，`gpt-4.1-mini`、`gpt-4o`、`gpt-4.1` 和 `gpt-5-mini` 也都被当前配置的服务端拒绝。无法直接连接 OpenAI。环境中没有 Ollama 可执行文件或本地 Ollama 服务，也没有配置其他服务提供方的凭据。
 
-Results: no real response was generated, no case was added or edited, and no tagged-subset evaluation exists. The existing `scripts/browser_smoke.py` contains the full live workflow and records provider, model, and evaluation results when a usable model is configured. Rerun it with the app pointed at an allowed OpenAI-compatible model or a running Ollama provider to complete the demonstration.
+本次没有生成真实回答、添加或编辑案例，也没有产生标签筛选子集评测。现有的 `scripts/browser_smoke.py` 包含完整的在线流程，并会在配置可用模型时记录服务提供方、模型和评测结果。若要完成演示，请将应用配置为允许使用的 OpenAI 兼容模型，或连接正在运行的 Ollama 服务，然后重新运行该脚本。

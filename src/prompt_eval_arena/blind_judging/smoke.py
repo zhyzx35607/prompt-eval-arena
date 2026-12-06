@@ -63,6 +63,12 @@ def load_session(page, base_url: str, evaluation_id: str) -> dict:
     return value["session"]
 
 
+def select_saved_evaluation(page, evaluation_id: str) -> None:
+    option = page.locator(f'#saved-evaluation option[value="{evaluation_id}"]')
+    expect(option).to_be_attached()
+    page.locator("#saved-evaluation").select_option(evaluation_id)
+
+
 def click_vote(page, choice: str) -> None:
     with page.expect_response(
         lambda response: response.request.method == "POST" and "/votes" in response.url
@@ -146,7 +152,7 @@ def main() -> None:
                 errors = []
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.goto(base_url)
-                page.locator("#saved-evaluation").select_option(evaluation_id)
+                select_saved_evaluation(page, evaluation_id)
                 expect(page.locator("#blind-saved-evaluation")).to_be_visible()
                 page.locator("#blind-saved-evaluation").click()
                 expect(page.locator("#blind-section")).to_be_visible()
@@ -177,9 +183,9 @@ def main() -> None:
                 stop_server(process)
                 process = start_server()
                 page.goto(base_url)
-                page.locator("#saved-evaluation").select_option(evaluation_id)
+                select_saved_evaluation(page, evaluation_id)
                 expect(page.locator("#blind-saved-evaluation")).to_be_visible()
-                expect(page.locator("#blind-saved-evaluation")).to_have_text("Resume blind judging")
+                expect(page.locator("#blind-saved-evaluation")).to_have_text("继续盲审")
                 page.locator("#blind-saved-evaluation").click()
                 expect(page.locator("#blind-section")).to_be_visible()
                 resumed = load_session(page, base_url, evaluation_id)
@@ -216,8 +222,8 @@ def main() -> None:
                 report_html = (output / "report.html").read_text(encoding="utf-8")
                 assert len(vote_export["votes"]) == expected_votes
                 assert all(identity in report_html for identity in variant_names)
-                assert all(criterion.title() in report_html for criterion in CRITERIA)
-                assert "Comparisons" in report_html and "Ties" in report_html
+                assert all(label in report_html for label in ("正确性", "实用性", "偏好"))
+                assert "比较数" in report_html and "平局" in report_html
                 summary["exports"] = [str(output / "votes.json"), str(output / "report.html")]
                 assert not errors, errors
                 summary["browser_errors"] = errors

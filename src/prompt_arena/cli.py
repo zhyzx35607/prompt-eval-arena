@@ -15,18 +15,27 @@ from .templates import load_templates
 
 
 class ChineseArgumentParser(argparse.ArgumentParser):
-    """Use Simplified Chinese for argparse's built-in help action too."""
+    """将 argparse 的内置帮助文字设为简体中文。"""
 
     def __init__(self, *args, **kwargs):
         kwargs["add_help"] = False
         super().__init__(*args, **kwargs)
+        self._positionals.title = "位置参数"
+        self._optionals.title = "选项"
         self.add_argument("-h", "--help", action="help", help="显示此帮助信息并退出")
+
+    def format_usage(self) -> str:
+        return super().format_usage().replace("usage: ", "用法：", 1)
+
+    def format_help(self) -> str:
+        return (super().format_help().replace("usage: ", "用法：", 1)
+                .replace("位置参数:", "位置参数：").replace("选项:", "选项："))
 
 
 def _clone_result(args: argparse.Namespace) -> None:
     config, _ = load_config(args.config)
     if not args.evaluation_id or any(char not in "0123456789abcdef-" for char in args.evaluation_id.lower()):
-            raise ValueError("请提供已保存评测的编号")
+        raise ValueError("请提供已保存评测的编号")
     result_path = config["storage_path"] / f"{args.evaluation_id}.json"
     if not result_path.is_file():
         raise ValueError(f"找不到已保存的评测：{args.evaluation_id}")
@@ -77,9 +86,9 @@ def _run(args: argparse.Namespace) -> None:
 def _load_sweep_spec(path: Path) -> dict[str, object]:
     spec = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(spec, dict):
-        raise ValueError("A prompt sweep file must contain a JSON object")
+        raise ValueError("提示词组合文件必须是 JSON 对象")
     if not isinstance(spec.get("template"), str) or not isinstance(spec.get("slots"), list):
-        raise ValueError("A prompt sweep file needs a template string and a slots list")
+        raise ValueError("提示词组合文件必须包含模板字符串和选项列表")
     return spec
 
 
@@ -95,7 +104,7 @@ def _sweep_preview(args: argparse.Namespace) -> None:
 
 def _sweep_run(args: argparse.Namespace) -> None:
     if not args.combination:
-        raise ValueError("Select at least one combination with --combination after reviewing `sweep preview`")
+        raise ValueError("请先查看组合预览，再使用 --combination 至少选择一个组合")
     config, _ = load_config(args.config)
     cases = load_cases(config["cases_path"])
     runner = EvaluationRunner(config, cases, config["storage_path"])
@@ -104,9 +113,9 @@ def _sweep_run(args: argparse.Namespace) -> None:
     preview = preview_sweep(spec["template"], spec["slots"], selected_cases)
     combination_count = len(preview["combinations"])
     if len(set(args.combination)) != len(args.combination):
-        raise ValueError("Choose each combination only once")
+        raise ValueError("同一组合不能重复选择")
     if any(number < 1 or number > combination_count for number in args.combination):
-        raise ValueError(f"Combination numbers must be between 1 and {combination_count}")
+        raise ValueError(f"组合编号必须在 1 到 {combination_count} 之间")
     result = run_sweep(
         runner,
         spec["template"],
@@ -136,7 +145,7 @@ def _run_conversation(args: argparse.Namespace) -> None:
             raise ValueError("每个 --variant 的格式必须为 名称=系统提示词文件")
         prompts.append({"name": name.strip(), "system_prompt": Path(filename).read_text(encoding="utf-8")})
     if not prompts:
-        prompts = [{"name": "Scenario prompt", "system_prompt": scenario["system_prompt"]}]
+        prompts = [{"name": "场景提示词", "system_prompt": scenario["system_prompt"]}]
     models = args.model or [None]
     variants = []
     for prompt, model in product(prompts, models):
@@ -149,7 +158,7 @@ def _run_conversation(args: argparse.Namespace) -> None:
 
     def progress(event: dict[str, object]) -> None:
         if event["status"] == "started":
-            print(f"  {event['variant']}: turn {event['turn_index']}/{event['turn_count']} ({event['turn_id']})", flush=True)
+            print(f"  {event['variant']}：第 {event['turn_index']}/{event['turn_count']} 轮（{event['turn_id']}）", flush=True)
         elif event["status"] == "error":
             print(f"  {event['variant']}: {event['error']}", flush=True)
 
@@ -167,13 +176,13 @@ def _run_conversation(args: argparse.Namespace) -> None:
 def _compare_baseline(args: argparse.Namespace) -> None:
     if args.baseline:
         if not args.evaluation_id:
-            raise ValueError("Provide --evaluation-id with --baseline")
+            raise ValueError("使用 --baseline 时必须同时提供 --evaluation-id")
         config, _ = load_config(args.config)
         runner = EvaluationRunner(config, [], config["storage_path"])
         summary = runner.compare_baseline(args.baseline, args.evaluation_id, args.variant)
     else:
         if not args.baseline_file or not args.candidate_file:
-            raise ValueError("Provide two evaluation JSON files or --baseline and --evaluation-id")
+            raise ValueError("请提供两份评测 JSON 文件，或同时使用 --baseline 和 --evaluation-id")
         baseline = json.loads(args.baseline_file.read_text(encoding="utf-8"))
         candidate = json.loads(args.candidate_file.read_text(encoding="utf-8"))
         summary = compare_evaluations(baseline, candidate, args.variant, args.candidate_variant)
@@ -184,7 +193,7 @@ def _compare_baseline(args: argparse.Namespace) -> None:
     print(render_json(summary), end="")
 
 
-def main() -> None:
+def build_parser() -> ChineseArgumentParser:
     parser = ChineseArgumentParser(prog="prompt-arena", description="使用自己的样例比较提示词版本")
     commands = parser.add_subparsers(dest="command", required=True)
 
@@ -226,11 +235,16 @@ def main() -> None:
                                      help="系统提示词文本文件；可重复指定以比较不同版本（默认使用场景提示词）")
     conversation_parser.add_argument("--model", action="append", help="指定模型覆盖配置；可重复指定以比较多个模型")
 
+    return parser
+
+
+def main() -> None:
+    parser = build_parser()
     args = parser.parse_args()
     try:
         if args.command == "serve":
             if not args.config.is_file():
-                parser.error(f"Config file not found: {args.config}")
+                parser.error(f"找不到配置文件：{args.config}")
             serve(args.config)
         elif args.command == "cases" and args.case_command == "clone-result":
             _clone_result(args)

@@ -10,217 +10,217 @@
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="/" aria-label="Prompt Arena home"><span class="brand-mark">P</span><span>prompt arena</span></a>
-    <div class="top-meta"><span class="live-dot"></span><span id="provider-label">正在连接评测服务…</span><span class="top-divider"></span><nav class="workflow-nav" aria-label="评测模式"><button class="mode-button active" id="show-shootouts" type="button">提示词评测</button><button class="mode-button" id="show-conversations" type="button">多轮对话</button></nav><a href="/blind-review.html">答案盲评</a><a href="/failure-workbench.html">失败复盘</a><a href="#budget-picker">预算筛选</a></div>
+    <a class="brand" href="/" aria-label="Prompt Arena 首页"><span class="brand-mark">P</span><span>prompt arena</span></a>
+    <div class="top-meta"><span class="live-dot"></span><span id="provider-label">正在连接评测服务…</span><span class="top-divider"></span><nav class="workflow-nav" aria-label="评测模式"><button class="mode-button active" id="show-shootouts" type="button">提示词评测</button><button class="mode-button" id="show-sweeps" type="button">提示词组合</button><button class="mode-button" id="show-conversations" type="button">多轮对话</button></nav><a href="/blind-review.html">答案盲评</a><a href="/failure-workbench.html">失败复盘</a><a href="#budget-picker">预算筛选</a></div>
   </header>
 
   <main>
     <section class="hero">
       <div>
-        <p class="eyebrow">PROMPT EVALUATION WORKBENCH</p>
-        <h1 id="hero-title">Find the prompt that holds up.</h1>
-        <p class="intro" id="hero-intro">Run your own cases against real model responses. Compare the score, then inspect every answer that passed or failed.</p>
+        <p class="eyebrow">提示词评测工作台</p>
+        <h1 id="hero-title">找到经得起检验的提示词</h1>
+        <p class="intro" id="hero-intro">使用真实模型回答运行自己的案例。比较评分，并逐条检查通过或未通过的回答。</p>
       </div>
-      <div class="hero-stat" id="case-stat"><span class="hero-stat-icon">↗</span><span><strong id="case-count">—</strong><small>cases loaded</small></span></div>
+      <div class="hero-stat" id="case-stat"><span class="hero-stat-icon">↗</span><span><strong id="case-count">—</strong><small>个案例已加载</small></span></div>
     </section>
 
     <section class="panel setup-panel" id="setup">
       <div class="section-head">
-        <div><p class="eyebrow">01 / SET UP</p><h2>Choose cases and prompts</h2></div>
+        <div><p class="eyebrow">01 / 设置</p><h2>选择案例和提示词</h2></div>
         <div class="setup-meta">
-          <span class="subtle" id="config-summary">Loading configuration…</span>
+          <span class="subtle" id="config-summary">正在加载配置…</span>
           <div class="saved-runs" id="saved-runs" hidden>
-            <label for="saved-evaluation">Saved run</label>
-            <select id="saved-evaluation" aria-label="Saved evaluation"></select>
-            <button class="text-button" id="load-evaluation" type="button">Open</button>
-            <button class="text-button" id="blind-saved-evaluation" type="button" title="Compare anonymized answers without opening the run first">Blind judge</button>
+            <label for="saved-evaluation">已保存评测</label>
+            <select id="saved-evaluation" aria-label="已保存的评测"></select>
+            <button class="text-button" id="load-evaluation" type="button">打开</button>
+            <button class="text-button" id="blind-saved-evaluation" type="button" title="无需先打开评测，即可盲评匿名答案">盲评</button>
             <a class="text-button" id="blind-review-saved" href="/blind-review.html" hidden>发起答案盲评</a>
           </div>
           <div class="saved-runs baseline-controls" id="baseline-controls" hidden>
-            <label for="saved-baseline">Baseline</label>
-            <select id="saved-baseline" aria-label="Saved baseline"></select>
-            <button class="text-button" id="load-baseline" type="button">Open</button>
-            <button class="text-button archive-button" id="archive-baseline" type="button">Archive</button>
+            <label for="saved-baseline">基准</label>
+            <select id="saved-baseline" aria-label="已保存的基准"></select>
+            <button class="text-button" id="load-baseline" type="button">打开</button>
+            <button class="text-button archive-button" id="archive-baseline" type="button">归档</button>
           </div>
           <div class="baseline-create" id="baseline-create" hidden>
-            <input id="baseline-name" maxlength="100" placeholder="Name this run as a baseline" aria-label="Baseline name">
-            <select id="baseline-source-variant" aria-label="Variant to save as baseline"></select>
-            <button class="text-button" id="create-baseline" type="button">＋ Save baseline</button>
+            <input id="baseline-name" maxlength="100" placeholder="将本次评测命名为基准" aria-label="基准名称">
+            <select id="baseline-source-variant" aria-label="要保存为基准的版本"></select>
+            <button class="text-button" id="create-baseline" type="button">＋ 保存基准</button>
           </div>
           <div class="baseline-rerun" id="baseline-rerun" hidden>
             <div class="baseline-active" id="baseline-active"></div>
-            <label for="rerun-variant">Rerun with</label>
-            <select id="rerun-variant" aria-label="Prompt for baseline rerun"></select>
-            <input id="rerun-model" aria-label="Model override" placeholder="Model override (optional)">
-            <button class="text-button" id="rerun-baseline" type="button">▶ Rerun baseline</button>
+            <label for="rerun-variant">使用此版本重新运行</label>
+            <select id="rerun-variant" aria-label="重新运行基准时使用的提示词"></select>
+            <input id="rerun-model" aria-label="覆盖模型" placeholder="覆盖模型（可选）">
+            <button class="text-button" id="rerun-baseline" type="button">▶ 重新运行基准</button>
           </div>
         </div>
       </div>
       <div class="setup-grid">
         <div class="case-column">
-          <div class="field-head"><label>Evaluation cases</label><button class="text-button" id="toggle-cases" type="button">Select all</button></div>
-          <div class="tag-filter-wrap"><span class="filter-label">Filter by tag</span><div id="tag-filter" class="tag-filter" aria-label="Filter cases by tag"></div></div>
-          <div class="case-list" id="case-list" aria-live="polite"><div class="loading-line">Loading cases…</div></div>
-          <p class="field-hint" id="case-selection-hint">Select cases to include in this run.</p>
+          <div class="field-head"><label>评测案例</label><button class="text-button" id="toggle-cases" type="button">全选</button></div>
+          <div class="tag-filter-wrap"><span class="filter-label">按标签筛选</span><div id="tag-filter" class="tag-filter" aria-label="按标签筛选案例"></div></div>
+          <div class="case-list" id="case-list" aria-live="polite"><div class="loading-line">正在加载案例…</div></div>
+          <p class="field-hint" id="case-selection-hint">选择要纳入本次评测的案例。</p>
         </div>
         <div class="prompt-column">
-          <div class="field-head"><label>Prompt variants</label><button class="text-button" id="add-variant" type="button">＋ Add variant</button></div>
+          <div class="field-head"><label>提示词版本</label><button class="text-button" id="add-variant" type="button">＋ 添加版本</button></div>
           <div id="variants" class="variants"></div>
-          <div class="run-row"><span class="run-note">Each prompt runs against the same selected cases.</span><button class="primary-button" id="run-button" type="button"><span class="button-icon">▶</span> Run shootout</button></div>
+          <div class="run-row"><span class="run-note">所有提示词版本都会使用相同的已选案例进行评测。</span><button class="primary-button" id="run-button" type="button"><span class="button-icon">▶</span> 开始对比评测</button></div>
         </div>
       </div>
       <div class="error-banner" id="setup-error" role="alert" hidden></div>
-      <div class="progress-wrap" id="progress-wrap" hidden><div class="progress-track"><div class="progress-fill"></div></div><span id="progress-label">Sending prompts to the configured model…</span></div>
+      <div class="progress-wrap" id="progress-wrap" hidden><div class="progress-track"><div class="progress-fill"></div></div><span id="progress-label">正在向已配置的模型发送提示词…</span></div>
     </section>
 
     <section class="sweep-workbench" id="sweep-workbench" hidden>
       <section class="panel sweep-setup">
         <div class="section-head">
-          <div><p class="eyebrow">01 / PROMPT SWEEP</p><h2>Compare wording choices</h2><p class="subtle sweep-intro">Add named slots to a prompt, preview every combination, and choose which ones to run against the selected cases.</p></div>
+          <div><p class="eyebrow">01 / 提示词组合测试</p><h2>比较不同措辞</h2><p class="subtle sweep-intro">在提示词中添加命名槽位，预览所有组合，并选择要对已选案例运行的组合。</p></div>
           <div class="sweep-saved">
-            <label for="saved-sweep-evaluation">Saved sweep</label>
-            <select id="saved-sweep-evaluation" aria-label="Saved prompt sweep"></select>
-            <button class="text-button" id="open-sweep-evaluation" type="button" disabled>Open</button>
+            <label for="saved-sweep-evaluation">已保存的组合测试</label>
+            <select id="saved-sweep-evaluation" aria-label="已保存的提示词组合测试"></select>
+            <button class="text-button" id="open-sweep-evaluation" type="button" disabled>打开</button>
           </div>
         </div>
         <div class="sweep-template-block">
-          <div class="sweep-template-heading"><label for="sweep-template">Base prompt template</label><select id="sweep-template-select" aria-label="Start from a reusable prompt template"></select></div>
-          <textarea id="sweep-template" spellcheck="false" aria-label="Base prompt template"></textarea>
-          <p class="field-hint">Insert each slot with <code>{{slot.name}}</code>, using its name. Case fields such as <code>{{input.text}}</code> keep working.</p>
+          <div class="sweep-template-heading"><label for="sweep-template">基础提示词模板</label><select id="sweep-template-select" aria-label="从可复用的提示词模板开始"></select></div>
+          <textarea id="sweep-template" spellcheck="false" aria-label="基础提示词模板"></textarea>
+          <p class="field-hint">使用槽位名称通过 <code>{{slot.name}}</code> 插入槽位。<code>{{input.text}}</code> 等案例字段仍可照常使用。</p>
         </div>
-        <div class="sweep-slot-heading"><div><h3>Wording slots</h3><p>Each candidate value replaces its matching slot marker.</p></div><button class="text-button" id="add-sweep-slot" type="button">＋ Add slot</button></div>
+        <div class="sweep-slot-heading"><div><h3>措辞槽位</h3><p>每个候选值都会替换对应的槽位标记。</p></div><button class="text-button" id="add-sweep-slot" type="button">＋ 添加槽位</button></div>
         <div class="sweep-slots" id="sweep-slots"></div>
-        <div class="sweep-actions"><span class="run-note" id="sweep-case-count">Choose cases in Prompt shootouts first.</span><button class="primary-button" id="preview-sweep" type="button">Preview combinations</button></div>
+        <div class="sweep-actions"><span class="run-note" id="sweep-case-count">请先在提示词对比评测中选择案例。</span><button class="primary-button" id="preview-sweep" type="button">预览组合</button></div>
         <div class="error-banner" id="sweep-error" role="alert" hidden></div>
-        <div class="progress-wrap" id="sweep-progress" hidden><div class="progress-track"><div class="progress-fill"></div></div><span id="sweep-progress-label">Running selected prompt combinations…</span></div>
+        <div class="progress-wrap" id="sweep-progress" hidden><div class="progress-track"><div class="progress-fill"></div></div><span id="sweep-progress-label">正在运行选定的提示词组合…</span></div>
         <div class="sweep-preview" id="sweep-preview" hidden>
-          <div class="sweep-preview-summary"><div><h3>Previewed combinations</h3><p id="sweep-preview-meta"></p></div><div class="sweep-preview-actions"><button class="text-button" id="sweep-select-all" type="button">Select all</button><strong id="sweep-call-count" aria-live="polite"></strong></div></div>
+          <div class="sweep-preview-summary"><div><h3>组合预览</h3><p id="sweep-preview-meta"></p></div><div class="sweep-preview-actions"><button class="text-button" id="sweep-select-all" type="button">全选</button><strong id="sweep-call-count" aria-live="polite"></strong></div></div>
           <div class="sweep-combinations" id="sweep-combinations"></div>
-          <div class="sweep-run-row"><span class="run-note">Only checked combinations will run. Calls equal selected combinations × cases.</span><button class="primary-button" id="run-sweep" type="button" disabled>Run selected combinations</button></div>
+          <div class="sweep-run-row"><span class="run-note">仅运行已勾选的组合。请求次数等于所选组合数 × 案例数。</span><button class="primary-button" id="run-sweep" type="button" disabled>运行选定组合</button></div>
         </div>
       </section>
 
       <section class="sweep-results" id="sweep-results" hidden>
         <div class="section-head sweep-results-heading">
-          <div><p class="eyebrow">02 / RESULTS</p><h2>Prompt sweep results</h2><p class="subtle" id="sweep-result-meta"></p></div>
-          <a class="secondary-button" id="sweep-export-link" href="#" target="_blank" rel="noopener">↧ Export HTML report</a>
+          <div><p class="eyebrow">02 / 结果</p><h2>提示词组合测试结果</h2><p class="subtle" id="sweep-result-meta"></p></div>
+          <a class="secondary-button" id="sweep-export-link" href="#" target="_blank" rel="noopener">↧ 导出 HTML 报告</a>
         </div>
         <div class="panel sweep-table-panel">
-          <div class="panel-title-row"><div><h3>Variant scores</h3><p>Sort by score, latency, or reported token use.</p></div><span class="table-label">SELECT A VARIANT TO PROMOTE</span></div>
-          <div class="sweep-table-scroll"><table class="sweep-table"><thead><tr><th><button type="button" data-sweep-sort="name">Variant</button></th><th>Choices</th><th><button type="button" data-sweep-sort="pass_rate">Pass rate</button></th><th><button type="button" data-sweep-sort="check_pass_rate">Check pass</button></th><th><button type="button" data-sweep-sort="avg_latency_ms">Avg. latency</button></th><th><button type="button" data-sweep-sort="usage">Avg. tokens in / out</button></th><th>Answers</th><th></th></tr></thead><tbody id="sweep-result-rows"></tbody></table></div>
+          <div class="panel-title-row"><div><h3>版本评分</h3><p>可按评分、延迟或已报告的令牌用量排序。</p></div><span class="table-label">选择要采用的版本</span></div>
+          <div class="sweep-table-scroll"><table class="sweep-table"><thead><tr><th><button type="button" data-sweep-sort="name">版本</button></th><th>选项</th><th><button type="button" data-sweep-sort="pass_rate">通过率</button></th><th><button type="button" data-sweep-sort="check_pass_rate">检查通过率</button></th><th><button type="button" data-sweep-sort="avg_latency_ms">平均延迟</button></th><th><button type="button" data-sweep-sort="usage">平均输入 / 输出令牌数</button></th><th>回答</th><th></th></tr></thead><tbody id="sweep-result-rows"></tbody></table></div>
         </div>
       </section>
-      <div class="empty-results sweep-empty" id="sweep-empty"><div class="empty-icon">◇</div><div><strong>Your sweep results will appear here</strong><span>Preview the wording grid, select combinations, and run them on the same cases.</span></div></div>
+      <div class="empty-results sweep-empty" id="sweep-empty"><div class="empty-icon">◇</div><div><strong>组合测试结果将在此显示</strong><span>预览措辞组合，选中要运行的组合，并使用相同案例进行测试。</span></div></div>
     </section>
 
     <section class="conversation-workbench" id="conversation-workbench" hidden>
       <section class="panel conversation-setup">
         <div class="section-head">
-          <div><p class="eyebrow">01 / CONVERSATION</p><h2>Compare prompts across turns</h2><p class="subtle conversation-intro">Edit the user turns and checks. Each candidate gets its own history, including its actual earlier replies.</p></div>
+          <div><p class="eyebrow">01 / 多轮对话</p><h2>跨轮比较提示词</h2><p class="subtle conversation-intro">编辑用户轮次和检查项。每个候选版本都有独立的对话历史，其中会包含该版本之前实际生成的回答。</p></div>
           <div class="conversation-saved">
-            <label for="saved-conversation">Saved run</label>
-            <select id="saved-conversation" aria-label="Saved conversation run"></select>
-            <button class="text-button" id="load-conversation" type="button">Open</button>
+            <label for="saved-conversation">已保存的评测</label>
+            <select id="saved-conversation" aria-label="已保存的对话评测"></select>
+            <button class="text-button" id="load-conversation" type="button">打开</button>
           </div>
         </div>
         <div class="conversation-editor">
-          <div class="conversation-block-head"><div><h3>Prompt and model candidates</h3><p>Each candidate starts with a separate history.</p></div><button class="text-button" id="add-conversation-candidate" type="button">＋ Add candidate</button></div>
+          <div class="conversation-block-head"><div><h3>提示词和模型候选</h3><p>每个候选版本都会从独立的对话历史开始。</p></div><button class="text-button" id="add-conversation-candidate" type="button">＋ 添加候选</button></div>
           <div class="conversation-candidates" id="conversation-candidates"></div>
-          <div class="conversation-block-head turn-heading"><div><h3>Ordered user turns</h3><p>Each assistant reply is included in that candidate’s next turn.</p></div><button class="text-button" id="add-conversation-turn" type="button">＋ Add turn</button></div>
+          <div class="conversation-block-head turn-heading"><div><h3>有序用户轮次</h3><p>每条助手回答都会作为该候选版本下一轮对话的上下文。</p></div><button class="text-button" id="add-conversation-turn" type="button">＋ 添加轮次</button></div>
           <div class="conversation-turns" id="conversation-turns"></div>
         </div>
-        <div class="conversation-run-row"><span class="run-note" id="conversation-run-note">Runs use configured models and the same user turns for every candidate.</span><button class="primary-button" id="run-conversation" type="button"><span class="button-icon">▶</span> Run conversation</button></div>
+        <div class="conversation-run-row"><span class="run-note" id="conversation-run-note">评测将使用已配置的模型，并为所有候选版本采用相同的用户轮次。</span><button class="primary-button" id="run-conversation" type="button"><span class="button-icon">▶</span> 运行对话评测</button></div>
         <div class="error-banner" id="conversation-error" role="alert" hidden></div>
-        <div class="progress-wrap" id="conversation-progress" hidden><div class="progress-track"><div class="progress-fill"></div></div><span id="conversation-progress-label">Sending conversation to the configured model…</span></div>
+        <div class="progress-wrap" id="conversation-progress" hidden><div class="progress-track"><div class="progress-fill"></div></div><span id="conversation-progress-label">正在向已配置的模型发送对话…</span></div>
       </section>
       <section class="conversation-results" id="conversation-results" hidden>
         <div class="section-head conversation-results-heading">
-          <div><p class="eyebrow">02 / RESULTS</p><h2>Conversation comparison</h2><p class="subtle" id="conversation-run-meta"></p></div>
-          <a class="secondary-button" id="conversation-export" href="#" download="conversation-transcript.json">↧ Export transcript JSON</a>
+          <div><p class="eyebrow">02 / 结果</p><h2>对话比较结果</h2><p class="subtle" id="conversation-run-meta"></p></div>
+          <a class="secondary-button" id="conversation-export" href="#" download="conversation-transcript.json">↧ 导出对话记录 JSON</a>
         </div>
-        <div class="panel conversation-score-panel"><div class="conversation-block-head"><div><h3>Final outcomes</h3><p>Every turn must pass its checks for a candidate to pass the conversation.</p></div></div><div class="conversation-scoreboard" id="conversation-scoreboard"></div></div>
+        <div class="panel conversation-score-panel"><div class="conversation-block-head"><div><h3>最终结果</h3><p>候选版本的每一轮都通过检查，才算通过整个对话评测。</p></div></div><div class="conversation-scoreboard" id="conversation-scoreboard"></div></div>
         <div class="conversation-timeline" id="conversation-timeline"></div>
       </section>
-      <div class="empty-results conversation-empty" id="conversation-empty"><div class="empty-icon">↳</div><div><strong>Your conversation results will appear here</strong><span>Run multiple system prompts through the same ordered user turns.</span></div></div>
+      <div class="empty-results conversation-empty" id="conversation-empty"><div class="empty-icon">↳</div><div><strong>对话评测结果将在此显示</strong><span>使用相同的有序用户轮次运行多个系统提示词。</span></div></div>
     </section>
 
     <section class="budget-section" id="budget-picker">
       <div class="section-head budget-heading">
-        <div><p class="eyebrow">SAVED RESULTS / BUDGET PICKER</p><h2>Find the cheapest configuration that meets your target</h2><p class="subtle">Compare measured case scores, token use, and latency from saved runs.</p></div>
+        <div><p class="eyebrow">已保存结果 / 预算评估</p><h2>找到符合目标的最低成本配置</h2><p class="subtle">比较已保存评测中的案例评分、令牌用量和延迟。</p></div>
       </div>
       <div class="panel budget-controls">
         <div class="budget-control-grid">
-          <label>Minimum case pass rate <span>(0–1)</span><input id="budget-min-score" type="number" min="0" max="1" step="0.01" value="0.8"></label>
-          <label>Maximum cost <span>(USD per 1,000 requests)</span><input id="budget-cap" type="number" min="0" step="0.01" placeholder="Enter a budget"></label>
-          <label>Input price <span>(USD per 1 million tokens)</span><input id="budget-input-price" type="number" min="0" step="any" placeholder="Price from provider"></label>
-          <label>Output price <span>(USD per 1 million tokens)</span><input id="budget-output-price" type="number" min="0" step="any" placeholder="Price from provider"></label>
+          <label>最低案例通过率 <span>(0–1)</span><input id="budget-min-score" type="number" min="0" max="1" step="0.01" value="0.8"></label>
+          <label>最高费用 <span>（每 1,000 次请求的美元费用）</span><input id="budget-cap" type="number" min="0" step="0.01" placeholder="输入预算"></label>
+          <label>输入价格 <span>（每百万个令牌的美元价格）</span><input id="budget-input-price" type="number" min="0" step="any" placeholder="填写服务提供方价格"></label>
+          <label>输出价格 <span>（每百万个令牌的美元价格）</span><input id="budget-output-price" type="number" min="0" step="any" placeholder="填写服务提供方价格"></label>
         </div>
-        <div class="budget-filter-row"><div><span class="filter-label">Include cases with any tag</span><div id="budget-tags" class="tag-filter"><span class="no-tags">Loading case tags…</span></div></div></div>
-        <div class="budget-runs-wrap"><div class="field-head"><label>Saved evaluations</label><span class="subtle" id="budget-run-hint">Choose one or more runs to compare.</span></div><div class="budget-runs" id="budget-runs"><div class="loading-line">Loading saved runs…</div></div></div>
-        <div class="budget-actions"><span class="run-note">Enter a cost cap to enforce your budget; leave it blank to compare costs without filtering. Estimates use average measured usage per selected case, scaled to 1,000 requests. Unknown usage or pricing stays unknown.</span><button class="primary-button" id="compare-budget" type="button">Compare configurations</button></div>
+        <div class="budget-filter-row"><div><span class="filter-label">包含带有任一所选标签的案例</span><div id="budget-tags" class="tag-filter"><span class="no-tags">正在加载案例标签…</span></div></div></div>
+        <div class="budget-runs-wrap"><div class="field-head"><label>已保存的评测</label><span class="subtle" id="budget-run-hint">选择一个或多个评测进行比较。</span></div><div class="budget-runs" id="budget-runs"><div class="loading-line">正在加载已保存的评测…</div></div></div>
+        <div class="budget-actions"><span class="run-note">输入费用上限可按预算筛选；留空则比较费用但不筛选。预估值根据所选案例的平均实测用量计算，并按 1,000 次请求折算。未知的用量或价格会继续标记为未知。</span><button class="primary-button" id="compare-budget" type="button">比较配置</button></div>
         <div class="error-banner" id="budget-error" role="alert" hidden></div>
       </div>
       <div class="budget-results" id="budget-results" hidden>
         <div class="panel budget-table-panel">
-          <div class="panel-title-row"><div><h3>Cost and quality trade-offs</h3><p id="budget-result-note">Configurations are compared only across the same selected cases.</p></div><span class="table-label">PER 1,000 REQUESTS</span></div>
-          <div class="budget-table-scroll"><table class="budget-table"><thead><tr><th>Configuration</th><th>Case pass rate</th><th>Estimated cost</th><th>Avg. latency</th><th>Cases</th><th></th></tr></thead><tbody id="budget-result-rows"></tbody></table></div>
-          <p class="budget-empty" id="budget-empty" hidden>No compatible configurations match these filters. Select runs that evaluated the same cases.</p>
+          <div class="panel-title-row"><div><h3>费用与质量权衡</h3><p id="budget-result-note">仅在相同的已选案例范围内比较配置。</p></div><span class="table-label">每 1,000 次请求</span></div>
+          <div class="budget-table-scroll"><table class="budget-table"><thead><tr><th>配置</th><th>案例通过率</th><th>预估费用</th><th>平均延迟</th><th>案例数</th><th></th></tr></thead><tbody id="budget-result-rows"></tbody></table></div>
+          <p class="budget-empty" id="budget-empty" hidden>没有符合这些筛选条件的兼容配置。请选择评测过相同案例的结果。</p>
         </div>
         <div class="panel budget-inspect-panel">
-          <div class="panel-title-row"><div><h3>Inspect supporting cases</h3><p id="budget-selected-label">Choose a configuration to inspect its recorded results.</p></div><button class="secondary-button" id="export-budget" type="button" disabled>Export configuration and cases</button></div>
-          <div class="inspect-controls"><label for="budget-inspect-case">Case</label><select id="budget-inspect-case" disabled></select></div>
-          <div id="budget-case-detail" class="budget-case-detail"><p class="empty-inline">The selected configuration’s original scores, token use, and measured latency appear here.</p></div>
+          <div class="panel-title-row"><div><h3>检查相关案例</h3><p id="budget-selected-label">选择一个配置以检查其已记录的结果。</p></div><button class="secondary-button" id="export-budget" type="button" disabled>导出配置和案例</button></div>
+          <div class="inspect-controls"><label for="budget-inspect-case">案例</label><select id="budget-inspect-case" disabled></select></div>
+          <div id="budget-case-detail" class="budget-case-detail"><p class="empty-inline">此处将显示所选配置的原始评分、令牌用量和实测延迟。</p></div>
         </div>
       </div>
     </section>
 
     <section class="case-editor panel" id="case-editor" hidden>
-      <div class="editor-heading"><div><p class="eyebrow">SAVE A REUSABLE CASE</p><h2 id="editor-title">Add to dataset</h2></div><button class="text-button" id="close-editor" type="button">Close</button></div>
+      <div class="editor-heading"><div><p class="eyebrow">保存可复用案例</p><h2 id="editor-title">添加到数据集</h2></div><button class="text-button" id="close-editor" type="button">关闭</button></div>
       <p class="editor-source" id="editor-source"></p>
       <div class="editor-grid">
-        <label>Case name<input id="editor-name" maxlength="120" placeholder="What should this case be called?"></label>
-        <label>Tags<input id="editor-tags" placeholder="e.g. regression, invoice (comma separated)"></label>
-        <label class="wide">Input preview and edit<textarea id="editor-input" rows="6" spellcheck="false"></textarea></label>
-        <label class="wide">Expected answer<textarea id="editor-expected" rows="6" spellcheck="false"></textarea></label>
-        <label>Scoring check<select id="editor-check-type"><option value="exact">Exact match</option><option value="contains">Contains</option><option value="regex">Regular expression</option><option value="json_parse">Valid JSON</option></select></label>
-        <label id="editor-check-value-wrap">Check value<input id="editor-check-value" placeholder="Expected text or regular expression"></label>
+        <label>案例名称<input id="editor-name" maxlength="120" placeholder="为这个案例命名"></label>
+        <label>标签<input id="editor-tags" placeholder="例如：回归、发票（用逗号分隔）"></label>
+        <label class="wide">输入预览与编辑<textarea id="editor-input" rows="6" spellcheck="false"></textarea></label>
+        <label class="wide">预期答案<textarea id="editor-expected" rows="6" spellcheck="false"></textarea></label>
+        <label>评分检查项<select id="editor-check-type"><option value="exact">完全匹配</option><option value="contains">包含文本</option><option value="regex">正则表达式</option><option value="json_parse">有效 JSON</option></select></label>
+        <label id="editor-check-value-wrap">检查值<input id="editor-check-value" placeholder="预期文本或正则表达式"></label>
       </div>
-      <div class="editor-footer"><span class="editor-message" id="editor-message"></span><button class="primary-button" id="save-case" type="button">Save case</button></div>
+      <div class="editor-footer"><span class="editor-message" id="editor-message"></span><button class="primary-button" id="save-case" type="button">保存案例</button></div>
     </section>
 
     <section class="results-section" id="results-section" hidden>
       <div class="section-head results-heading">
-        <div><p class="eyebrow">02 / RESULTS</p><h2>How they performed</h2><p class="subtle" id="run-meta"></p></div>
+        <div><p class="eyebrow">02 / 结果</p><h2>评测表现</h2><p class="subtle" id="run-meta"></p></div>
         <div class="result-actions">
           <a class="secondary-button" id="blind-review-button" href="/blind-review.html" hidden>从本次评测发起盲评</a>
-          <button class="secondary-button" id="blind-judge-button" type="button" hidden>Blind judge answers</button>
-          <a class="secondary-button export-button" id="export-link" href="#" target="_blank" rel="noopener">↧ Export HTML report</a>
+          <button class="secondary-button" id="blind-judge-button" type="button" hidden>盲评答案</button>
+          <a class="secondary-button export-button" id="export-link" href="#" target="_blank" rel="noopener">↧ 导出 HTML 报告</a>
         </div>
       </div>
       <div class="results-grid">
         <div class="panel leaderboard-panel">
-          <div class="panel-title-row"><div><h3>Leaderboard</h3><p>Ranked by pass rate, then average latency</p></div><span class="table-label">THIS RUN</span></div>
+          <div class="panel-title-row"><div><h3>排行榜</h3><p>按通过率排序，通过率相同时按平均延迟排序</p></div><span class="table-label">本次评测</span></div>
           <div class="leaderboard" id="leaderboard"></div>
         </div>
         <div class="panel inspect-panel">
-          <div class="panel-title-row"><div><h3>Inspect answers</h3><p>Actual responses and individual checks</p></div><span class="table-label">CASE BY CASE</span></div>
-          <div class="inspect-controls"><label for="inspect-case">Case</label><select id="inspect-case"></select><label class="checkbox-control"><input id="inspect-failures" type="checkbox"> Failures only</label></div>
+          <div class="panel-title-row"><div><h3>检查回答</h3><p>查看实际回答和各项检查结果</p></div><span class="table-label">逐案例查看</span></div>
+          <div class="inspect-controls"><label for="inspect-case">案例</label><select id="inspect-case"></select><label class="checkbox-control"><input id="inspect-failures" type="checkbox"> 仅显示未通过项</label></div>
           <div class="inspect-context" id="inspect-context"></div>
           <div class="answer-grid" id="answer-grid"></div>
         </div>
       </div>
       <section class="panel baseline-comparison" id="baseline-comparison" hidden>
         <div class="comparison-heading">
-          <div><p class="eyebrow">RELEASE CHECK</p><h3>Baseline comparison</h3><p class="subtle" id="comparison-meta"></p></div>
-          <div class="comparison-exports"><a class="secondary-button" id="export-baseline-md" href="#">Markdown summary</a><a class="secondary-button" id="export-baseline-json" href="#">JSON summary</a></div>
+          <div><p class="eyebrow">发布检查</p><h3>基准比较</h3><p class="subtle" id="comparison-meta"></p></div>
+          <div class="comparison-exports"><a class="secondary-button" id="export-baseline-md" href="#">Markdown 摘要</a><a class="secondary-button" id="export-baseline-json" href="#">JSON 摘要</a></div>
         </div>
         <div class="comparison-summary" id="comparison-summary"></div>
         <div class="comparison-filters">
-          <label for="comparison-status">Cases</label>
-          <select id="comparison-status"><option value="all">All changes</option><option value="regression">Regressions</option><option value="improvement">Improvements</option><option value="unchanged">Unchanged</option></select>
-          <label for="comparison-threshold">Minimum |score Δ|</label>
+          <label for="comparison-status">案例变化</label>
+          <select id="comparison-status"><option value="all">所有变化</option><option value="regression">退步</option><option value="improvement">提升</option><option value="unchanged">无变化</option></select>
+          <label for="comparison-threshold">最低 |评分变化 Δ|</label>
           <input id="comparison-threshold" type="number" min="0" max="100" step="1" value="0">
-          <span>percentage points</span>
+          <span>个百分点</span>
         </div>
         <div class="comparison-cases" id="comparison-cases"></div>
       </section>
@@ -228,39 +228,39 @@
 
     <section class="blind-section" id="blind-section" hidden>
       <div class="section-head blind-heading">
-        <div><p class="eyebrow">BLIND REVIEW</p><h2 id="blind-title">Compare answers without identities</h2><p class="subtle" id="blind-summary">Model and prompt identities stay hidden until every comparison has a decision for each criterion.</p></div>
+        <div><p class="eyebrow">盲评</p><h2 id="blind-title">隐藏身份比较回答</h2><p class="subtle" id="blind-summary">在所有比较的每个评判维度都完成判断前，模型和提示词身份都会保持隐藏。</p></div>
         <div class="blind-export" id="blind-export" hidden>
-          <a class="secondary-button" id="blind-votes-export" href="#">Export votes</a>
-          <a class="secondary-button" id="blind-report-export" href="#" target="_blank" rel="noopener">Export results report</a>
+          <a class="secondary-button" id="blind-votes-export" href="#">导出票数</a>
+          <a class="secondary-button" id="blind-report-export" href="#" target="_blank" rel="noopener">导出结果报告</a>
         </div>
       </div>
       <div class="panel blind-panel" id="blind-voting">
         <div class="blind-controls">
-          <label for="blind-criterion">Criterion</label>
+          <label for="blind-criterion">评判维度</label>
           <select id="blind-criterion">
-            <option value="correctness">Correctness</option>
-            <option value="usefulness">Usefulness</option>
-            <option value="preference">Preference</option>
+            <option value="correctness">正确性</option>
+            <option value="usefulness">实用性</option>
+            <option value="preference">偏好</option>
           </select>
-          <label for="blind-comparison">Comparison</label>
+          <label for="blind-comparison">比较项</label>
           <select id="blind-comparison"></select>
           <span class="blind-progress" id="blind-progress" aria-live="polite"></span>
         </div>
         <div id="blind-pair"></div>
         <p class="blind-message" id="blind-message" role="status"></p>
-        <div class="blind-footer"><span class="subtle">A tie records equal answers. Skip records an unjudged pair.</span><button class="primary-button" id="blind-reveal" type="button" disabled>Reveal identities and results</button></div>
+        <div class="blind-footer"><span class="subtle">选择平局表示两条回答相当。跳过表示不评判此答案对。</span><button class="primary-button" id="blind-reveal" type="button" disabled>揭晓身份和结果</button></div>
       </div>
       <div class="panel blind-results" id="blind-results" hidden>
-        <div class="blind-results-head"><div><h3>Human judging leaderboard</h3><p>Counts reflect this session’s votes and comparisons.</p></div><label for="blind-results-criterion">Criterion<select id="blind-results-criterion"><option value="correctness">Correctness</option><option value="usefulness">Usefulness</option><option value="preference">Preference</option></select></label></div>
-        <p class="blind-ranking-note">Ranks use 1 point for a win and 0.5 for a tie. Counts describe this session.</p>
+        <div class="blind-results-head"><div><h3>人工评审排行榜</h3><p>统计数据反映本次会话中的投票和比较结果。</p></div><label for="blind-results-criterion">评判维度<select id="blind-results-criterion"><option value="correctness">正确性</option><option value="usefulness">实用性</option><option value="preference">偏好</option></select></label></div>
+        <p class="blind-ranking-note">胜出计 1 分，平局计 0.5 分。统计数据仅反映本次会话。</p>
         <div id="blind-leaderboard"></div>
-        <h3 class="blind-inspection-title">Reviewed answers</h3>
+        <h3 class="blind-inspection-title">已评审的回答</h3>
         <div class="blind-revealed" id="blind-revealed"></div>
       </div>
     </section>
 
-    <section class="empty-results" id="empty-results"><div class="empty-icon">◉</div><div><strong>Your results will appear here</strong><span>Run a shootout or conversation scenario to inspect real model answers.</span></div></section>
-    <footer><span>Prompt Arena</span><span>Runs use your configured provider and evaluation cases.</span></footer>
+    <section class="empty-results" id="empty-results"><div class="empty-icon">◉</div><div><strong>评测结果将在此显示</strong><span>运行提示词对比或对话场景评测，即可检查模型的真实回答。</span></div></section>
+    <footer><span>Prompt Arena</span><span>评测使用您配置的服务提供方和案例。</span></footer>
   </main>
 </body>
 </html>

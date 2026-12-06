@@ -66,7 +66,7 @@ def export_report(evaluation: dict[str, Any]) -> str:
     escape = html.escape
 
     def latency(value: float | None) -> str:
-        return f"{value} ms" if value is not None else "Not measured"
+        return f"{value} 毫秒" if value is not None else "未测量"
 
     leaderboard = "".join(
         f"<tr><td>{escape(item['name'])}</td><td>{item['passed_cases']}/{item['case_count']} ({item['pass_rate']:.0%})</td>"
@@ -74,7 +74,7 @@ def export_report(evaluation: dict[str, Any]) -> str:
         for item in evaluation["leaderboard"]
     )
     templates = "".join(
-        f"<details><summary>{escape(variant['name'])} — prompt template</summary><pre>{escape(variant['template'])}</pre></details>"
+        f"<details><summary>{escape(variant['name'])} — 提示词模板</summary><pre>{escape(variant['template'])}</pre></details>"
         for variant in evaluation["variants"]
     )
     rows_by_variant = [{row["case_id"]: row for row in variant["rows"]} for variant in evaluation["variants"]]
@@ -84,30 +84,30 @@ def export_report(evaluation: dict[str, Any]) -> str:
         for variant, indexed in zip(evaluation["variants"], rows_by_variant):
             row = indexed[case["case_id"]]
             checks = "".join(
-                f"<li class={'pass' if check['passed'] else 'fail'}>{'PASS' if check['passed'] else 'FAIL'} · "
+                f"<li class={'pass' if check['passed'] else 'fail'}>{'通过' if check['passed'] else '未通过'} · "
                 f"{escape(check['type'])}: {escape(check['detail'])}</li>" for check in row["checks"]
             )
             error = f"<p class='fail'>{escape(row['error'])}</p>" if row.get("error") else ""
-            prompt = f"<details><summary>Rendered prompt</summary><pre>{escape(row['prompt'])}</pre></details>" if "prompt" in row else ""
-            answers.append(f"<article><h3>{escape(variant['name'])} — {'PASS' if row['passed'] else 'FAIL'}</h3>"
-                           f"<p>Latency: {latency(row['latency_ms'])}</p>{error}"
-                           f"<h4>Actual response</h4><pre>{escape(row['response'])}</pre><ul>{checks}</ul>{prompt}</article>")
+            prompt = f"<details><summary>渲染后的提示词</summary><pre>{escape(row['prompt'])}</pre></details>" if "prompt" in row else ""
+            answers.append(f"<article><h3>{escape(variant['name'])} — {'通过' if row['passed'] else '未通过'}</h3>"
+                           f"<p>响应时间：{latency(row['latency_ms'])}</p>{error}"
+                           f"<h4>实际回答</h4><pre>{escape(row['response'])}</pre><ul>{checks}</ul>{prompt}</article>")
         sections.append(f"<section><h2>{escape(case['case_id'])}</h2><div class='comparison'>"
-                        f"<div><h4>Input</h4><pre>{escape(json.dumps(case.get('input'), ensure_ascii=False, indent=2))}</pre></div>"
-                        f"<div><h4>Expected reference</h4><pre>{escape(json.dumps(case.get('expected'), ensure_ascii=False, indent=2))}</pre></div></div>"
+                        f"<div><h4>输入</h4><pre>{escape(json.dumps(case.get('input'), ensure_ascii=False, indent=2))}</pre></div>"
+                        f"<div><h4>参考答案</h4><pre>{escape(json.dumps(case.get('expected'), ensure_ascii=False, indent=2))}</pre></div></div>"
                         f"<div class='comparison'>{''.join(answers)}</div></section>")
-    return ("<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'>"
-            "<title>Prompt Arena results</title><style>body{font:16px/1.5 system-ui;max-width:1200px;margin:2rem auto;padding:0 1rem;color:#182230}"
+    return ("<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'>"
+            "<title>Prompt Arena 评测结果</title><style>body{font:16px/1.5 system-ui;max-width:1200px;margin:2rem auto;padding:0 1rem;color:#182230}"
             "table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccd3dc;padding:.6rem;text-align:left}"
             "article{border:1px solid #d8dee7;border-radius:8px;padding:1rem;min-width:0}section{margin:2rem 0}"
             "pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f5f8;padding:.8rem;border-radius:6px}"
             ".comparison{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:1rem}"
             ".comparison>div{min-width:0}.pass{color:#087443}.fail{color:#b42318}li{margin:.3rem 0}summary{cursor:pointer}"
             "@media print{body{font-size:11px}article{break-inside:avoid}}</style></head>"
-            f"<body><h1>Prompt Arena results</h1><p>Model: {escape(evaluation['model'])} · {escape(evaluation['created_at'])}</p>"
-            "<p>Cases pass when every check passes. Latency is measured wall time for each completed model request.</p>"
-            f"<h2>Leaderboard</h2><table><thead><tr><th>Prompt</th><th>Pass rate</th><th>Average latency</th></tr></thead><tbody>{leaderboard}</tbody></table>"
-            f"<h2>Prompt templates</h2>{templates}{''.join(sections)}</body></html>")
+            f"<body><h1>Prompt Arena 评测结果</h1><p>模型：{escape(evaluation['model'])} · {escape(evaluation['created_at'])}</p>"
+            "<p>案例的所有检查项均通过时，该案例才算通过。响应时间为每次已完成模型请求的实测耗时。</p>"
+            f"<h2>排行榜</h2><table><thead><tr><th>提示词</th><th>通过率</th><th>平均响应时间</th></tr></thead><tbody>{leaderboard}</tbody></table>"
+            f"<h2>提示词模板</h2>{templates}{''.join(sections)}</body></html>")
 
 
 def export_conversation_report(evaluation: dict[str, Any]) -> str:
@@ -116,20 +116,20 @@ def export_conversation_report(evaluation: dict[str, Any]) -> str:
 
     def token_counts(usage: dict[str, Any] | None) -> str:
         if not usage or usage.get("total_tokens") is None:
-            return "Token usage not reported"
+            return "未报告令牌用量"
         prompt = usage.get("prompt_tokens")
         completion = usage.get("completion_tokens")
         total = usage["total_tokens"]
         if prompt is None or completion is None:
-            return f"{total} total tokens"
-        return f"{prompt} prompt + {completion} completion = {total} total tokens"
+            return f"共 {total} 个令牌"
+        return f"输入 {prompt} 个令牌 + 输出 {completion} 个令牌 = 共 {total} 个令牌"
 
     leaderboard = "".join(
         f"<tr><td>{escape(item['name'])}</td><td>{item['passed_turns']}/{item['turn_count']} ({item['pass_rate']:.0%})</td>"
         f"<td>{item.get('check_pass_rate', 0):.0%}</td>"
-        f"<td>{escape(str(item.get('avg_latency_ms')) + ' ms' if item.get('avg_latency_ms') is not None else 'Not measured')}</td>"
+        f"<td>{escape(str(item.get('avg_latency_ms')) + ' 毫秒' if item.get('avg_latency_ms') is not None else '未测量')}</td>"
         f"<td>{escape(token_counts(item.get('token_usage')))}</td>"
-        f"<td>{escape(str(item.get('model') or evaluation.get('model') or 'Configured model'))}</td></tr>"
+        f"<td>{escape(str(item.get('model') or evaluation.get('model') or '已配置模型'))}</td></tr>"
         for item in evaluation.get("leaderboard", [])
     )
     turns = []
@@ -139,32 +139,32 @@ def export_conversation_report(evaluation: dict[str, Any]) -> str:
         for variant in variants:
             turn = variant.get("turns", [])[index]
             checks = "".join(
-                f"<li class={'pass' if check['passed'] else 'fail'}>{'PASS' if check['passed'] else 'FAIL'} · "
+                f"<li class={'pass' if check['passed'] else 'fail'}>{'通过' if check['passed'] else '未通过'} · "
                 f"{escape(check['type'])}: {escape(check['detail'])}</li>" for check in turn.get("checks", [])
             )
             tokens = token_counts(turn.get("token_usage"))
-            latency = f"{turn['latency_ms']} ms" if turn.get("latency_ms") is not None else "Not measured"
-            response = turn.get("response") or turn.get("error") or "(empty response)"
+            latency = f"{turn['latency_ms']} 毫秒" if turn.get("latency_ms") is not None else "未测量"
+            response = turn.get("response") or turn.get("error") or "（空回答）"
             cards.append(
-                f"<article><h3>{escape(variant['name'])} — {'PASS' if turn.get('passed') else 'FAIL'}</h3>"
-                f"<p>{escape(latency)} · {escape(tokens)} · {escape(str(variant.get('model') or evaluation.get('model') or 'Configured model'))}</p>"
-                f"<h4>Assistant</h4><pre>{escape(response)}</pre><ul>{checks}</ul></article>"
+                f"<article><h3>{escape(variant['name'])} — {'通过' if turn.get('passed') else '未通过'}</h3>"
+                f"<p>{escape(latency)} · {escape(tokens)} · {escape(str(variant.get('model') or evaluation.get('model') or '已配置模型'))}</p>"
+                f"<h4>助手回答</h4><pre>{escape(response)}</pre><ul>{checks}</ul></article>"
             )
         turns.append(
-            f"<section><h2>{index + 1}. {escape(source['id'])}</h2><h3>User</h3><pre>{escape(source['user'])}</pre>"
+            f"<section><h2>第 {index + 1} 轮 · {escape(source['id'])}</h2><h3>用户消息</h3><pre>{escape(source['user'])}</pre>"
             f"<div class='comparison'>{''.join(cards)}</div></section>"
         )
-    title = evaluation.get("scenario", {}).get("title", "Conversation scenario")
+    title = evaluation.get("scenario", {}).get("title", "多轮对话场景")
     return (
-        "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'>"
-        "<title>Prompt Arena conversation results</title><style>body{font:16px/1.5 system-ui;max-width:1200px;margin:2rem auto;padding:0 1rem;color:#182230}"
+        "<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'>"
+        "<title>Prompt Arena 多轮对话评测结果</title><style>body{font:16px/1.5 system-ui;max-width:1200px;margin:2rem auto;padding:0 1rem;color:#182230}"
         "table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccd3dc;padding:.6rem;text-align:left}"
         "article{border:1px solid #d8dee7;border-radius:8px;padding:1rem;min-width:0}section{margin:2rem 0}"
         "pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f5f8;padding:.8rem;border-radius:6px}"
         ".comparison{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:1rem}"
         ".pass{color:#087443}.fail{color:#b42318}</style></head><body>"
-        f"<h1>{escape(title)}</h1><p>Model: {escape(evaluation.get('model', 'Configured model'))} · {escape(evaluation.get('created_at', ''))}</p>"
-        f"<h2>Overall results</h2><table><thead><tr><th>Prompt</th><th>Passing turns</th><th>Passing checks</th><th>Average latency</th><th>Token usage</th><th>Model</th></tr></thead><tbody>{leaderboard}</tbody></table>"
+        f"<h1>{escape(title)}</h1><p>模型：{escape(evaluation.get('model', '已配置模型'))} · {escape(evaluation.get('created_at', ''))}</p>"
+        f"<h2>整体结果</h2><table><thead><tr><th>提示词</th><th>通过轮次</th><th>通过检查项</th><th>平均响应时间</th><th>令牌用量</th><th>模型</th></tr></thead><tbody>{leaderboard}</tbody></table>"
         f"{''.join(turns)}</body></html>"
     )
 

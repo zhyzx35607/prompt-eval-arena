@@ -89,7 +89,7 @@ def test_reveal_requires_every_criterion_and_leaderboard_counts_all_pairs(tmp_pa
     assert len(session["comparisons"]) == 3
 
     for comparison in session["comparisons"]:
-        with pytest.raises(ValueError, match="Vote or skip each comparison"):
+        with pytest.raises(ValueError, match="请为每个比较项的所有评判维度投票或选择跳过"):
             store.reveal(session["id"])
         left_response = comparison["left"]["response"]
         right_response = comparison["right"]["response"]

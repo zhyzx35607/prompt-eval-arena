@@ -173,7 +173,8 @@ class EvaluationRunner:
             tags: list[str] | None = None, tag_match: str = "any", *,
             case_snapshots: list[dict[str, Any]] | None = None, model: str | None = None,
             baseline_id: str | None = None, baseline_name: str | None = None,
-            dataset_id: str | None = None) -> dict[str, Any]:
+            dataset_id: str | None = None, provider_settings: dict[str, Any] | None = None,
+            persist: bool = True) -> dict[str, Any]:
         if not isinstance(variants, list) or not variants:
             raise ValueError("Add at least one prompt variant")
         if any(not isinstance(item, dict) or any(not isinstance(item.get(key), str) or not item[key].strip()
@@ -196,7 +197,10 @@ class EvaluationRunner:
         if not cases:
             raise ValueError("Select at least one case")
 
-        provider = Provider(self.config["provider"] | {"model": model}) if model else self.provider
+        settings = dict(provider_settings or {})
+        if model:
+            settings["model"] = model
+        provider = Provider(self.config["provider"] | settings) if settings else self.provider
 
         # Resolve every placeholder before spending time or tokens on generation.
         prompts = [[render_template(variant["template"], case) for case in cases] for variant in variants]
@@ -231,6 +235,8 @@ class EvaluationRunner:
         )
         evaluation = {"id": str(uuid.uuid4()), "created_at": datetime.now(timezone.utc).isoformat(), "model": provider.model,
                       "provider": provider.kind, "temperature": provider.temperature,
+                      "generation_settings": {"provider": provider.kind, "model": provider.model,
+                                              "temperature": provider.temperature},
                       "case_count": len(cases), "selected_case_ids": [case["id"] for case in cases],
                       "selected_tags": sorted({tag.strip() for tag in tags}) if tags else [], "tag_match": tag_match,
                       "score_metric": "case_pass_rate", "score_scale": "0_to_1",
@@ -240,10 +246,11 @@ class EvaluationRunner:
             evaluation["baseline_name"] = baseline_name
         if dataset_id:
             evaluation["dataset_id"] = dataset_id
-        path = self.storage_dir / f"{evaluation['id']}.json"
-        pending = path.with_suffix(".tmp")
-        pending.write_text(json.dumps(evaluation, ensure_ascii=False, indent=2), encoding="utf-8")
-        pending.replace(path)
+        if persist:
+            path = self.storage_dir / f"{evaluation['id']}.json"
+            pending = path.with_suffix(".tmp")
+            pending.write_text(json.dumps(evaluation, ensure_ascii=False, indent=2), encoding="utf-8")
+            pending.replace(path)
         return evaluation
 
 

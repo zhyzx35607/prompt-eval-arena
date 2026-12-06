@@ -207,6 +207,42 @@
           <div class="inspect-controls"><label for="inspect-case">Case</label><select id="inspect-case"></select><label class="checkbox-control"><input id="inspect-failures" type="checkbox"> Failures only</label></div>
           <div class="inspect-context" id="inspect-context"></div>
           <div class="answer-grid" id="answer-grid"></div>
+          <section class="prompt-revision" id="prompt-revision">
+            <div class="prompt-revision-heading">
+              <div><h3>挑选失败样例，改写提示词</h3><p>只对勾选的样例发起模型调用，原始评测和评分会保留。</p></div>
+            </div>
+            <div class="prompt-revision-controls">
+              <label for="revision-source-variant">原提示词版本</label>
+              <select id="revision-source-variant" aria-label="选择要改写的原提示词版本"></select>
+              <label for="revision-saved-version">已保存版本</label>
+              <select id="revision-saved-version" aria-label="选择已保存的提示词版本"><option value="">原始提示词</option></select>
+              <button class="text-button" id="revision-select-failures" type="button">勾选失败样例</button>
+            </div>
+            <div class="prompt-revision-cases" id="revision-case-list" aria-label="选择要重跑的样例"></div>
+            <div class="prompt-revision-editor">
+              <label for="revision-name">新版本名称</label>
+              <input id="revision-name" maxlength="100" placeholder="例如：严格校验 JSON">
+              <label for="revision-prompt">提示词</label>
+              <textarea id="revision-prompt" rows="7" spellcheck="false" aria-label="改写后的提示词"></textarea>
+            </div>
+            <div class="prompt-revision-actions">
+              <span class="run-note" id="revision-selection-count" aria-live="polite">尚未选择样例</span>
+              <button class="primary-button" id="revision-rerun" type="button">保存新版本并重跑所选样例</button>
+            </div>
+            <div class="error-banner" id="revision-error" role="alert" hidden></div>
+            <div class="revision-history" id="revision-history" hidden>
+              <div class="revision-history-heading">
+                <h4 id="revision-result-title">版本对照</h4>
+                <div class="revision-history-actions">
+                  <button class="secondary-button" id="revision-set-default" type="button">设为后续评测默认版本</button>
+                  <a class="secondary-button" id="revision-export" href="#" target="_blank" rel="noopener">导出前后对照报告</a>
+                </div>
+              </div>
+              <p class="revision-default-status" id="revision-default-status" role="status" hidden></p>
+              <div class="revision-prompt-diff" id="revision-prompt-diff"></div>
+              <div class="revision-comparisons" id="revision-comparisons"></div>
+            </div>
+          </section>
         </div>
       </div>
       <section class="panel baseline-comparison" id="baseline-comparison" hidden>

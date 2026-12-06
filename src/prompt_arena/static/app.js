@@ -1,5 +1,5 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { config: {}, cases: [], templates: [], evaluations: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
+const state = { config: {}, cases: [], templates: [], evaluations: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, promptRevision: { evaluationId: '', revisions: [], selectedCaseIds: new Set(), activeRevisionId: '', defaultRevisionId: '' }, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
 const draftKey = 'prompt-arena-variants-v1';
 const conversationDraftKey = 'prompt-arena-conversation-variants-v1';
 const sweepDraftKey = 'prompt-arena-sweep-v1';
@@ -771,6 +771,156 @@ function findCase(caseId) {
   return state.cases.find((item) => item.id === caseId);
 }
 
+function promptRevisionSource() {
+  return (state.result?.variants || []).find((variant) => variant.name === $('#revision-source-variant').value) || state.result?.variants?.[0];
+}
+
+function renderPromptRevisionCases() {
+  const source = promptRevisionSource();
+  const rows = source?.rows || [];
+  $('#revision-case-list').innerHTML = rows.map((row) => {
+    const item = findCase(row.case_id);
+    const passed = rowPassed(row);
+    return `<label class="revision-case-option"><input type="checkbox" value="${escapeHTML(row.case_id)}" ${state.promptRevision.selectedCaseIds.has(row.case_id) ? 'checked' : ''}><span><strong>${escapeHTML(item ? caseLabel(item) : row.case_id)}</strong><small class="${passed ? 'pass-text' : 'fail-text'}">${passed ? '原评分：通过' : '原评分：未通过'}</small></span></label>`;
+  }).join('') || '<p class="empty-inline">本次评测没有可选择的样例。</p>';
+  $('#revision-case-list').querySelectorAll('input[type="checkbox"]').forEach((input) => input.addEventListener('change', () => {
+    if (input.checked) state.promptRevision.selectedCaseIds.add(input.value);
+    else state.promptRevision.selectedCaseIds.delete(input.value);
+    renderPromptRevisionSelectionCount();
+  }));
+  renderPromptRevisionSelectionCount();
+}
+
+function renderPromptRevisionSelectionCount() {
+  const count = state.promptRevision.selectedCaseIds.size;
+  $('#revision-selection-count').textContent = count ? `已选 ${count} 条样例` : '尚未选择样例';
+}
+
+function renderPromptRevisionChecks(checks) {
+  return (checks || []).map((check) => `<div class="check-line ${check.passed ? 'pass' : 'fail'}"><span class="check-mark">${check.passed ? '✓' : '×'}</span><span>${escapeHTML(check.type || '评分项')}${check.detail ? `<span class="check-detail"> · ${escapeHTML(check.detail)}</span>` : ''}</span></div>`).join('') || '<p class="empty-inline">暂无评分记录</p>';
+}
+
+function activePromptRevision() {
+  return state.promptRevision.revisions.find((revision) => revision.id === state.promptRevision.activeRevisionId);
+}
+
+function renderPromptRevisionHistory() {
+  const revision = activePromptRevision();
+  const select = $('#revision-saved-version');
+  const currentId = state.promptRevision.activeRevisionId;
+  select.innerHTML = `<option value="">原始提示词</option>${state.promptRevision.revisions.map((item) => `<option value="${escapeHTML(item.id)}">${escapeHTML(item.name)}${item.id === state.promptRevision.defaultRevisionId ? ' · 默认' : ''}</option>`).join('')}`;
+  select.value = state.promptRevision.revisions.some((item) => item.id === currentId) ? currentId : '';
+  $('#revision-history').hidden = !revision;
+  if (!revision) {
+    $('#revision-set-default').disabled = true;
+    return;
+  }
+  $('#revision-source-variant').value = revision.variant_name || $('#revision-source-variant').value;
+  $('#revision-name').value = '';
+  $('#revision-prompt').value = revision.prompt || '';
+  $('#revision-result-title').textContent = `版本对照 · ${revision.name}`;
+  $('#revision-set-default').disabled = revision.id === state.promptRevision.defaultRevisionId;
+  $('#revision-set-default').textContent = revision.id === state.promptRevision.defaultRevisionId ? '当前为默认版本' : '设为后续评测默认版本';
+  $('#revision-export').href = `/api/prompt-revisions/${encodeURIComponent(state.promptRevision.evaluationId)}/${encodeURIComponent(revision.id)}/report.md`;
+  const originalPrompt = revision.original_prompt || state.result?.variants?.find((item) => item.name === revision.variant_name)?.template || '';
+  $('#revision-prompt-diff').innerHTML = `<div><strong>原提示词模板</strong><pre>${escapeHTML(originalPrompt)}</pre></div><div><strong>${escapeHTML(revision.name)}</strong><pre>${escapeHTML(revision.prompt || '')}</pre></div>`;
+  const results = revision.results || [];
+  $('#revision-comparisons').innerHTML = results.map((row) => {
+    const item = findCase(row.case_id);
+    const originalPassed = Boolean(row.original_passed);
+    const revisedPassed = Boolean(row.passed);
+    return `<article class="revision-comparison"><div class="revision-comparison-heading"><strong>${escapeHTML(item ? caseLabel(item) : row.case_id)}</strong><span class="status-pill ${originalPassed ? 'pass' : 'fail'}">原评分 ${originalPassed ? '通过' : '未通过'}</span><span class="status-pill ${revisedPassed ? 'pass' : 'fail'}">新评分 ${revisedPassed ? '通过' : '未通过'}</span></div><div class="revision-answer-grid"><section><div class="revision-answer-label">原答案 · ${displayLatency(row.original_latency_ms)}</div><pre>${escapeHTML(row.original_response || '(空答案)')}</pre><div class="checks">${renderPromptRevisionChecks(row.original_checks)}</div></section><section><div class="revision-answer-label">新答案 · ${displayLatency(row.latency_ms)}</div><pre>${escapeHTML(row.response || row.error || '(空答案)')}</pre><div class="checks">${renderPromptRevisionChecks(row.checks)}</div></section></div></article>`;
+  }).join('') || '<p class="empty-inline">该版本没有保存样例结果。</p>';
+}
+
+async function loadPromptRevisions(evaluationId, selectedRevisionId = '') {
+  state.promptRevision.evaluationId = evaluationId;
+  $('#revision-default-status').hidden = true;
+  try {
+    const payload = await api(`/api/prompt-revisions/${encodeURIComponent(evaluationId)}`);
+    if (state.result?.id !== evaluationId) return;
+    state.promptRevision.revisions = payload.revisions || [];
+    state.promptRevision.defaultRevisionId = payload.default_revision_id || '';
+    const preferred = selectedRevisionId || state.promptRevision.defaultRevisionId || state.promptRevision.revisions.at(-1)?.id || '';
+    state.promptRevision.activeRevisionId = state.promptRevision.revisions.some((item) => item.id === preferred) ? preferred : '';
+    renderPromptRevisionHistory();
+    renderPromptRevisionCases();
+    $('#revision-error').hidden = true;
+  } catch (error) {
+    if (state.result?.id !== evaluationId) return;
+    state.promptRevision.revisions = [];
+    state.promptRevision.activeRevisionId = '';
+    renderPromptRevisionHistory();
+    $('#revision-error').textContent = `无法读取提示词版本：${error.message}`;
+    $('#revision-error').hidden = false;
+  }
+}
+
+async function rerunPromptRevision() {
+  const caseIds = [...state.promptRevision.selectedCaseIds];
+  const name = $('#revision-name').value.trim();
+  const prompt = $('#revision-prompt').value;
+  const variantName = $('#revision-source-variant').value;
+  const error = $('#revision-error');
+  error.hidden = true;
+  if (!caseIds.length) {
+    error.textContent = '请至少勾选一条样例。';
+    error.hidden = false;
+    return;
+  }
+  if (!name || !prompt.trim()) {
+    error.textContent = '请填写版本名称和提示词。';
+    error.hidden = false;
+    return;
+  }
+  const button = $('#revision-rerun');
+  button.disabled = true;
+  button.textContent = '正在调用模型…';
+  try {
+    const revision = await api('/api/prompt-revisions', {
+      method: 'POST',
+      body: JSON.stringify({ evaluation_id: state.result.id, name, prompt, case_ids: caseIds, variant_name: variantName }),
+    });
+    await loadPromptRevisions(state.result.id, revision.id);
+    $('#revision-history').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  } catch (failure) {
+    error.textContent = `重跑失败：${failure.message}`;
+    error.hidden = false;
+  } finally {
+    button.disabled = false;
+    button.textContent = '保存新版本并重跑所选样例';
+  }
+}
+
+async function setPromptRevisionDefault() {
+  const revision = activePromptRevision();
+  if (!revision) return;
+  const button = $('#revision-set-default');
+  button.disabled = true;
+  try {
+    await api(`/api/prompt-revisions/${encodeURIComponent(state.promptRevision.evaluationId)}/default`, {
+      method: 'POST', body: JSON.stringify({ revision_id: revision.id }),
+    });
+    const promotedTemplate = { name: revision.name, template: revision.prompt };
+    state.templates = [promotedTemplate, ...state.templates.filter((item) => item.name !== promotedTemplate.name)];
+    const drafts = state.variants.length ? [...state.variants] : loadDraft();
+    const matchingDraft = drafts.findIndex((item) => item.templateName === promotedTemplate.name);
+    const draftIndex = matchingDraft >= 0 ? matchingDraft : 0;
+    drafts[draftIndex] = { ...drafts[draftIndex], template: promotedTemplate.template, templateName: promotedTemplate.name };
+    state.variants = drafts;
+    renderVariants();
+    saveDraft();
+    await loadPromptRevisions(state.promptRevision.evaluationId, revision.id);
+    $('#revision-default-status').textContent = '已更新提示词编辑器，可直接用于后续评测。';
+    $('#revision-default-status').hidden = false;
+  } catch (error) {
+    $('#revision-error').textContent = `设为默认版本失败：${error.message}`;
+    $('#revision-error').hidden = false;
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function renderAnswers() {
   const result = state.result;
   if (!result) return;
@@ -908,8 +1058,16 @@ function renderInspectCases() {
 }
 
 function renderResult(result) {
+  const isNewRevisionEvaluation = state.promptRevision.evaluationId !== result.id;
   state.sweepResult = null;
   state.result = result;
+  if (isNewRevisionEvaluation) {
+    state.promptRevision.selectedCaseIds.clear();
+    state.promptRevision.revisions = [];
+    state.promptRevision.activeRevisionId = '';
+    state.promptRevision.defaultRevisionId = '';
+    $('#revision-default-status').hidden = true;
+  }
   state.blindSession = null;
   setWorkflowMode('shootouts');
   $('#blind-section').hidden = true;
@@ -925,6 +1083,16 @@ function renderResult(result) {
   const date = result.created_at ? new Date(result.created_at).toLocaleString() : 'just now';
   $('#run-meta').textContent = `${result.model || state.config.model || 'Configured model'} · ${caseCount} ${caseCount === 1 ? 'case' : 'cases'} · ${date}`;
   $('#export-link').href = `/api/evaluations/${encodeURIComponent(result.id)}/report.html`;
+  const sourceSelect = $('#revision-source-variant');
+  const variants = result.variants || [];
+  sourceSelect.innerHTML = variants.map((variant) => `<option value="${escapeHTML(variant.name)}">${escapeHTML(variant.name)}</option>`).join('');
+  sourceSelect.disabled = variants.length < 2;
+  if (isNewRevisionEvaluation && variants.length) {
+    sourceSelect.value = variants[0].name;
+    $('#revision-saved-version').value = '';
+    $('#revision-name').value = '';
+    $('#revision-prompt').value = variants[0].template || '';
+  }
   refreshBaselineControls();
   if (state.activeBaseline && result.id === baselineSourceEvaluationId(state.activeBaseline)) {
     state.comparison = null;
@@ -932,6 +1100,8 @@ function renderResult(result) {
   }
   renderLeaderboard(result);
   renderInspectCases();
+  renderPromptRevisionCases();
+  loadPromptRevisions(result.id);
   $('#conversation-results').hidden = true;
   history.replaceState({}, '', `${location.pathname}${location.search}#evaluation=${encodeURIComponent(result.id)}`);
   $('#results-section').hidden = false;
@@ -1711,6 +1881,36 @@ $('#blind-comparison').addEventListener('change', () => {
 $('#blind-results-criterion').addEventListener('change', () => renderBlindResults(state.blindSession));
 $('#inspect-failures').addEventListener('change', renderInspectCases);
 $('#inspect-case').addEventListener('change', renderAnswers);
+$('#revision-source-variant').addEventListener('change', () => {
+  const source = promptRevisionSource();
+  state.promptRevision.activeRevisionId = '';
+  $('#revision-saved-version').value = '';
+  $('#revision-name').value = '';
+  $('#revision-prompt').value = source?.template || '';
+  renderPromptRevisionHistory();
+  renderPromptRevisionCases();
+});
+$('#revision-saved-version').addEventListener('change', () => {
+  state.promptRevision.activeRevisionId = $('#revision-saved-version').value;
+  const revision = activePromptRevision();
+  if (revision) {
+    $('#revision-source-variant').value = revision.variant_name || $('#revision-source-variant').value;
+    renderPromptRevisionHistory();
+    renderPromptRevisionCases();
+  } else {
+    const source = promptRevisionSource();
+    $('#revision-name').value = '';
+    $('#revision-prompt').value = source?.template || '';
+    renderPromptRevisionHistory();
+  }
+});
+$('#revision-select-failures').addEventListener('click', () => {
+  const source = promptRevisionSource();
+  state.promptRevision.selectedCaseIds = new Set((source?.rows || []).filter((row) => !rowPassed(row)).map((row) => row.case_id));
+  renderPromptRevisionCases();
+});
+$('#revision-rerun').addEventListener('click', rerunPromptRevision);
+$('#revision-set-default').addEventListener('click', setPromptRevisionDefault);
 $('#compare-budget').addEventListener('click', compareBudgetConfigurations);
 $('#budget-inspect-case').addEventListener('change', () => {
   const candidate = state.budgetCandidates.find((item) => item.id === state.budgetSelected);

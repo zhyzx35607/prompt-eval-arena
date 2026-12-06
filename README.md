@@ -21,6 +21,12 @@ uv run prompt-arena serve --config examples/ollama.yaml
 
 模型评测会向配置的服务发送真实请求。Prompt Arena 不会生成或模拟模型回答；使用 Ollama 时，需要先启动 Ollama 并下载所选模型。
 
+## 最短提示词改进闭环
+
+打开一份已保存评测，在结果页的逐题检查区勾选需要改进的题目，输入并命名新的提示词版本，然后只重跑所选题目。结果会单独保存，原评测保持不变；页面会并排展示原提示词、新提示词、两版真实回答和评分器检查结果。确认改进后，可将该版本设为后续评测的默认提示词，并导出所选题目的前后对照报告。刷新页面后可以继续查看已保存的版本与重跑结果。
+
+例如，先按上面的快速开始运行一份评测，再在结果页选中两道不满意的题目，创建“简洁回答 v2”并点击重跑。核对两题的回答和评分后，可设为默认版本或下载对照报告；其他题目无需再次调用模型。
+
 ## 双答案盲评
 
 盲评期间，页面只显示问题和随机放置在左右两侧的答案，不显示模型名称。选择左侧、右侧或平局，可以为每题补充评语。投票会自动保存；刷新页面或稍后重新打开会话时，可以从原来的进度继续。全部问题完成投票后才能揭晓身份，随后可查看各模型的胜场、平局、负场、胜率以及逐题答案和评语，并导出 CSV 或可离线分享的静态 HTML。
@@ -130,6 +136,13 @@ uv run prompt-arena run --config examples/ollama.yaml \
 ```sh
 uv run --with pytest pytest -q
 uv build
+```
+
+提示词改写功能的端到端烟测会启动临时工作台，通过配置的真实模型服务运行三条基线样例，再在结果页只重跑其中两条，并检查实际请求记录、页面刷新、默认版本和对照报告。先设置 `OPENAI_API_KEY`，兼容服务可同时设置 `OPENAI_BASE_URL`；也可以用 `--model` 指定服务中的模型。安装浏览器并运行烟测：
+
+```sh
+PLAYWRIGHT_BROWSERS_PATH=.prompt-arena/playwright-browsers UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run --with playwright python -m playwright install chromium
+PLAYWRIGHT_BROWSERS_PATH=.prompt-arena/playwright-browsers UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run --with playwright python scripts/smoke_prompt_revision.py --model gpt-6.2-sol
 ```
 
 基线烟测会启动本地免凭据聊天接口，通过工作台 API 创建基线、使用相同案例重新评测、打开比较结果并检查 Markdown 导出：

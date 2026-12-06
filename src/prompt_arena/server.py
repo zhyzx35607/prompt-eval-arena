@@ -15,7 +15,7 @@ from prompt_eval_arena.failure_workbench import (
     load_dataset,
     save_dataset,
 )
-from prompt_eval_arena.prompt_sweeps import preview_sweep, promote_variant, run_sweep
+from prompt_eval_arena.prompt_revision import PromptRevisionStore
 
 from .conversation import ConversationRunner as ScenarioConversationRunner
 from .conversation import load_scenario
@@ -189,6 +189,7 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
     conversations = LegacyConversationRunner(config, config["storage_path"])
     blind_judging = BlindJudgingStore(config["storage_path"])
     blind_review = BlindReviewStore(config["storage_path"])
+    prompt_revisions = PromptRevisionStore(config["storage_path"])
     scenarios = load_conversation_scenarios(config["conversation_scenarios_path"])
     scenarios_by_id = {scenario["id"]: scenario for scenario in scenarios}
 
@@ -238,11 +239,29 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
             if path == "/api/config":
                 provider = config["provider"]
                 self._json(200, {"model": provider.get("model", ""), "provider": provider.get("type", "openai-compatible"),
-                                 "case_count": len(runner.cases), "templates": load_templates(config["templates_path"])})
+                                 "case_count": len(runner.cases), "templates": prompt_revisions.templates_with_default(load_templates(config["templates_path"]))})
             elif path == "/api/cases":
                 self._json(200, runner.cases)
             elif path == "/api/templates":
-                self._json(200, load_templates(config["templates_path"]))
+                self._json(200, prompt_revisions.templates_with_default(load_templates(config["templates_path"])))
+            elif path.startswith("/api/prompt-revisions/"):
+                route = path.removeprefix("/api/prompt-revisions/").strip("/").split("/")
+                if len(route) == 3 and route[2] == "report.md":
+                    evaluation_id, revision_id = route[:2]
+                    try:
+                        report = prompt_revisions.report(evaluation_id, revision_id)
+                        self._send(200, report.encode("utf-8"), "text/markdown; charset=utf-8",
+                                   f"prompt-revision-{revision_id}.md")
+                    except ValueError as error:
+                        self._json(404, {"error": str(error)})
+                elif len(route) == 1:
+                    evaluation_id = route[0]
+                    if runner.get_evaluation(evaluation_id) is None:
+                        self._json(404, {"error": "找不到这份评测结果"})
+                    else:
+                        self._json(200, prompt_revisions.get_for_evaluation(evaluation_id))
+                else:
+                    self._json(404, {"error": "找不到提示词改写结果"})
             elif path == "/api/evaluations":
                 self._json(200, runner.list_evaluations())
             elif path == "/api/prompt-sweeps":
@@ -402,6 +421,38 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
 
         def do_POST(self) -> None:
             path = unquote(urlparse(self.path).path)
+            if path == "/api/prompt-revisions":
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if not isinstance(payload, dict):
+                        raise TypeError("请求内容必须是 JSON 对象")
+                    evaluation_id = payload.get("evaluation_id")
+                    if not isinstance(evaluation_id, str) or not evaluation_id:
+                        raise ValueError("请选择一份已有评测结果")
+                    evaluation = runner.get_evaluation(evaluation_id)
+                    if evaluation is None:
+                        self._json(404, {"error": "找不到这份评测结果"})
+                        return
+                    revision = prompt_revisions.create(
+                        runner, evaluation, payload.get("name"), payload.get("prompt"),
+                        payload.get("case_ids"), payload.get("variant_name"),
+                    )
+                    self._json(201, revision)
+                except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+                    self._json(400, {"error": str(error)})
+                return
+            if path.startswith("/api/prompt-revisions/") and path.endswith("/default"):
+                evaluation_id = path.removeprefix("/api/prompt-revisions/").removesuffix("/default").strip("/")
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if not isinstance(payload, dict) or not isinstance(payload.get("revision_id"), str):
+                        raise TypeError("请选择一个提示词版本")
+                    self._json(200, prompt_revisions.set_default(evaluation_id, payload["revision_id"]))
+                except ValueError as error:
+                    self._json(400, {"error": str(error)})
+                except (KeyError, TypeError, json.JSONDecodeError) as error:
+                    self._json(400, {"error": str(error)})
+                return
             if path == "/api/blind-review/sessions":
                 try:
                     payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))

@@ -27,7 +27,7 @@ class BlindJudgingStore:
         """Return the existing session for a run or create its anonymized pairs."""
         evaluation_id = evaluation.get("id")
         if not isinstance(evaluation_id, str) or not evaluation_id:
-            raise ValueError("Saved evaluation has no id")
+            raise ValueError("已保存的评测缺少编号")
         with self._lock:
             for path in self.storage_dir.glob("*.json"):
                 try:
@@ -59,18 +59,18 @@ class BlindJudgingStore:
 
     def vote(self, session_id: str, comparison_id: str, criterion: str, choice: str) -> dict[str, Any]:
         if criterion not in CRITERIA:
-            raise ValueError(f"Choose one of: {', '.join(CRITERIA)}")
+            raise ValueError(f"评判维度必须是以下值之一：{', '.join(CRITERIA)}")
         if choice not in CHOICES:
-            raise ValueError(f"Choose one of: {', '.join(CHOICES)}")
+            raise ValueError(f"投票选项必须是以下值之一：{', '.join(CHOICES)}")
         with self._lock:
             session = self._read(session_id)
             if session is None:
-                raise ValueError("Judging session not found")
+                raise ValueError("找不到盲审会话")
             if session["revealed"]:
-                raise ValueError("This judging session has been revealed")
+                raise ValueError("此盲审会话已揭晓")
             comparison = next((item for item in session["comparisons"] if item["id"] == comparison_id), None)
             if comparison is None:
-                raise ValueError("Comparison not found in this session")
+                raise ValueError("此会话中找不到该比较项")
             session["votes"].setdefault(comparison_id, {})[criterion] = choice
             self._save(session)
             return self._public(session)
@@ -79,12 +79,12 @@ class BlindJudgingStore:
         with self._lock:
             session = self._read(session_id)
             if session is None:
-                raise ValueError("Judging session not found")
+                raise ValueError("找不到盲审会话")
             if not session["revealed"]:
                 completed = sum(len(votes) for votes in session["votes"].values())
                 required = len(session["comparisons"]) * len(CRITERIA)
                 if completed < required:
-                    raise ValueError("Vote or skip each comparison for every criterion before revealing")
+                    raise ValueError("请为每个比较项的所有评判维度投票或选择跳过，然后再揭晓身份")
                 session["revealed"] = True
                 session["revealed_at"] = datetime.now(timezone.utc).isoformat()
                 self._save(session)
@@ -95,9 +95,9 @@ class BlindJudgingStore:
         with self._lock:
             session = self._read(session_id)
             if session is None:
-                raise ValueError("Judging session not found")
+                raise ValueError("找不到盲审会话")
             if not session["revealed"]:
-                raise ValueError("Reveal the judging session before exporting identified votes")
+                raise ValueError("请先揭晓盲审会话，再导出带有身份信息的投票")
             by_index = {variant["index"]: variant for variant in session["variants"]}
             records = []
             for comparison in session["comparisons"]:
@@ -133,11 +133,11 @@ class BlindJudgingStore:
     def _make_session(self, evaluation: dict[str, Any]) -> dict[str, Any]:
         variants = evaluation.get("variants")
         if not isinstance(variants, list) or len(variants) < 2:
-            raise ValueError("Blind judging needs at least two prompt variants")
+            raise ValueError("盲审至少需要两个提示词版本")
         identities = []
         for index, variant in enumerate(variants):
             if not isinstance(variant, dict) or not isinstance(variant.get("name"), str):
-                raise ValueError("Saved evaluation has an invalid prompt variant")
+                raise ValueError("已保存的评测包含无效提示词版本")
             identities.append({"index": index, "name": variant["name"], "template": variant.get("template", "")})
 
         indexed_rows: list[dict[str, dict[str, Any]]] = []
@@ -166,7 +166,7 @@ class BlindJudgingStore:
                         "right_response": right_row["response"],
                     })
         if not pairs:
-            raise ValueError("This evaluation has no cases with two successful answers")
+            raise ValueError("此评测没有至少两个成功回答的共同案例")
 
         self._random.shuffle(pairs)
         if len(pairs) == 1:
@@ -183,7 +183,7 @@ class BlindJudgingStore:
         case_labels = {}
         for pair in pairs:
             if pair["case_id"] not in case_labels:
-                case_labels[pair["case_id"]] = f"Example {len(case_labels) + 1}"
+                case_labels[pair["case_id"]] = f"案例 {len(case_labels) + 1}"
             pair["label"] = case_labels[pair["case_id"]]
 
         now = datetime.now(timezone.utc).isoformat()
@@ -319,8 +319,10 @@ class BlindJudgingStore:
 def render_blind_report(session: dict[str, Any]) -> str:
     """Build a self-contained report after answer identities have been revealed."""
     if not session.get("revealed"):
-        raise ValueError("Reveal the judging session before exporting its report")
+        raise ValueError("请先揭晓盲审会话，再导出结果报告")
     escape_html = escape
+    criterion_labels = {"correctness": "正确性", "usefulness": "实用性", "preference": "偏好"}
+    choice_labels = {"left": "左侧更好", "right": "右侧更好", "tie": "平局", "skip": "跳过"}
     styles = "body{font:15px/1.55 system-ui,sans-serif;max-width:1100px;margin:2rem auto;padding:0 1rem;color:#202820}h1,h2{line-height:1.2}table{border-collapse:collapse;width:100%;margin:1rem 0 2rem}th,td{border:1px solid #d6ded6;padding:.55rem;text-align:left}th{background:#f4f7f3}section{margin:2rem 0;padding-top:1rem;border-top:1px solid #d6ded6}.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}.answer{border:1px solid #d6ded6;border-radius:8px;padding:1rem;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7f5;padding:.8rem;border-radius:6px}.muted{color:#697369}@media(max-width:700px){.pair{grid-template-columns:1fr}}@media print{section,.answer{break-inside:avoid}body{font-size:11px}}"
     leaderboards = []
     for criterion, rows in session["leaderboards"].items():
@@ -329,19 +331,19 @@ def render_blind_report(session: dict[str, Any]) -> str:
                                  (row["place"], row["name"], row["wins"], row["ties"], row["losses"], row["skips"], row["votes"], row["comparisons"], row["points"])) + "</tr>"
             for row in rows
         )
-        leaderboards.append(f"<h3>{escape_html(criterion.title())}</h3><table><thead><tr><th>Place</th><th>Prompt variant</th><th>Wins</th><th>Ties</th><th>Losses</th><th>Skips</th><th>Votes</th><th>Comparisons</th><th>Points</th></tr></thead><tbody>{body}</tbody></table>")
+        leaderboards.append(f"<h3>{escape_html(criterion_labels.get(criterion, criterion))}</h3><table><thead><tr><th>名次</th><th>提示词版本</th><th>胜</th><th>平局</th><th>负</th><th>跳过</th><th>投票数</th><th>比较数</th><th>积分</th></tr></thead><tbody>{body}</tbody></table>")
     comparisons = []
     for comparison in session["comparisons"]:
-        votes = " · ".join(f"{escape_html(name.title())}: {escape_html(value or 'not judged')}" for name, value in comparison["votes"].items())
-        left = f"<article class='answer'><h3>{escape_html(comparison['left']['name'])}</h3><pre>{escape_html(comparison['left']['response'])}</pre><details><summary>Prompt</summary><pre>{escape_html(comparison['left']['template'])}</pre></details></article>"
-        right = f"<article class='answer'><h3>{escape_html(comparison['right']['name'])}</h3><pre>{escape_html(comparison['right']['response'])}</pre><details><summary>Prompt</summary><pre>{escape_html(comparison['right']['template'])}</pre></details></article>"
+        votes = " · ".join(f"{escape_html(criterion_labels.get(name, name))}：{escape_html(choice_labels.get(value, '未评判'))}" for name, value in comparison["votes"].items())
+        left = f"<article class='answer'><h3>{escape_html(comparison['left']['name'])}</h3><pre>{escape_html(comparison['left']['response'])}</pre><details><summary>提示词</summary><pre>{escape_html(comparison['left']['template'])}</pre></details></article>"
+        right = f"<article class='answer'><h3>{escape_html(comparison['right']['name'])}</h3><pre>{escape_html(comparison['right']['response'])}</pre><details><summary>提示词</summary><pre>{escape_html(comparison['right']['template'])}</pre></details></article>"
         input_text = escape_html(json.dumps(comparison["input"], ensure_ascii=False, indent=2))
-        comparisons.append(f"<section><h2>{escape_html(comparison['label'])} · comparison {comparison['number']}</h2><p class='muted'>Case id: {escape_html(comparison['case_id'])}<br>{votes}</p><h3>Input</h3><pre>{input_text}</pre><div class='pair'>{left}{right}</div></section>")
-    return ("<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'>"
-            f"<title>Blind judging results</title><style>{styles}</style></head><body><h1>Blind judging results</h1>"
-            f"<p>Model: {escape_html(session.get('model', ''))} · Revealed {escape_html(session.get('revealed_at', ''))}</p>"
-            "<p>Pairwise human judgments are descriptive counts from this session.</p><h2>Leaderboard</h2>"
-            f"{''.join(leaderboards)}<h2>Judged answers</h2>{''.join(comparisons)}</body></html>")
+        comparisons.append(f"<section><h2>{escape_html(comparison['label'])} · 第 {comparison['number']} 组比较</h2><p class='muted'>案例编号：{escape_html(comparison['case_id'])}<br>{votes}</p><h3>输入</h3><pre>{input_text}</pre><div class='pair'>{left}{right}</div></section>")
+    return ("<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'>"
+            f"<title>盲审结果</title><style>{styles}</style></head><body><h1>盲审结果</h1>"
+            f"<p>模型：{escape_html(session.get('model', ''))} · 揭晓时间：{escape_html(session.get('revealed_at', ''))}</p>"
+            "<p>配对人工评审结果仅反映本次会话中的投票。</p><h2>排行榜</h2>"
+            f"{''.join(leaderboards)}<h2>已评审的答案</h2>{''.join(comparisons)}</body></html>")
 
 
 render_report = render_blind_report

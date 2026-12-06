@@ -136,7 +136,7 @@ def _run_conversation(args: argparse.Namespace) -> None:
             raise ValueError("每个 --variant 的格式必须为 名称=系统提示词文件")
         prompts.append({"name": name.strip(), "system_prompt": Path(filename).read_text(encoding="utf-8")})
     if not prompts:
-        prompts = [{"name": "Scenario prompt", "system_prompt": scenario["system_prompt"]}]
+        prompts = [{"name": "场景提示词", "system_prompt": scenario["system_prompt"]}]
     models = args.model or [None]
     variants = []
     for prompt, model in product(prompts, models):
@@ -149,7 +149,7 @@ def _run_conversation(args: argparse.Namespace) -> None:
 
     def progress(event: dict[str, object]) -> None:
         if event["status"] == "started":
-            print(f"  {event['variant']}: turn {event['turn_index']}/{event['turn_count']} ({event['turn_id']})", flush=True)
+            print(f"  {event['variant']}：第 {event['turn_index']}/{event['turn_count']} 轮（{event['turn_id']}）", flush=True)
         elif event["status"] == "error":
             print(f"  {event['variant']}: {event['error']}", flush=True)
 
@@ -167,13 +167,13 @@ def _run_conversation(args: argparse.Namespace) -> None:
 def _compare_baseline(args: argparse.Namespace) -> None:
     if args.baseline:
         if not args.evaluation_id:
-            raise ValueError("Provide --evaluation-id with --baseline")
+            raise ValueError("使用 --baseline 时必须同时提供 --evaluation-id")
         config, _ = load_config(args.config)
         runner = EvaluationRunner(config, [], config["storage_path"])
         summary = runner.compare_baseline(args.baseline, args.evaluation_id, args.variant)
     else:
         if not args.baseline_file or not args.candidate_file:
-            raise ValueError("Provide two evaluation JSON files or --baseline and --evaluation-id")
+            raise ValueError("请提供两份评测 JSON 文件，或同时使用 --baseline 和 --evaluation-id")
         baseline = json.loads(args.baseline_file.read_text(encoding="utf-8"))
         candidate = json.loads(args.candidate_file.read_text(encoding="utf-8"))
         summary = compare_evaluations(baseline, candidate, args.variant, args.candidate_variant)
@@ -226,11 +226,16 @@ def main() -> None:
                                      help="系统提示词文本文件；可重复指定以比较不同版本（默认使用场景提示词）")
     conversation_parser.add_argument("--model", action="append", help="指定模型覆盖配置；可重复指定以比较多个模型")
 
+    return parser
+
+
+def main() -> None:
+    parser = build_parser()
     args = parser.parse_args()
     try:
         if args.command == "serve":
             if not args.config.is_file():
-                parser.error(f"Config file not found: {args.config}")
+                parser.error(f"找不到配置文件：{args.config}")
             serve(args.config)
         elif args.command == "cases" and args.case_command == "clone-result":
             _clone_result(args)

@@ -268,6 +268,10 @@ def check_browser(app_url: str, evaluation_id: str, candidates: list[dict[str, o
                                  if float(candidate["average_score"]) * 100 >= score_cutoff}
         expect(page.locator("#candidate-rows tr")).to_have_count(len(expected_score_models))
         assert visible_models() == expected_score_models, visible_models()
+        exclusion_score_cutoff = score_cutoff + 0.01
+        page.locator("#minimum-score").fill(str(exclusion_score_cutoff))
+        expect(page.locator("#candidate-rows tr")).to_have_count(1)
+        expect(page.locator("#candidate-rows")).to_contain_text("没有候选模型符合当前筛选条件")
         page.locator("#minimum-score").fill("")
         page.locator("#maximum-latency").fill(str(max_latency))
         expect(page.locator("#candidate-rows tr")).to_have_count(len(candidates))
@@ -286,9 +290,9 @@ def check_browser(app_url: str, evaluation_id: str, candidates: list[dict[str, o
         expect(page.locator("#candidate-rows tr")).to_have_count(1)
         assert complete_model in page.locator("#candidate-rows").inner_text()
         assert missing_model not in page.locator("#candidate-rows").inner_text()
-        page.locator("#minimum-score").fill(str(score_cutoff))
+        page.locator("#minimum-score").fill(str(exclusion_score_cutoff))
         expected_models = {str(candidate["model"]) for candidate in candidates
-                           if float(candidate["average_score"]) * 100 >= score_cutoff
+                           if float(candidate["average_score"]) * 100 >= exclusion_score_cutoff
                            and candidate["model"] == complete_model}
         expect(page.locator("#candidate-rows tr")).to_have_count(max(1, len(expected_models)))
         assert visible_models() == expected_models, visible_models()

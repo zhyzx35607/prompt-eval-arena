@@ -24,6 +24,12 @@ from prompt_eval_arena.multiturn_cases import (
 from prompt_eval_arena.model_value_map import aggregate_evaluation, export_csv, filter_candidates, validate_prices
 from prompt_eval_arena.prompt_revision import PromptRevisionStore
 from prompt_eval_arena.vision_cases import resolve_vision_models
+from prompt_eval_arena.answer_variation import (
+    AnswerVariationStore,
+    AnswerVariationWorker,
+    export_csv as export_answer_variation_csv,
+    export_json as export_answer_variation_json,
+)
 
 from .conversation import ConversationRunner as ScenarioConversationRunner
 from .conversation import load_scenario
@@ -216,6 +222,8 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
     blind_judging = BlindJudgingStore(config["storage_path"])
     blind_review = BlindReviewStore(config["storage_path"])
     prompt_revisions = PromptRevisionStore(config["storage_path"])
+    answer_variation_store = AnswerVariationStore(config["storage_path"])
+    answer_variation_worker = AnswerVariationWorker(answer_variation_store, config["provider"])
     scenarios = load_conversation_scenarios(config["conversation_scenarios_path"])
     scenarios_by_id = {scenario["id"]: scenario for scenario in scenarios}
     model_value_map_lock = threading.Lock()
@@ -286,7 +294,40 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
             path = unquote(parsed.path)
-            if path == "/api/config":
+            if path == "/api/answer-variation/models":
+                from .providers import Provider
+
+                provider = config["provider"]
+                self._json(200, {"models": [{"id": Provider(provider).model,
+                                             "provider": provider.get("type", "openai-compatible")}]})
+            elif path == "/api/answer-variation/experiments":
+                experiments = answer_variation_store.list()
+                self._json(200, [
+                    {key: experiment.get(key) for key in (
+                        "id", "created_at", "status", "model", "provider", "question", "groups"
+                    )}
+                    for experiment in experiments
+                ])
+            elif path.startswith("/api/answer-variation/experiments/"):
+                route = path.removeprefix("/api/answer-variation/experiments/")
+                suffix = ".csv" if route.endswith(".csv") else ".json" if route.endswith(".json") else ""
+                experiment_id = route[:-len(suffix)] if suffix else route
+                try:
+                    experiment = answer_variation_store.get(experiment_id)
+                except ValueError as error:
+                    self._json(400, {"error": str(error)})
+                    return
+                if experiment is None:
+                    self._json(404, {"error": "找不到回答变化实验"})
+                elif suffix == ".csv":
+                    body = export_answer_variation_csv(experiment).encode("utf-8-sig")
+                    self._send(200, body, "text/csv; charset=utf-8", f"answer-variation-{experiment_id}.csv")
+                elif suffix == ".json":
+                    body = export_answer_variation_json(experiment).encode("utf-8")
+                    self._send(200, body, "application/json; charset=utf-8", f"answer-variation-{experiment_id}.json")
+                else:
+                    self._json(200, experiment)
+            elif path == "/api/config":
                 provider = config["provider"]
                 single_turn_count = sum(case.get("case_type") != "multiturn" for case in runner.cases)
                 self._json(200, {"model": provider.get("model", ""), "provider": provider.get("type", "openai-compatible"),
@@ -522,6 +563,35 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
 
         def do_POST(self) -> None:
             path = unquote(urlparse(self.path).path)
+            if path == "/api/answer-variation/experiments":
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if not isinstance(payload, dict):
+                        raise TypeError("请求内容必须是 JSON 对象")
+                    experiment = answer_variation_worker.start(
+                        question=payload.get("question"),
+                        groups=payload.get("groups"),
+                        model=payload.get("model"),
+                        phrase=payload.get("phrase", ""),
+                    )
+                    self._json(201, experiment)
+                except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+                    self._json(400, {"error": str(error)})
+                return
+            if path.startswith("/api/answer-variation/experiments/") and path.endswith("/phrase"):
+                experiment_id = path.removeprefix("/api/answer-variation/experiments/").removesuffix("/phrase").strip("/")
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if not isinstance(payload, dict):
+                        raise TypeError("请求内容必须是 JSON 对象")
+                    if answer_variation_store.get(experiment_id) is None:
+                        self._json(404, {"error": "找不到回答变化实验"})
+                        return
+                    experiment = answer_variation_store.set_phrase(experiment_id, payload.get("phrase"))
+                    self._json(200, experiment)
+                except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+                    self._json(400, {"error": str(error)})
+                return
             if path == "/api/prompt-revisions":
                 try:
                     payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))

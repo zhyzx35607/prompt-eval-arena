@@ -248,7 +248,7 @@ $('#reveal-review').addEventListener('click', async () => {
 async function loadPage() {
   renderPairEditors([{ question: '', answer_a: '', model_a: '', answer_b: '', model_b: '' }]);
   try {
-    const [evaluations, sessions] = await Promise.all([api('/api/evaluations'), api('/api/blind-review/sessions')]);
+    const [evaluations, sessions] = await Promise.all([api('/api/blind-review/evaluations'), api('/api/blind-review/sessions')]);
     reviewState.evaluations = evaluations;
     renderEvaluations();
     $('#review-sessions').innerHTML = sessions.length ? '<p class="subtle">正在加载会话…</p>' : '<p class="subtle">还没有盲评会话。导入答案对或从评测结果创建后，会自动保存在这里。</p>';

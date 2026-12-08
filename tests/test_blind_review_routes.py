@@ -21,6 +21,18 @@ def web_url(tmp_path):
         "failure_workbench_path": tmp_path / "failure-workbench",
     }
     runner = EvaluationRunner(config, [], config["storage_path"])
+    config["storage_path"].mkdir(parents=True, exist_ok=True)
+    (config["storage_path"] / "00000000-0000-4000-8000-000000000001.json").write_text(
+        json.dumps({
+            "id": "00000000-0000-4000-8000-000000000001",
+            "created_at": "2026-12-08T00:00:00+00:00",
+            "case_count": 2,
+            "model": "私有顶层模型名称",
+            "leaderboard": [{"name": "私有候选名", "model": "私有排行榜模型名称"}],
+            "variants": [],
+        }, ensure_ascii=False),
+        encoding="utf-8",
+    )
     app = ThreadingHTTPServer(("127.0.0.1", 0), create_handler(config, runner))
     thread = Thread(target=app.serve_forever, daemon=True)
     thread.start()
@@ -58,3 +70,22 @@ def test_blind_review_api_reports_malformed_json_in_chinese(web_url):
             urlopen(request)
         assert caught.value.code == 400
         assert json.loads(caught.value.read()) == {"error": "JSON 格式有误，请检查请求内容"}
+
+
+def test_blind_review_evaluation_list_only_exposes_run_metadata(web_url):
+    with urlopen(web_url + "/api/blind-review/evaluations") as response:
+        body = response.read().decode("utf-8")
+        evaluations = json.loads(body)
+
+    assert evaluations == [{
+        "id": "00000000-0000-4000-8000-000000000001",
+        "created_at": "2026-12-08T00:00:00+00:00",
+        "case_count": 2,
+    }]
+    assert "私有顶层模型名称" not in body
+    assert "私有候选名" not in body
+    assert "私有排行榜模型名称" not in body
+
+    with urlopen(web_url + "/blind-review.js") as response:
+        script = response.read().decode("utf-8")
+    assert "api('/api/blind-review/evaluations')" in script

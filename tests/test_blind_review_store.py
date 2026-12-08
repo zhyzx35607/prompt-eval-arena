@@ -59,9 +59,14 @@ def test_evaluation_import_pairs_successful_answers(tmp_path):
     session = store.create_from_evaluation({
         "id": "evaluation-1",
         "variants": [
-            {"name": "候选甲", "model": "实际模型甲", "rows": [{"case_id": "case-1", "input": {"question": "你好"}, "response": "你好！"}]},
-            {"name": "候选乙", "model": "实际模型乙", "rows": [{"case_id": "case-1", "input": {"question": "你好"}, "response": "您好。"}]},
-            {"name": "模型丙", "rows": [{"case_id": "case-1", "input": {}, "response": "", "error": "失败"}]},
+            {"name": "候选甲", "model": "实际模型甲", "rows": [
+                {"case_id": "case-1", "input": {"question": "你好"}, "response": "你好！"},
+                {"case_id": "case-2", "input": {"question": "再见"}, "response": "再见。"},
+            ]},
+            {"name": "候选乙", "model": "实际模型乙", "rows": [
+                {"case_id": "case-1", "input": {"question": "你好"}, "response": "您好。"},
+                {"case_id": "case-2", "input": {"question": "再见"}, "response": "", "error": "失败"},
+            ]},
         ],
     })
     assert session["source"] == {"type": "evaluation", "evaluation_id": "evaluation-1"}
@@ -70,6 +75,21 @@ def test_evaluation_import_pairs_successful_answers(tmp_path):
     assert "实际模型甲" not in str(session) and "实际模型乙" not in str(session)
     revealed = store.reveal(session["id"])
     assert {revealed["questions"][0]["left_model"], revealed["questions"][0]["right_model"]} == {"实际模型甲", "实际模型乙"}
+
+
+def test_evaluation_import_requires_exactly_two_variants_and_a_shared_successful_case(tmp_path):
+    store = BlindReviewStore(tmp_path)
+    base = {
+        "id": "evaluation-1",
+        "variants": [
+            {"name": "候选甲", "rows": [{"case_id": "case-1", "input": "你好", "response": "你好"}]},
+            {"name": "候选乙", "rows": [{"case_id": "case-1", "input": "你好", "response": "您好"}]},
+        ],
+    }
+    with pytest.raises(ValueError, match="^评测结果必须恰好包含两个答案版本$"):
+        store.create_from_evaluation(base | {"variants": base["variants"] + [{"name": "候选丙", "rows": []}]})
+    with pytest.raises(ValueError, match="^评测结果没有两版都成功的共同题目$"):
+        store.create_from_evaluation(base | {"variants": [base["variants"][0], {"name": "候选乙", "rows": []}]})
 
 
 @pytest.mark.parametrize("choice", [{}, []])

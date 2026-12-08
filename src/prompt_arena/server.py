@@ -382,6 +382,13 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     self._send(200, example_path.read_bytes(), "application/json; charset=utf-8")
                 else:
                     self._json(404, {"error": "找不到内置盲评示例"})
+            elif path == "/api/blind-review/evaluations":
+                # The blind-review page only needs run metadata. Keep model names and
+                # leaderboard details on the server until the reviewer reveals results.
+                self._json(200, [
+                    {key: evaluation[key] for key in ("id", "created_at", "case_count")}
+                    for evaluation in runner.list_evaluations()
+                ])
             elif path == "/api/blind-review/sessions":
                 self._json(200, blind_review.list_sessions())
             elif path.startswith("/api/blind-review/sessions/"):

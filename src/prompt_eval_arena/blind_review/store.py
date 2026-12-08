@@ -74,35 +74,51 @@ class BlindReviewStore:
             raise ValueError("评测结果必须是 JSON 对象")
         evaluation_id = evaluation.get("id")
         variants = evaluation.get("variants")
-        if not isinstance(evaluation_id, str) or not evaluation_id or not isinstance(variants, list) or len(variants) < 2:
-            raise ValueError("评测结果至少需要两个答案版本")
-        by_case: dict[str, list[tuple[str, Any, str]]] = {}
+        if not isinstance(evaluation_id, str) or not evaluation_id or not isinstance(variants, list) or len(variants) != 2:
+            raise ValueError("评测结果必须恰好包含两个答案版本")
+        answers_by_variant: list[dict[str, tuple[Any, str]]] = []
+        models = []
         for variant in variants:
-            if not isinstance(variant, dict) or not isinstance(variant.get("name"), str):
-                continue
+            if not isinstance(variant, dict) or not isinstance(variant.get("name"), str) or not variant["name"].strip():
+                raise ValueError("评测结果的答案版本格式无效")
             rows = variant.get("rows", [])
             if not isinstance(rows, list):
                 raise ValueError("评测结果的答案列表格式无效")
+            model = variant.get("model")
+            answers: dict[str, tuple[Any, str]] = {}
             for row in rows:
-                if isinstance(row, dict) and isinstance(row.get("case_id"), str) and isinstance(row.get("response"), str) and row["response"].strip() and not row.get("error"):
-                    model = variant.get("model")
-                    if not isinstance(model, str) or not model.strip():
-                        model = row.get("model")
-                    if not isinstance(model, str) or not model.strip():
-                        model = variant["name"]
-                    by_case.setdefault(row["case_id"], []).append((model, row.get("input"), row["response"]))
+                if not isinstance(row, dict) or not isinstance(row.get("case_id"), str):
+                    continue
+                if not isinstance(row.get("response"), str) or not row["response"].strip() or row.get("error"):
+                    continue
+                case_id = row["case_id"]
+                if case_id in answers:
+                    raise ValueError("评测结果包含重复题目答案")
+                row_model = row.get("model")
+                answers[case_id] = (row.get("input"), row["response"])
+                if not isinstance(model, str) or not model.strip():
+                    model = row_model
+            if not isinstance(model, str) or not model.strip():
+                model = variant["name"]
+            models.append(model.strip())
+            answers_by_variant.append(answers)
+
         pairs = []
-        for case_id, answers in by_case.items():
-            for index, (model_a, question, answer_a) in enumerate(answers):
-                for model_b, _, answer_b in answers[index + 1:]:
-                    pairs.append({
-                        "question": question if isinstance(question, str) else json.dumps(question, ensure_ascii=False, indent=2),
-                        "answer_a": answer_a,
-                        "model_a": model_a,
-                        "answer_b": answer_b,
-                        "model_b": model_b,
-                        "case_id": case_id,
-                    })
+        first_answers, second_answers = answers_by_variant
+        for case_id, (question, answer_a) in first_answers.items():
+            if case_id not in second_answers:
+                continue
+            answer_b = second_answers[case_id][1]
+            pairs.append({
+                "question": question if isinstance(question, str) else json.dumps(question, ensure_ascii=False, indent=2),
+                "answer_a": answer_a,
+                "model_a": models[0],
+                "answer_b": answer_b,
+                "model_b": models[1],
+                "case_id": case_id,
+            })
+        if not pairs:
+            raise ValueError("评测结果没有两版都成功的共同题目")
         session = self.create("评测结果盲评", pairs, {"type": "evaluation", "evaluation_id": evaluation_id})
         return session
 

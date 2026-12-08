@@ -22,7 +22,7 @@ def _evaluation(rows):
     }
 
 
-def test_aggregate_uses_successful_usage_and_excludes_failed_latency():
+def test_aggregate_uses_successful_latency_and_keeps_incomplete_total_cost_unknown():
     evaluation = _evaluation([
         _row("发票一", passed=True, latency_ms=100, input_tokens=1000, output_tokens=2000),
         _row("发票二", passed=False, latency_ms=300, input_tokens=2000, output_tokens=1000),
@@ -39,8 +39,10 @@ def test_aggregate_uses_successful_usage_and_excludes_failed_latency():
     assert candidate["average_score"] == 1 / 3
     assert candidate["avg_latency_ms"] == 200
     assert [row["estimated_cost_usd"] for row in candidate["rows"]] == [0.022, 0.014, None]
-    assert candidate["estimated_cost_usd"] == 0.036
-    assert candidate["cost_status"] == "已估算"
+    assert candidate["estimated_cost_usd"] is None
+    assert candidate["cost_status"] == "未知"
+    assert candidate["total_input_tokens"] is None
+    assert "1 个调用缺少输入或输出 token 用量" in candidate["cost_unknown_reasons"]
 
 
 def test_missing_price_or_successful_usage_is_unknown_and_budget_excludes_unknown():
@@ -74,6 +76,8 @@ def test_filters_apply_score_latency_and_known_cost_thresholds_and_csv_explains_
         "示例模型": {"input_price_per_million": 2, "output_price_per_million": 10},
     })
 
+    assert candidate["estimated_cost_usd"] == 0.036
+    assert candidate["cost_status"] == "已估算"
     assert filter_candidates([candidate], min_score=0.6) == []
     assert filter_candidates([candidate], max_latency_ms=199) == []
     assert filter_candidates([candidate], max_cost=0.035) == []

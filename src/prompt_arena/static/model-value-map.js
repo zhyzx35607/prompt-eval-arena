@@ -284,6 +284,16 @@ function renderData() {
   const filtered = filteredCandidates();
   renderCandidateTable(filtered);
   renderChart(filtered);
+  if (state.evaluationId) {
+    const url = new URL(`/api/evaluations/${encodeURIComponent(state.evaluationId)}/model-value-map.csv`, location.origin);
+    const minimumScore = numberOrNull($('#minimum-score').value);
+    const maximumLatency = numberOrNull($('#maximum-latency').value);
+    const maximumBudget = numberOrNull($('#maximum-budget').value);
+    if (minimumScore !== null) url.searchParams.set('min_score', String(minimumScore / 100));
+    if (maximumLatency !== null) url.searchParams.set('max_latency_ms', String(maximumLatency));
+    if (maximumBudget !== null) url.searchParams.set('max_cost', String(maximumBudget));
+    $('#csv-export').href = `${url.pathname}${url.search}`;
+  }
 }
 
 function applyModelMap(data) {
@@ -297,9 +307,9 @@ async function loadEvaluation(evaluationId) {
   if (!evaluationId) return;
   setError();
   $('#value-message').textContent = '正在读取评测结果、价格和调用用量…';
+  state.evaluationId = evaluationId;
   $('#csv-export').href = `/api/evaluations/${encodeURIComponent(evaluationId)}/model-value-map.csv`;
   $('#csv-export').removeAttribute('aria-disabled');
-  state.evaluationId = evaluationId;
   renderEvaluationOptions();
   try {
     const data = await api(`/api/evaluations/${encodeURIComponent(evaluationId)}/model-value-map`);

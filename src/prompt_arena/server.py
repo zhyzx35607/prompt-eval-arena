@@ -6,7 +6,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from prompt_eval_arena.blind_judging import BlindJudgingStore, render_blind_report
 from prompt_eval_arena.blind_review import BlindReviewStore, render_report
@@ -21,7 +21,7 @@ from prompt_eval_arena.multiturn_cases import (
     load_examples as load_multiturn_examples,
     save_case as save_multiturn_case,
 )
-from prompt_eval_arena.model_value_map import aggregate_evaluation, export_csv, validate_prices
+from prompt_eval_arena.model_value_map import aggregate_evaluation, export_csv, filter_candidates, validate_prices
 from prompt_eval_arena.prompt_revision import PromptRevisionStore
 from prompt_eval_arena.vision_cases import resolve_vision_models
 
@@ -470,9 +470,19 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     self._json(404, {"error": "找不到这份评测结果"})
                 else:
                     data = model_value_map_data(evaluation)
-                    body = export_csv(data["candidates"]).encode("utf-8-sig")
-                    self._send(200, body, "text/csv; charset=utf-8",
-                               f"model-value-map-{evaluation_id}.csv")
+                    query = parse_qs(parsed.query)
+                    try:
+                        thresholds = {
+                            key: float(query[key][-1]) if key in query else None
+                            for key in ("min_score", "max_latency_ms", "max_cost")
+                        }
+                        candidates = filter_candidates(data["candidates"], **thresholds)
+                    except ValueError:
+                        self._json(400, {"error": "CSV 筛选条件无效，请检查最低得分、最高耗时和预算上限"})
+                    else:
+                        body = export_csv(candidates).encode("utf-8-sig")
+                        self._send(200, body, "text/csv; charset=utf-8",
+                                   f"model-value-map-{evaluation_id}.csv")
             elif path.startswith("/api/evaluations/") and path.endswith("/model-value-map"):
                 evaluation_id = path[len("/api/evaluations/"):-len("/model-value-map")].strip("/")
                 evaluation = runner.get_evaluation(evaluation_id)

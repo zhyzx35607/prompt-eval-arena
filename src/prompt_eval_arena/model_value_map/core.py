@@ -101,7 +101,10 @@ def aggregate_evaluation(evaluation: Mapping[str, Any],
         latencies = [float(row["latency_ms"]) for row in successful_rows]
         avg_latency_ms = _mean(latencies)
 
-        usage_by_row = [_row_usage(row) for row in successful_rows]
+        # A failed request can still have incurred provider-side usage. Since
+        # the runner cannot infer that usage when it was not returned, keep
+        # the model total unknown if any attempted case lacks token counts.
+        usage_by_row = [_row_usage(row) for row in rows]
         missing_usage_count = sum(input_tokens is None or output_tokens is None
                                   for input_tokens, output_tokens in usage_by_row)
         total_input_tokens = (sum(input_tokens for input_tokens, _ in usage_by_row)
@@ -119,20 +122,17 @@ def aggregate_evaluation(evaluation: Mapping[str, Any],
         if not successful_rows:
             unknown_reasons.append("没有成功调用")
         if missing_usage_count:
-            unknown_reasons.append(f"{missing_usage_count} 个成功调用缺少输入或输出 token 用量")
+            unknown_reasons.append(f"{missing_usage_count} 个调用缺少输入或输出 token 用量")
 
         estimated_cost = None
         if not unknown_reasons:
-            estimated_cost = sum(
-                _money_for_row(row, input_price, output_price) or 0
-                for row in successful_rows
-            )
+            estimated_cost = sum(_money_for_row(row, input_price, output_price) or 0 for row in rows)
 
         evidence = []
         for row in rows:
             successful = _successful_call(row)
-            input_tokens, output_tokens = _row_usage(row) if successful else (None, None)
-            row_cost = _money_for_row(row, input_price, output_price) if successful else None
+            input_tokens, output_tokens = _row_usage(row)
+            row_cost = _money_for_row(row, input_price, output_price)
             evidence.append({
                 "case_id": row.get("case_id"),
                 "passed": row.get("passed") if isinstance(row.get("passed"), bool) else None,

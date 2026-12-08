@@ -18,10 +18,10 @@
     <section class="review-hero">
       <p class="eyebrow">盲评工作台</p>
       <h1>先选答案，最后揭晓模型</h1>
-      <p class="intro">评审时只显示随机放置的左右答案。完成全部投票后，再查看模型胜率、平局和逐题评语。</p>
+      <p class="intro">评审时只显示随机放置的左右答案。按内容选择更好、两者相当或都不好；可随时揭晓模型，未投题不会计入统计。</p>
     </section>
 
-    <section class="panel review-create">
+    <section class="panel review-create" id="review-create">
       <div class="section-head"><div><p class="eyebrow">新建盲评</p><h2>从评测结果开始，或导入答案对</h2></div></div>
       <div class="review-source-row">
         <label for="review-evaluation">已有评测结果</label>
@@ -48,9 +48,9 @@
     </section>
 
     <section class="review-session" id="blind-review" hidden>
-      <div class="section-head review-session-heading"><div><p class="eyebrow">匿名评审</p><h2 id="session-title">盲评会话</h2><p class="subtle">模型名称在揭晓前不会发送到评审页面。</p></div><div class="review-progress"><strong data-progress>0 / 0</strong><span>题已完成</span></div></div>
+      <div class="section-head review-session-heading"><div><p class="eyebrow">匿名评审</p><h2 id="session-title">盲评会话</h2><p class="subtle">揭晓前只显示答案和左右位置；刷新后左右顺序保持不变。</p></div><div class="review-progress"><strong data-progress>0 / 0</strong><span>题已投票</span></div></div>
       <div id="review-questions" class="review-questions"></div>
-      <div class="review-reveal-row"><p id="review-status" class="subtle" aria-live="polite">投票会自动保存，可刷新页面后继续。</p><button class="primary-button" id="reveal-review" type="button" disabled>完成投票并揭晓模型</button></div>
+      <div class="review-reveal-row"><p id="review-status" class="subtle" aria-live="polite">投票会自动保存，可刷新页面后继续。</p><button class="primary-button" id="reveal-review" type="button">主动揭晓模型</button></div>
       <p id="review-error" class="review-error" role="alert" hidden></p>
     </section>
 
@@ -58,7 +58,7 @@
       <div class="section-head review-results-heading"><div><p class="eyebrow">盲评结果</p><h2>模型统计与逐题复盘</h2><p class="subtle">胜率将平局按半胜折算；小样本结果不代表模型的普遍能力排名。</p></div>
         <div class="review-export"><a class="secondary-button" id="review-export-csv" href="#">导出 CSV</a><a class="secondary-button" id="review-export-html" href="#" target="_blank" rel="noopener">分享静态 HTML</a></div>
       </div>
-      <div class="review-table-wrap"><table class="review-table"><thead><tr><th>模型</th><th>胜</th><th>平</th><th>负</th><th>胜率（平局折半）</th></tr></thead><tbody id="review-result-rows"></tbody></table></div>
+      <div class="review-table-wrap"><table class="review-table"><thead><tr><th>模型</th><th>获选</th><th>平局</th><th>都不好</th><th>落选</th><th>计入题数</th><th>胜率（平局折半）</th></tr></thead><tbody id="review-result-rows"></tbody></table></div>
       <h3>逐题复盘</h3><div id="review-recap" class="review-recap"></div>
     </section>
     <footer><span>Prompt Arena · 答案盲评</span><span>小样本胜率仅描述本次评审，不构成普遍能力排名。</span></footer>

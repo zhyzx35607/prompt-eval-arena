@@ -1,4 +1,4 @@
-"""Persist blind answer comparisons and reveal identities after voting."""
+"""保存盲评答案、判断，并在揭晓后展示模型身份。"""
 
 import csv
 from datetime import datetime, timezone
@@ -53,6 +53,7 @@ class BlindReviewStore:
                 "right_model": right_model,
                 "vote": None,
                 "comment": "",
+                "revealed": False,
             })
         now = datetime.now(timezone.utc).isoformat()
         session = {
@@ -79,7 +80,12 @@ class BlindReviewStore:
                 continue
             for row in variant.get("rows", []):
                 if isinstance(row, dict) and isinstance(row.get("case_id"), str) and isinstance(row.get("response"), str) and row["response"].strip() and not row.get("error"):
-                    by_case.setdefault(row["case_id"], []).append((variant["name"], row.get("input"), row["response"]))
+                    model = variant.get("model")
+                    if not isinstance(model, str) or not model.strip():
+                        model = row.get("model")
+                    if not isinstance(model, str) or not model.strip():
+                        model = variant["name"]
+                    by_case.setdefault(row["case_id"], []).append((model, row.get("input"), row["response"]))
         pairs = []
         for case_id, answers in by_case.items():
             for index, (model_a, question, answer_a) in enumerate(answers):
@@ -113,8 +119,8 @@ class BlindReviewStore:
             return sessions
 
     def vote(self, session_id: str, question_id: str, choice: str, comment: str = "") -> dict[str, Any]:
-        if choice not in {"left", "right", "tie"}:
-            raise ValueError("请选择左侧更好、右侧更好或平局")
+        if choice not in {"left", "right", "tie", "both_bad"}:
+            raise ValueError("请选择左侧更好、右侧更好、平局或都不好")
         if not isinstance(comment, str):
             raise ValueError("评语必须是文本")
         with self._lock:
@@ -137,10 +143,10 @@ class BlindReviewStore:
             if session is None:
                 raise ValueError("找不到盲评会话")
             if not session["revealed"]:
-                if any(not question["vote"] for question in session["questions"]):
-                    raise ValueError("请先完成全部题目的投票，再揭晓模型")
                 session["revealed"] = True
                 session["revealed_at"] = datetime.now(timezone.utc).isoformat()
+                for question in session["questions"]:
+                    question["revealed"] = True
                 self._save(session)
             return self._public(session)
 
@@ -153,11 +159,12 @@ class BlindReviewStore:
                 raise ValueError("揭晓模型后才能导出结果")
             output = io.StringIO(newline="")
             writer = csv.writer(output)
-            writer.writerow(["题号", "问题", "左侧模型", "左侧答案", "右侧模型", "右侧答案", "选择", "获胜模型", "评语"])
+            writer.writerow(["题号", "问题", "左侧模型", "左侧答案", "右侧模型", "右侧答案", "选择", "获胜模型", "评语", "是否已评审", "是否已揭晓"])
             for question in session["questions"]:
-                choice_label = {"left": "左侧更好", "right": "右侧更好", "tie": "平局"}[question["vote"]]
-                winner = question["left_model"] if question["vote"] == "left" else question["right_model"] if question["vote"] == "right" else "平局"
-                writer.writerow([question["number"], self._question_text(question["question"]), question["left_model"], question["left_answer"], question["right_model"], question["right_answer"], choice_label, winner, question["comment"]])
+                choice = question.get("vote")
+                choice_label = {"left": "左侧更好", "right": "右侧更好", "tie": "平局", "both_bad": "都不好"}.get(choice, "未评审")
+                winner = question["left_model"] if choice == "left" else question["right_model"] if choice == "right" else "平局" if choice == "tie" else "都不好" if choice == "both_bad" else ""
+                writer.writerow([question["number"], self._question_text(question["question"]), question["left_model"], question["left_answer"], question["right_model"], question["right_answer"], choice_label, winner, question.get("comment", ""), "是" if choice else "否", "是" if question.get("revealed", session["revealed"]) else "否"])
             return output.getvalue()
 
     def _public(self, session: dict[str, Any]) -> dict[str, Any]:
@@ -168,8 +175,9 @@ class BlindReviewStore:
                 "id": item["id"], "number": item["number"], "question": item["question"],
                 "left": {"answer": item["left_answer"]}, "right": {"answer": item["right_answer"]},
                 "vote": item["vote"], "comment": item["comment"],
+                "revealed": bool(item.get("revealed", session["revealed"])),
             }
-            if session["revealed"]:
+            if question["revealed"]:
                 question.update(left_model=item["left_model"], right_model=item["right_model"])
             questions.append(question)
         result["questions"] = questions
@@ -189,7 +197,9 @@ class BlindReviewStore:
         stats: dict[str, dict[str, int]] = {}
         for question in session["questions"]:
             for model in (question["left_model"], question["right_model"]):
-                stats.setdefault(model, {"wins": 0, "ties": 0, "losses": 0, "votes": 0})
+                stats.setdefault(model, {"wins": 0, "ties": 0, "both_bad": 0, "losses": 0, "votes": 0})
+            if not question.get("vote"):
+                continue
             left, right = question["left_model"], question["right_model"]
             stats[left]["votes"] += 1
             stats[right]["votes"] += 1
@@ -199,9 +209,12 @@ class BlindReviewStore:
             elif question["vote"] == "right":
                 stats[right]["wins"] += 1
                 stats[left]["losses"] += 1
-            else:
+            elif question["vote"] == "tie":
                 stats[left]["ties"] += 1
                 stats[right]["ties"] += 1
+            else:
+                stats[left]["both_bad"] += 1
+                stats[right]["both_bad"] += 1
         rows = []
         for model, counts in stats.items():
             votes = counts["votes"]
@@ -239,18 +252,19 @@ def render_report(session: dict[str, Any]) -> str:
         raise ValueError("揭晓模型后才能查看分享报告")
     escape_html = escape
     rows = "".join(
-        f"<tr><td>{escape_html(item['model'])}</td><td>{item['wins']}</td><td>{item['ties']}</td><td>{item['losses']}</td><td>{item['win_rate']:.0%}</td></tr>"
+        f"<tr><td>{escape_html(item['model'])}</td><td>{item['wins']}</td><td>{item['ties']}</td><td>{item['both_bad']}</td><td>{item['losses']}</td><td>{item['win_rate']:.0%}</td></tr>"
         for item in session.get("results", [])
     )
     questions = []
     for item in session["questions"]:
-        choice = {"left": "左侧更好", "right": "右侧更好", "tie": "平局"}[item["vote"]]
+        choice = {"left": "左侧更好", "right": "右侧更好", "tie": "平局", "both_bad": "都不好"}.get(item.get("vote"), "未评审")
         question_text = escape_html(BlindReviewStore._question_text(item["question"]))
         comment = f"<p><strong>评语：</strong>{escape_html(item['comment'])}</p>" if item.get("comment") else ""
+        identities = "已揭晓" if item.get("revealed", session.get("revealed")) else "尚未揭晓"
         questions.append(
-            f"<section><h2>第 {item['number']} 题 · {escape_html(choice)}</h2><h3>问题</h3><pre>{question_text}</pre>"
-            f"<div class='pair'><article><h3>{escape_html(item['left_model'])}</h3><pre>{escape_html(item['left']['answer'])}</pre></article>"
-            f"<article><h3>{escape_html(item['right_model'])}</h3><pre>{escape_html(item['right']['answer'])}</pre></article></div>{comment}</section>"
+            f"<section><h2>第 {item['number']} 题 · {escape_html(choice)} · {identities}</h2><h3>问题</h3><pre>{question_text}</pre>"
+            f"<div class='pair'><article><h3>{escape_html(item.get('left_model', '左侧模型'))}</h3><pre>{escape_html(item['left']['answer'])}</pre></article>"
+            f"<article><h3>{escape_html(item.get('right_model', '右侧模型'))}</h3><pre>{escape_html(item['right']['answer'])}</pre></article></div>{comment}</section>"
         )
     title = escape_html(session.get("title", "盲评结果"))
     return (
@@ -261,6 +275,6 @@ def render_report(session: dict[str, Any]) -> str:
         "article{border:1px solid #d1d5db;border-radius:8px;padding:1rem;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f7f8fa;padding:.8rem;border-radius:6px}"
         ".note{color:#5b6472}@media(max-width:680px){.pair{grid-template-columns:1fr}}</style></head><body>"
         f"<h1>{title}</h1><p class='note'>胜率按平局折半计算。小样本胜率仅描述本次评审，不代表模型的普遍能力排名。</p>"
-        f"<h2>模型统计</h2><table><thead><tr><th>模型</th><th>胜</th><th>平</th><th>负</th><th>胜率（平局折半）</th></tr></thead><tbody>{rows}</tbody></table>"
+        f"<h2>模型统计</h2><table><thead><tr><th>模型</th><th>获选</th><th>平局</th><th>都不好</th><th>落选</th><th>胜率（平局折半）</th></tr></thead><tbody>{rows}</tbody></table>"
         f"<h2>逐题复盘</h2>{''.join(questions)}</body></html>"
     )

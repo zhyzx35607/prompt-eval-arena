@@ -84,7 +84,7 @@ async function refreshSessions() {
   }
   host.innerHTML = sessions.map((session) => `
     <article class="review-session-card"><strong>${escapeHTML(session.title || '盲评会话')}</strong>
-      <span>${session.progress.voted} / ${session.progress.total} 题已投票${session.revealed ? ' · 已揭晓' : ' · 可继续'}</span>
+      <span>${session.progress.voted} / ${session.progress.total} 题已投票${session.revealed ? ' · 已揭晓，未投题不计入统计' : ' · 可继续评审'}</span>
       <button class="text-button resume-review" type="button" data-session-id="${escapeHTML(session.id)}">${session.revealed ? '查看结果' : '继续评审'}</button></article>`).join('');
   $$('.resume-review', host).forEach((button) => button.addEventListener('click', () => openSession(button.dataset.sessionId)));
 }
@@ -93,14 +93,23 @@ function renderReviewSession(session) {
   reviewState.session = session;
   $('#blind-review').hidden = Boolean(session.revealed);
   $('#review-results').hidden = !session.revealed;
+  $('#review-create').hidden = !session.revealed;
+  if (!session.revealed) {
+    $('#pair-json').value = '';
+    renderPairEditors([{ question: '', answer_a: '', model_a: '', answer_b: '', model_b: '' }]);
+  }
   $('#session-title').textContent = session.title;
   $('[data-progress]').textContent = `${session.progress.voted} / ${session.progress.total}`;
-  $('#review-status').textContent = session.progress.voted === session.progress.total
-    ? '全部题目已投票。揭晓后即可查看模型归属与统计。' : '投票会自动保存，可刷新页面后继续。';
-  $('#reveal-review').disabled = session.progress.voted !== session.progress.total;
+  const remaining = session.progress.total - session.progress.voted;
+  $('#review-status').textContent = remaining === 0
+    ? '全部题目已投票，判断已自动保存。揭晓后可查看模型归属与统计。'
+    : `投票会自动保存，可刷新后继续；也可现在揭晓，剩余 ${remaining} 题将标为未评审并排除在统计外。`;
+  $('#reveal-review').textContent = remaining === 0 ? '揭晓模型并查看结果' : '主动揭晓模型（未投题不计入统计）';
+  $('#reveal-review').disabled = false;
   $('#review-questions').innerHTML = session.questions.map((question) => `
-    <article class="panel review-question" data-question-id="${escapeHTML(question.id)}">
+    <article class="panel review-question" data-question-id="${escapeHTML(question.id)}" data-current-vote="${escapeHTML(question.vote || '')}">
       <h3><span class="review-question-number">${String(question.number).padStart(2, '0')}</span>${escapeHTML(formatQuestion(question.question))}</h3>
+      <p class="review-question-status">${question.vote ? `已保存判断：${{ left: '左侧更好', right: '右侧更好', tie: '两者相当', both_bad: '都不好' }[question.vote]}` : '待评审'}</p>
       <div class="review-answer-grid">
         <div class="review-answer"><h4>左侧答案</h4><pre>${escapeHTML(question.left.answer)}</pre></div>
         <div class="review-answer"><h4>右侧答案</h4><pre>${escapeHTML(question.right.answer)}</pre></div>
@@ -109,19 +118,23 @@ function renderReviewSession(session) {
         <button type="button" data-vote="left" aria-pressed="${question.vote === 'left'}" class="${question.vote === 'left' ? 'selected' : ''}">左侧更好</button>
         <button type="button" data-vote="tie" aria-pressed="${question.vote === 'tie'}" class="${question.vote === 'tie' ? 'selected' : ''}">两者相当</button>
         <button type="button" data-vote="right" aria-pressed="${question.vote === 'right'}" class="${question.vote === 'right' ? 'selected' : ''}">右侧更好</button>
+        <button type="button" data-vote="both_bad" aria-pressed="${question.vote === 'both_bad'}" class="${question.vote === 'both_bad' ? 'selected' : ''}">都不好</button>
       </div>
-      <textarea class="review-comment" data-comment maxlength="2000" placeholder="评语（可选）">${escapeHTML(question.comment || '')}</textarea>
+      <textarea class="review-comment" data-comment maxlength="2000" placeholder="评语（可选；修改后点击下方按钮保存）">${escapeHTML(question.comment || '')}</textarea>
+      <div class="review-comment-actions"><button type="button" class="text-button" data-save-comment ${question.vote ? '' : 'disabled'}>保存判断与评语</button></div>
     </article>`).join('');
   if (session.revealed) renderReviewResults(session);
 }
 
 function renderReviewResults(session) {
-  $('#review-result-rows').innerHTML = session.results.map((row) => `<tr><td><strong>${escapeHTML(row.model)}</strong></td><td>${row.wins}</td><td>${row.ties}</td><td>${row.losses}</td><td>${(row.win_rate * 100).toFixed(1)}%</td></tr>`).join('');
+  $('#review-result-rows').innerHTML = session.results.map((row) => `<tr><td><strong>${escapeHTML(row.model)}</strong></td><td>${row.wins}</td><td>${row.ties}</td><td>${row.both_bad || 0}</td><td>${row.losses}</td><td>${row.votes || 0}</td><td>${(row.win_rate * 100).toFixed(1)}%</td></tr>`).join('');
   $('#review-recap').innerHTML = session.questions.map((question) => {
-    const choice = { left: '左侧更好', right: '右侧更好', tie: '平局' }[question.vote];
+    const choice = { left: '左侧更好', right: '右侧更好', tie: '两者相当', both_bad: '都不好' }[question.vote] || '未评审';
     const leftName = question.left_model;
     const rightName = question.right_model;
-    return `<article class="review-recap-card"><h4>第 ${question.number} 题 · <span class="review-result-choice">${choice}</span></h4>
+    const reviewStatus = question.vote ? '已评审' : '未评审，不计入统计';
+    const revealStatus = question.revealed ? '已揭晓' : '尚未揭晓';
+    return `<article class="review-recap-card"><h4>第 ${question.number} 题 · <span class="review-result-choice">${choice}</span> · ${reviewStatus} · ${revealStatus}</h4>
       <div>${escapeHTML(formatQuestion(question.question))}</div>
       <div class="review-answer-grid">
         <div class="review-answer"><h4>${escapeHTML(leftName)} · 左侧</h4><pre>${escapeHTML(question.left.answer)}</pre></div>
@@ -190,16 +203,19 @@ $('#create-review').addEventListener('click', async () => {
   } catch (error) { $('#create-error').textContent = error.message; $('#create-error').hidden = false; }
 });
 $('#review-questions').addEventListener('click', async (event) => {
-  const button = event.target.closest('[data-vote]');
-  if (!button || !reviewState.session) return;
-  const card = button.closest('[data-question-id]');
+  const voteButton = event.target.closest('[data-vote]');
+  const saveButton = event.target.closest('[data-save-comment]');
+  if ((!voteButton && !saveButton) || !reviewState.session) return;
+  const card = event.target.closest('[data-question-id]');
+  const choice = voteButton?.dataset.vote || card.dataset.currentVote;
+  if (!choice) return;
   const questionId = card.dataset.questionId;
   const comment = $('[data-comment]', card).value;
   $('#review-error').hidden = true;
-  $$('.review-vote-actions button', card).forEach((item) => { item.disabled = true; });
+  $$('button', card).forEach((item) => { item.disabled = true; });
   try {
     const session = await api(`/api/blind-review/sessions/${encodeURIComponent(reviewState.session.id)}/votes`, {
-      method: 'POST', body: JSON.stringify({ question_id: questionId, choice: button.dataset.vote, comment }),
+      method: 'POST', body: JSON.stringify({ question_id: questionId, choice, comment }),
     });
     renderReviewSession(session);
     await refreshSessions();
@@ -207,6 +223,7 @@ $('#review-questions').addEventListener('click', async (event) => {
     $('#review-error').textContent = error.message;
     $('#review-error').hidden = false;
     $$('.review-vote-actions button', card).forEach((item) => { item.disabled = false; });
+    $('[data-save-comment]', card).disabled = !card.dataset.currentVote;
   }
 });
 $('#reveal-review').addEventListener('click', async () => {

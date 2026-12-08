@@ -36,15 +36,17 @@ uv run prompt-arena serve --config examples/ollama.yaml
 
 ## 双答案盲评
 
-盲评期间，页面只显示问题和随机放置在左右两侧的答案，不显示模型名称。选择左侧、右侧或平局，可以为每题补充评语。投票会自动保存；刷新页面或稍后重新打开会话时，可以从原来的进度继续。全部问题完成投票后才能揭晓身份，随后可查看各模型的胜场、平局、负场、胜率以及逐题答案和评语，并导出 CSV 或可离线分享的静态 HTML。
+在网页工作台的“盲评”页选择一份已完成的评测结果并创建盲评。系统只比较同一道题都已得到回答的两个版本，不会重新运行模型，也不会调用自动裁判。创建时会为每题随机安排左右位置并保存顺序；盲评页面只显示题目和回答，不显示模型名称、提供商或版本标识。
 
-可以从已有评测结果创建盲评，也可以导入自己准备的答案对。项目附带中文示例，适合在不配置模型密钥、也不启动模型服务的情况下体验完整流程：
+逐题选择左侧更好、右侧更好、平局或都不好，并可填写简短理由。判断和理由会自动保存，刷新页面或稍后重新打开会话即可继续。你可以在完成全部题目之前主动揭晓；揭晓后会结束匿名投票，已判断的题目纳入统计，未判断题目会明确标记且不计入统计。结果页按模型展示获选次数、平局、都不好、落选和胜率，并列出每题的实际模型、答案、判断及理由。CSV 导出保留所有题目（包括尚未判断的题目）和评审状态，也可以导出可离线分享的静态 HTML。
+
+如果暂时没有自己的评测，可以导入随仓库提供的中文答案示例，在不配置模型密钥、也不启动模型服务的情况下体验完整流程：
 
 ```sh
 uv run prompt-arena serve --config examples/ollama.yaml
 ```
 
-打开网页中的“盲评”页面，导入 `examples/blind_review/pairs.json` 并开始评审。导入答案时无需调用模型；只有主动运行新评测时才会请求模型服务。自备 JSON 文件应包含 `title` 和 `pairs`，每一项包含 `question`、`answer_a`、`model_a`、`answer_b`、`model_b` 字段。
+打开网页中的“盲评”页面，载入中文示例并开始评审。也可以导入自备 JSON 答案对；文件需包含 `title` 和 `pairs`，每一项包含 `question`、`answer_a`、`model_a`、`answer_b`、`model_b` 字段。导入答案和评审都无需调用模型服务。
 
 盲评能减少模型名称和左右顺序对判断的影响，但小样本的胜率只描述本次题目与评审者的结果，不代表模型的普遍能力排名。
 
@@ -56,7 +58,7 @@ uv run prompt-arena serve --config examples/blind_judging.yaml
 
 在“已保存评测”中选择 2026 年 12 月 3 日的示例结果并进入盲审。完成每个维度的判断后可揭晓身份，并导出投票 JSON 和结果 HTML。
 
-## OpenAI 兼容服务
+## OpenAI 兼容接口
 
 设置 `OPENAI_API_KEY`，如有需要也可设置 `OPENAI_BASE_URL` 或 `OPENAI_MODEL`，然后启动：
 
@@ -68,7 +70,7 @@ uv run prompt-arena serve --config examples/openai-compatible.yaml
 
 Ollama 示例支持 `PROMPT_ARENA_PROVIDER`、`PROMPT_ARENA_BASE_URL`、`PROMPT_ARENA_MODEL`、`PROMPT_ARENA_API_KEY` 和 `PROMPT_ARENA_PORT` 环境变量。默认连接本机 11434 端口上的 Ollama，并在 8000 端口启动网页工作台。
 
-## 自定义案例和模板
+## 自定义案例与模板
 
 `examples/cases/extraction.jsonl` 内置六条发票抽取案例，覆盖不同日期格式、缺少到期日以及小计和税额干扰项。每个非空行是一个 JSON 对象，包含 `id`、输入对象 `input`、可选的参考答案 `expected` 和检查项数组 `checks`。支持 `exact`、`contains`、`regex` 和 `json_parse` 检查，例如：
 
@@ -197,11 +199,11 @@ uv run --with playwright playwright install chromium
 uv run --with playwright python scripts/browser_smoke.py
 ```
 
-盲评烟测使用免凭据的示例答案启动真实 Web 入口，导入答案对、投票、刷新并继续会话，最后揭晓身份并检查 CSV 与 HTML 导出：
+盲评烟测使用免凭据的示例答案启动真实 Web 入口，检查评审前身份隐藏、固定左右顺序、提交后刷新续评、提前揭晓，以及统计与 CSV 逐题结果的一致性：
 
 ```sh
 uv run --with playwright python -m playwright install chromium
-python scripts/smoke_blind_review.py
+uv run --with playwright python scripts/smoke_blind_review.py
 ```
 
 旧版盲审也有独立的免凭据浏览器烟测：

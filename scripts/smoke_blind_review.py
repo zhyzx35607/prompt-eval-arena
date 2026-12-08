@@ -38,7 +38,7 @@ def read_pairs(path: Path) -> tuple[str, list[dict[str, str]]]:
         title = value.get("title", title)
         value = value.get("pairs")
     if not isinstance(value, list) or len(value) < 3:
-        raise ValueError("烟测答案对文件需要至少包含三组问题与答案，才能同时验证胜负和平局")
+        raise ValueError("烟测答案对文件至少需要三组问题与答案")
     required = ("question", "answer_a", "model_a", "answer_b", "model_b")
     for index, pair in enumerate(value, 1):
         if not isinstance(pair, dict) or any(not isinstance(pair.get(key), str) or not pair[key].strip() for key in required):
@@ -46,6 +46,63 @@ def read_pairs(path: Path) -> tuple[str, list[dict[str, str]]]:
     if len({pair["question"] for pair in value}) != len(value):
         raise ValueError("答案对中的问题必须各不相同")
     return title, value
+
+
+def read_evaluation(path: Path) -> tuple[dict, list[dict[str, str]]]:
+    """Load two variants from an existing saved run for the real browser flow."""
+    evaluation = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(evaluation, dict):
+        raise ValueError("评测结果必须是 JSON 对象")
+    evaluation_id = evaluation.get("id")
+    try:
+        if str(uuid.UUID(evaluation_id)) != evaluation_id:
+            raise ValueError
+    except (ValueError, TypeError, AttributeError):
+        raise ValueError("评测结果缺少有效的评测编号") from None
+    variants = evaluation.get("variants")
+    if not isinstance(variants, list) or len(variants) != 2:
+        raise ValueError("网页烟测要求评测记录中恰好有两个答案版本")
+
+    by_variant = []
+    for index, variant in enumerate(variants, 1):
+        if not isinstance(variant, dict) or not isinstance(variant.get("name"), str):
+            raise ValueError(f"第 {index} 个答案版本缺少名称")
+        model = variant.get("model")
+        rows = variant.get("rows")
+        if not isinstance(rows, list):
+            raise ValueError(f"第 {index} 个答案版本缺少逐题结果")
+        indexed = {}
+        for row in rows:
+            if not isinstance(row, dict) or not isinstance(row.get("case_id"), str):
+                continue
+            case_id = row["case_id"]
+            if case_id in indexed:
+                raise ValueError(f"答案版本 {variant['name']} 中的问题编号重复：{case_id}")
+            if isinstance(row.get("response"), str) and row["response"].strip() and not row.get("error"):
+                identity = model or row.get("model") or variant["name"]
+                if not isinstance(identity, str) or not identity.strip():
+                    raise ValueError(f"答案版本 {variant['name']} 缺少模型身份")
+                indexed[case_id] = (row.get("input"), row["response"], identity)
+        by_variant.append(indexed)
+
+    pairs = []
+    first, second = by_variant
+    for case_id, (question, answer_a, model_a) in first.items():
+        other = second.get(case_id)
+        if other is None:
+            continue
+        _, answer_b, model_b = other
+        question_text = question if isinstance(question, str) else json.dumps(question, ensure_ascii=False, indent=2)
+        pairs.append({
+            "question": question_text,
+            "answer_a": answer_a,
+            "model_a": model_a,
+            "answer_b": answer_b,
+            "model_b": model_b,
+        })
+    if not pairs:
+        raise ValueError("评测记录中没有两个版本都成功回答的问题")
+    return evaluation, pairs
 
 
 def wait_for_server(url: str, process: subprocess.Popen[bytes], log_file: Path, timeout: float) -> None:
@@ -78,11 +135,41 @@ def revealed_models(question: dict) -> tuple[str, str]:
     return left_model, right_model
 
 
+def build_evaluation(evaluation_id: str, pairs: list[dict[str, str]]) -> dict:
+    """Build a completed two-variant evaluation with one saved row per question."""
+    model_a, model_b = pairs[0]["model_a"], pairs[0]["model_b"]
+    if any(pair["model_a"] != model_a or pair["model_b"] != model_b for pair in pairs):
+        raise ValueError("网页烟测要求所有问题都来自同一对模型")
+    variants = []
+    for answer_key, model_key in (("answer_a", "model_a"), ("answer_b", "model_b")):
+        variants.append({
+            "name": pairs[0][model_key],
+            "rows": [
+                {
+                    "case_id": f"smoke-question-{index}",
+                    "input": pair["question"],
+                    "response": pair[answer_key],
+                }
+                for index, pair in enumerate(pairs, 1)
+            ],
+        })
+    return {
+        "id": evaluation_id,
+        "created_at": "2026-12-06T00:00:00+00:00",
+        "case_count": len(pairs),
+        "model": "无密钥评测示例",
+        "leaderboard": [],
+        "variants": variants,
+    }
+
+
 def main() -> None:
     parser = ChineseArgumentParser(
-        description="启动本地 Prompt Arena，在浏览器中导入答案对、盲评、刷新续评、揭晓并核对 CSV 和静态 HTML。"
+        description="启动本地 Prompt Arena，使用已保存的双模型评测或答案对，在浏览器中盲评、刷新续评、揭晓并核对导出结果。"
     )
-    parser.add_argument("--pairs", type=Path, default=DEFAULT_PAIRS, help="答案对 JSON 文件（默认：examples/blind_review/pairs.json）")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--pairs", type=Path, default=DEFAULT_PAIRS, help="答案对 JSON 文件（默认：examples/blind_review/pairs.json）")
+    source.add_argument("--evaluation", type=Path, help="已保存的双模型评测 JSON 文件（必须位于仓库目录内）")
     parser.add_argument("--output", type=Path, default=ROOT / ".prompt-arena" / "blind-review-smoke", help="临时配置、日志和导出文件目录（必须位于仓库内）")
     parser.add_argument("--timeout", type=int, default=30, help="等待本地网页启动的秒数")
     args = parser.parse_args()
@@ -92,32 +179,43 @@ def main() -> None:
     except ModuleNotFoundError as error:
         parser.error("缺少 Playwright，请先运行：uv run --with playwright python -m playwright install chromium")
 
-    pairs_path = args.pairs.resolve() if args.pairs.is_absolute() else (ROOT / args.pairs).resolve()
+    source_path = args.evaluation if args.evaluation is not None else args.pairs
+    pairs_path = source_path.resolve() if source_path.is_absolute() else (ROOT / source_path).resolve()
     output = args.output.resolve() if args.output.is_absolute() else (ROOT / args.output).resolve()
     if ROOT not in pairs_path.parents:
-        parser.error("答案对文件必须位于仓库目录内")
+        parser.error("输入 JSON 文件必须位于仓库目录内")
     if ROOT not in output.parents:
         parser.error("烟测输出目录必须位于仓库目录内")
     output.mkdir(parents=True, exist_ok=True)
-    title, pairs = read_pairs(pairs_path)
+    evaluation = None
+    if args.evaluation is not None:
+        try:
+            evaluation, pairs = read_evaluation(pairs_path)
+        except (OSError, json.JSONDecodeError, ValueError) as error:
+            parser.error(f"无法读取已保存评测：{error}")
+        title = "真实已保存评测盲评"
+    else:
+        title, pairs = read_pairs(pairs_path)
+    # 答案对模式需要留一题未投票来验证提前揭晓；示例过短时补充专用样本。
+    if evaluation is None and len(pairs) < 4:
+        extra = dict(pairs[0])
+        extra["question"] += "（提前揭晓烟测样本）"
+        extra["answer_a"] = "这道补充题用于确认未投票答案会在揭晓后标为未评审。"
+        extra["answer_b"] = "这道补充题保留空白判断，用于核验统计不会计入未投票题。"
+        pairs.append(extra)
     port = free_port()
     base_url = f"http://127.0.0.1:{port}"
     temp_dir = Path(tempfile.mkdtemp(prefix="run-", dir=output))
     results_dir = temp_dir / "results"
     results_dir.mkdir()
-    evaluation_id = str(uuid.uuid4())
-    saved_evaluation = {
-        "id": evaluation_id,
-        "created_at": "2026-12-06T00:00:00+00:00",
-        "case_count": 1,
-        "model": "无密钥评测示例",
-        "leaderboard": [],
-        "variants": [
-            {"name": "评测候选甲", "rows": [{"case_id": "smoke-question", "input": {"问题": "如何节水？"}, "response": "修复漏水并缩短淋浴。"}]},
-            {"name": "评测候选乙", "rows": [{"case_id": "smoke-question", "input": {"问题": "如何节水？"}, "response": "使用节水龙头并收集雨水。"}]},
-        ],
-    }
-    (results_dir / f"{evaluation_id}.json").write_text(json.dumps(saved_evaluation, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    if evaluation is None:
+        evaluation_id = str(uuid.uuid4())
+        saved_evaluation = build_evaluation(evaluation_id, pairs)
+        (results_dir / f"{evaluation_id}.json").write_text(json.dumps(saved_evaluation, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    else:
+        evaluation_id = evaluation["id"]
+        # 将原始评测记录直接复制到临时网页配置，不改写其评测内容。
+        (results_dir / f"{evaluation_id}.json").write_bytes(pairs_path.read_bytes())
     config_path = temp_dir / "prompt-arena.json"
     config_path.write_text(json.dumps({
         "cases": str(ROOT / "examples" / "cases" / "extraction.jsonl"),
@@ -150,15 +248,14 @@ def main() -> None:
                 expect(page.locator("#create-review")).to_be_visible()
                 expect(page.locator("#pair-list")).to_be_visible()
 
-                # 从浏览器文件导入入口载入随仓库提供的完整答案对，再通过页面创建会话。
-                page.locator("#pair-import").set_input_files(str(pairs_path))
-                expect(page.locator("[data-pair-editor]")).to_have_count(len(pairs))
-                expect(page.locator("#review-title")).to_have_value(title)
+                # 先在页面中选择已保存的双模型多题评测，再创建盲评会话。
+                page.locator("#review-evaluation").select_option(evaluation_id)
                 with page.expect_response(lambda response: response.request.method == "POST"
-                                          and response.url.endswith("/api/blind-review/sessions")) as created_response:
-                    page.locator("#create-review").click()
+                                          and response.url.endswith("/api/blind-review/sessions/from-evaluation")) as created_response:
+                    page.locator("#create-from-evaluation").click()
                 created = response_json(created_response.value)
                 session_id = created["id"]
+                assert created["source"] == {"type": "evaluation", "evaluation_id": evaluation_id}
                 expect(page.locator("#blind-review")).to_be_visible()
                 questions = response_json(page.request.get(base_url + f"/api/blind-review/sessions/{session_id}"))["questions"]
                 assert len(questions) == len(pairs), "导入后的题目数量不匹配"
@@ -167,11 +264,25 @@ def main() -> None:
                 for pair in pairs:
                     assert pair["model_a"] not in hidden and pair["model_b"] not in hidden, "评审阶段 API 泄露了模型身份"
 
-                # 前面的题目投给答案 A，最后一题平局，用来核对胜场、平局和左右映射。
-                decisions: dict[str, tuple[str, str, str]] = {}
+                # 评审前页面和会话列表都不能暴露模型身份或提供商。
+                sessions = response_json(page.request.get(base_url + "/api/blind-review/sessions"))
+                visible_page = page.locator("body").inner_text()
+                serialized_page = page.content()
+                for pair in pairs:
+                    for identity in (pair["model_a"], pair["model_b"]):
+                        assert identity not in visible_page, "评审页面可见内容泄露了模型身份"
+                        assert identity not in serialized_page, "评审页面 DOM 泄露了模型身份"
+                        assert identity not in json.dumps(sessions, ensure_ascii=False), "盲评会话列表泄露了模型身份"
+                assert created.get("revealed") is False
+
+                # 分别覆盖获选、平局、“都不好”和未投票题，核验左右顺序及统计归属。
+                decisions: dict[str, tuple[str, str]] = {}
                 first_question = questions[0]
                 first_id = first_question["id"]
+                first_order = (first_question["left"]["answer"], first_question["right"]["answer"])
                 for index, question in enumerate(questions):
+                    if evaluation is None and index == len(questions) - 1:
+                        break
                     question_id = question["id"]
                     pair = pairs[index]
                     block = page.locator(f'[data-question-id="{question_id}"]')
@@ -179,53 +290,83 @@ def main() -> None:
                     left_answer = question["left"]["answer"]
                     right_answer = question["right"]["answer"]
                     assert left_answer in block.inner_text() and right_answer in block.inner_text(), "页面显示的答案与本次会话不一致"
-                    if index == len(questions) - 1:
+                    if index == 1:
                         choice = "tie"
                         button = block.locator('[data-vote="tie"]')
-                        expected_model = "平局"
+                    elif index == 2:
+                        choice = "both_bad"
+                        button = block.locator('[data-vote="both_bad"]')
                     else:
                         choice = "left" if left_answer == pair["answer_a"] else "right"
                         button = block.locator(f'[data-vote="{choice}"]')
-                        expected_model = pair["model_a"]
                     comment = f"烟测评语：{pair['question']}"
                     block.locator("[data-comment]").fill(comment)
                     button.click()
-                    decisions[question_id] = (choice, expected_model, comment)
+                    decisions[question_id] = (choice, comment)
                     if index == 0:
                         expect(page.locator("[data-progress]")).to_contain_text("1")
-                        page.reload(wait_until="networkidle")
-                        resumed = response_json(page.request.get(base_url + f"/api/blind-review/sessions/{session_id}"))
+                        # 用全新的 Page 直达会话 URL，覆盖页面重载后的真实续评入口。
+                        resumed_page = browser.new_page(accept_downloads=True)
+                        resumed_page.on("pageerror", lambda error: page_errors.append(str(error)))
+                        resumed_page.goto(base_url + f"/blind-review?session={session_id}", wait_until="networkidle")
+                        expect(resumed_page.locator("#blind-review")).to_be_visible()
+                        resumed = response_json(resumed_page.request.get(base_url + f"/api/blind-review/sessions/{session_id}"))
                         assert resumed["progress"]["voted"] == 1, "刷新后首题投票没有保存"
-                        block = page.locator(f'[data-question-id="{first_id}"]')
+                        resumed_first = resumed["questions"][0]
+                        resumed_order = (resumed_first["left"]["answer"], resumed_first["right"]["answer"])
+                        assert resumed_order == first_order, "刷新续评后首题左右答案顺序发生变化"
+                        resumed_body = resumed_page.locator("body").inner_text()
+                        resumed_dom = resumed_page.content()
+                        for pair in pairs:
+                            for identity in (pair["model_a"], pair["model_b"]):
+                                assert identity not in resumed_body and identity not in resumed_dom, "新页面续评泄露了模型身份"
+                        block = resumed_page.locator(f'[data-question-id="{first_id}"]')
+                        expect(block.locator(".review-answer-grid")).to_contain_text(first_order[0])
+                        expect(block.locator(".review-answer-grid")).to_contain_text(first_order[1])
                         expect(block.locator("[data-comment]")).to_have_value(comment)
                         expect(block.locator(f'[data-vote="{choice}"]')).to_have_attribute("aria-pressed", "true")
+                        page.close()
+                        page = resumed_page
 
                 saved = response_json(page.request.get(base_url + f"/api/blind-review/sessions/{session_id}"))
-                assert saved["progress"]["voted"] == len(pairs), "完成评审后的进度不正确"
+                expected_votes = len(pairs) if evaluation is not None else len(pairs) - 1
+                assert saved["progress"]["voted"] == expected_votes, "揭晓前的评审进度不正确"
+                if evaluation is None:
+                    assert saved["questions"][-1]["vote"] is None, "最后一题应保持未评审"
                 page.locator("#reveal-review").click()
                 expect(page.locator("#review-results")).to_be_visible()
+                if evaluation is None:
+                    expect(page.locator("#review-recap")).to_contain_text("未评审")
+                expect(page.locator("#review-recap")).to_contain_text("已揭晓")
                 revealed = response_json(page.request.get(base_url + f"/api/blind-review/sessions/{session_id}"))
                 assert revealed["revealed"] is True
                 by_id = {question["id"]: question for question in revealed["questions"]}
                 tally: dict[str, dict[str, int]] = {}
                 for pair in pairs:
-                    tally.setdefault(pair["model_a"], {"wins": 0, "ties": 0, "losses": 0})
-                    tally.setdefault(pair["model_b"], {"wins": 0, "ties": 0, "losses": 0})
-                for question_id, (choice, expected_model, comment) in decisions.items():
+                    tally.setdefault(pair["model_a"], {"wins": 0, "ties": 0, "both_bad": 0, "losses": 0, "votes": 0})
+                    tally.setdefault(pair["model_b"], {"wins": 0, "ties": 0, "both_bad": 0, "losses": 0, "votes": 0})
+                for question_id, (choice, comment) in decisions.items():
                     question = by_id[question_id]
                     left_model, right_model = revealed_models(question)
                     assert question.get("comment") == comment, "逐题评语未在揭晓结果中保留"
                     assert question.get("vote") == choice, "逐题投票未在揭晓结果中保留"
+                    tally[left_model]["votes"] += 1
+                    tally[right_model]["votes"] += 1
                     if choice == "tie":
-                        assert expected_model == "平局"
                         tally[left_model]["ties"] += 1
                         tally[right_model]["ties"] += 1
+                    elif choice == "both_bad":
+                        tally[left_model]["both_bad"] += 1
+                        tally[right_model]["both_bad"] += 1
                     else:
                         winner = left_model if choice == "left" else right_model
                         loser = right_model if choice == "left" else left_model
-                        assert winner == expected_model, "随机左右位置映射到了错误的模型"
+                        assert winner == pairs[question["number"] - 1]["model_a"], "随机左右位置映射到了错误的模型"
                         tally[winner]["wins"] += 1
                         tally[loser]["losses"] += 1
+                assert all(question["revealed"] is True for question in revealed["questions"])
+                if evaluation is None:
+                    assert by_id[questions[-1]["id"]]["vote"] is None
 
                 rows = revealed.get("results", revealed.get("leaderboard", []))
                 if isinstance(rows, dict):
@@ -234,7 +375,7 @@ def main() -> None:
                     indexed = {row.get("model", row.get("name")): row for row in rows}
                     for model, counts in tally.items():
                         assert model in indexed, f"汇总缺少模型：{model}"
-                        for key in ("wins", "ties", "losses"):
+                        for key in ("wins", "ties", "both_bad", "losses", "votes"):
                             assert indexed[model].get(key) == counts[key], f"{model} 的 {key} 归属统计错误"
 
                 csv_response = page.request.get(base_url + f"/api/blind-review/sessions/{session_id}/export.csv")
@@ -249,7 +390,16 @@ def main() -> None:
                     assert pair["question"] in csv_text
                 for model, counts in tally.items():
                     assert sum(row.get("获胜模型") == model for row in csv_rows) == counts["wins"], f"CSV 中 {model} 的胜场归属错误"
-                assert sum(row.get("选择") == "平局" for row in csv_rows) == 1, "CSV 未保留平局投票"
+                assert sum(row.get("选择") == "平局" for row in csv_rows) == sum(counts["ties"] for counts in tally.values()) // 2, "CSV 未保留平局投票"
+                assert sum(row.get("选择") == "都不好" for row in csv_rows) == sum(counts["both_bad"] for counts in tally.values()) // 2, "CSV 未保留都不好的判断"
+                unvoted_rows = [row for row in csv_rows if row.get("是否已评审") == "否"]
+                assert len(unvoted_rows) == len(pairs) - expected_votes, "CSV 的未评审题数与会话进度不一致"
+                assert all(row.get("是否已揭晓") == "是" for row in unvoted_rows), "CSV 未明确标记提前揭晓的未评审题目"
+                for question_id, (choice, comment) in decisions.items():
+                    question = by_id[question_id]
+                    row = next(row for row in csv_rows if row["问题"] == (question["question"] if isinstance(question["question"], str) else json.dumps(question["question"], ensure_ascii=False, indent=2)))
+                    labels = {"left": "左侧更好", "right": "右侧更好", "tie": "平局", "both_bad": "都不好"}
+                    assert row["选择"] == labels[choice] and row["评语"] == comment, "CSV 逐题判断或评语与 API 结果不一致"
 
                 html_response = page.request.get(base_url + f"/api/blind-review/sessions/{session_id}/report.html")
                 assert html_response.ok, f"HTML 导出失败：{html_response.status} {html_response.text()}"
@@ -263,29 +413,25 @@ def main() -> None:
                     expect(report_page.locator("body")).to_contain_text(pair["question"])
                     expect(report_page.locator("body")).to_contain_text(pair["model_a"])
                     expect(report_page.locator("body")).to_contain_text(pair["model_b"])
+                if evaluation is None:
+                    expect(report_page.locator("body")).to_contain_text("未评审")
                 caveat = report_page.locator("body").inner_text()
                 assert "小样本" in caveat or "少量" in caveat, "静态报告缺少小样本胜率说明"
 
-                # 同一真实网页还能从本地已保存的评测结果创建匿名会话。
-                page.goto(base_url + "/blind-review", wait_until="networkidle")
-                page.locator("#review-evaluation").select_option(evaluation_id)
-                with page.expect_response(lambda response: response.request.method == "POST"
-                                          and response.url.endswith("/api/blind-review/sessions/from-evaluation")) as evaluation_response:
-                    page.locator("#create-from-evaluation").click()
-                imported_evaluation = response_json(evaluation_response.value)
-                assert imported_evaluation["source"]["evaluation_id"] == evaluation_id
-                assert len(imported_evaluation["questions"]) == 1
-                assert "评测候选甲" not in json.dumps(imported_evaluation, ensure_ascii=False)
-                expect(page.locator("#blind-review")).to_be_visible()
                 assert not page_errors, page_errors
                 summary = {
                     "session_id": session_id,
                     "questions": len(pairs),
-                    "refresh_resumed": True,
+                    "created_from_saved_evaluation": evaluation_id,
+                    "new_page_resumed_from_session_url": True,
+                    "left_right_order_stable": True,
+                    "pre_reveal_anonymous": True,
+                    "early_reveal_with_unvoted_question": evaluation is None,
                     "model_attribution": tally,
+                    "both_bad_vote": any(choice == "both_bad" for choice, _ in decisions.values()),
                     "csv_rows": len(csv_rows),
                     "standalone_html_opened": True,
-                    "saved_evaluation_import": True,
+                    "saved_evaluation_import": evaluation is not None,
                     "exports": [str(csv_path), str(report_path)],
                 }
                 (output / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

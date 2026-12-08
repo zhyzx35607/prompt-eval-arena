@@ -250,7 +250,7 @@ def main() -> None:
                     expect(page.locator("#create-error")).to_contain_text(message)
                 page.locator("#pair-json").fill("")
 
-                # 先在页面中选择已保存的双模型多题评测，再创建盲评会话。
+                # 先在页面中选择已保存的双版本评测，再创建盲评会话。
                 page.locator("#review-evaluation").select_option(evaluation_id)
                 with page.expect_response(lambda response: response.request.method == "POST"
                                           and response.url.endswith("/api/blind-review/sessions/from-evaluation")) as created_response:
@@ -276,6 +276,28 @@ def main() -> None:
                         assert identity not in serialized_page, "评审页面 DOM 泄露了模型身份"
                         assert identity not in json.dumps(sessions, ensure_ascii=False), "盲评会话列表泄露了模型身份"
                 assert created.get("revealed") is False
+
+                # 从保存会话列表重新打开尚未投票的题目，验证实际续评入口。
+                resume_page = browser.new_page(accept_downloads=True)
+                resume_page.on("pageerror", lambda error: page_errors.append(str(error)))
+                resume_page.goto(base_url + "/blind-review", wait_until="networkidle")
+                resume_button = resume_page.locator(f'.resume-review[data-session-id="{session_id}"]')
+                expect(resume_button).to_be_visible()
+                expect(resume_button).to_have_text("继续评审")
+                resume_card = resume_button.locator("xpath=..").inner_text()
+                assert f"0 / {len(questions)} 题已投票" in resume_card, "未完成会话列表没有显示正确进度"
+                resume_button.click()
+                expect(resume_page.locator("#blind-review")).to_be_visible()
+                resumed = response_json(resume_page.request.get(base_url + f"/api/blind-review/sessions/{session_id}"))
+                assert resumed["progress"]["voted"] == 0, "继续评审前不应已有投票"
+                assert "待评审" in resume_page.locator(".review-question-status").inner_text(), "继续评审没有恢复未完成题目"
+                resumed_body = resume_page.locator("body").inner_text()
+                resumed_dom = resume_page.content()
+                for pair in pairs:
+                    for identity in (pair["model_a"], pair["model_b"]):
+                        assert identity not in resumed_body and identity not in resumed_dom, "会话列表续评泄露了模型身份"
+                page.close()
+                page = resume_page
 
                 # 分别覆盖获选、平局、“都不好”和未投票题，核验左右顺序及统计归属。
                 decisions: dict[str, tuple[str, str]] = {}
@@ -307,10 +329,22 @@ def main() -> None:
                     decisions[question_id] = (choice, comment)
                     if index == 0:
                         expect(page.locator("[data-progress]")).to_contain_text("1")
-                        # 用全新的 Page 直达会话 URL，覆盖页面重载后的真实续评入口。
+                        # 修改已保存评语并显式保存，随后从会话列表恢复未完成会话。
+                        saved_comment = comment + "（修改后显式保存）"
+                        block = page.locator(f'[data-question-id="{first_id}"]')
+                        block.locator("[data-comment]").fill(saved_comment)
+                        block.locator("[data-save-comment]").click()
+                        decisions[question_id] = (choice, saved_comment)
+
                         resumed_page = browser.new_page(accept_downloads=True)
                         resumed_page.on("pageerror", lambda error: page_errors.append(str(error)))
-                        resumed_page.goto(base_url + f"/blind-review?session={session_id}", wait_until="networkidle")
+                        resumed_page.goto(base_url + "/blind-review", wait_until="networkidle")
+                        resume_button = resumed_page.locator(f'.resume-review[data-session-id="{session_id}"]')
+                        expect(resume_button).to_be_visible()
+                        expect(resume_button).to_have_text("继续评审")
+                        resume_card = resume_button.locator("xpath=..").inner_text()
+                        assert f"1 / {len(questions)} 题已投票" in resume_card, "部分完成会话列表没有显示正确进度"
+                        resume_button.click()
                         expect(resumed_page.locator("#blind-review")).to_be_visible()
                         resumed = response_json(resumed_page.request.get(base_url + f"/api/blind-review/sessions/{session_id}"))
                         assert resumed["progress"]["voted"] == 1, "刷新后首题投票没有保存"
@@ -325,8 +359,11 @@ def main() -> None:
                         block = resumed_page.locator(f'[data-question-id="{first_id}"]')
                         expect(block.locator(".review-answer-grid")).to_contain_text(first_order[0])
                         expect(block.locator(".review-answer-grid")).to_contain_text(first_order[1])
-                        expect(block.locator("[data-comment]")).to_have_value(comment)
+                        expect(block.locator("[data-comment]")).to_have_value(saved_comment)
                         expect(block.locator(f'[data-vote="{choice}"]')).to_have_attribute("aria-pressed", "true")
+                        if len(questions) > 1:
+                            next_block = resumed_page.locator(f'[data-question-id="{questions[1]["id"]}"]')
+                            expect(next_block.locator(".review-question-status")).to_have_text("待评审")
                         page.close()
                         page = resumed_page
 
@@ -431,7 +468,9 @@ def main() -> None:
                     "原记录文件校验值（SHA-256）": hashlib.sha256(pairs_path.read_bytes()).hexdigest(),
                     "工作台导航进入盲评": True,
                     "无效导入中文提示": True,
-                    "新页面续评成功": True,
+                    "会话列表继续未完成题目": True,
+                    "部分完成会话列表续评成功": len(questions) > 1,
+                    "修改评语后显式保存成功": True,
                     "左右顺序保持一致": True,
                     "揭晓前身份匿名": True,
                     "提前揭晓含未评审题": evaluation is None,

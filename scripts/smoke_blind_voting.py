@@ -1,4 +1,4 @@
-"""在真实网页中验证评测结果盲评、跳过、续评、揭晓和 CSV 下载。"""
+"""在真实网页中验证评测结果盲评、续评、揭晓和 CSV 下载。"""
 
 import argparse
 import csv
@@ -178,7 +178,7 @@ def main() -> None:
                 assert pair["model_a"] not in visible and pair["model_b"] not in visible, "投票页面显示了模型名称"
                 assert pair["model_a"] not in labels and pair["model_b"] not in labels, "投票页面的可访问标签泄露模型名称"
 
-            choices = ("left", "right", "tie", "skip")
+            choices = ("left", "right", "tie")
             decisions = {}
             for index, question in enumerate(initial["questions"]):
                 pair = eval_pairs[index]
@@ -187,8 +187,13 @@ def main() -> None:
                 assert question["question"] in card.inner_text(), "投票页面的问题与原始案例不对应"
                 assert question["left"]["answer"] in card.inner_text() and question["right"]["answer"] in card.inner_text(), "投票页面未显示原始答案"
                 choice = choices[index % len(choices)]
-                card.locator(f'[data-vote="{choice}"]').click()
+                with page.expect_response(lambda response: response.request.method == "POST"
+                                          and response.url.endswith(f"/sessions/{session_id}/votes")) as vote_response:
+                    card.locator(f'[data-vote="{choice}"]').click()
+                vote_result = response_json(vote_response.value)
+                assert vote_result["progress"]["voted"] == index + 1, vote_result["progress"]
                 decisions[question["id"]] = choice
+                expect(card.locator(f'[data-vote="{choice}"]')).to_have_attribute("aria-pressed", "true")
                 if index == 0:
                     page.reload(wait_until="networkidle")
                     expect(page.locator(f'[data-question-id="{question["id"]}"] [data-vote="{choice}"]')).to_have_attribute("aria-pressed", "true")
@@ -196,24 +201,20 @@ def main() -> None:
                     assert resumed["progress"]["voted"] == 1, "刷新后投票没有保存"
 
             saved = response_json(page.request.get(base_url + f"/api/blind-review/sessions/{session_id}"))
-            assert saved["progress"]["voted"] == len(eval_pairs), "跳过未计入已判断进度"
-            assert sum(question["vote"] == "skip" for question in saved["questions"]) == 1, "跳过记录没有保存"
-            page.get_by_role("button", name="完成并揭晓模型").click()
+            assert saved["progress"]["voted"] == len(eval_pairs), "全部投票后进度未更新"
+            reveal_button = page.get_by_role("button", name="完成投票并揭晓模型")
+            expect(reveal_button).to_be_enabled()
+            reveal_button.click()
             expect(page.locator("#review-results")).to_be_visible()
             revealed = response_json(page.request.get(base_url + f"/api/blind-review/sessions/{session_id}"))
             assert revealed["revealed"] is True
             by_id = {question["id"]: question for question in revealed["questions"]}
-            assert len(revealed["type_preferences"]) > 0, "揭晓后没有按问题类型汇总偏好"
-            assert sum(row["sample_count"] for row in revealed["results"]) == 2 * (len(eval_pairs) - 1), "跳过记录进入了有效样本数"
+            assert sum(row["votes"] for row in revealed["results"]) == 2 * len(eval_pairs), "投票统计未覆盖全部题目"
             for original, pair in zip(initial["questions"], eval_pairs):
                 result = by_id[original["id"]]
                 assert result["question"] == original["question"], "揭晓记录的问题与原题不对应"
                 assert result["left"]["answer"] == original["left"]["answer"] and result["right"]["answer"] == original["right"]["answer"], "揭晓记录的回答与投票内容不对应"
                 assert result["vote"] == decisions[original["id"]]
-            skip_question = next(question for question in revealed["questions"] if question["vote"] == "skip")
-            skipped_type = next(item for item in revealed["type_preferences"] if item["question_type"] == skip_question["question_type"])
-            assert all(row["sample_count"] == 0 and row["wins"] == row["ties"] == row["losses"] == 0 for row in skipped_type["results"]), "跳过的题目影响了按类型统计"
-
             with page.expect_download() as download_info:
                 page.locator("#review-export-csv").click()
             download = download_info.value
@@ -222,7 +223,7 @@ def main() -> None:
             csv_text = csv_path.read_text(encoding="utf-8-sig")
             rows = list(csv.DictReader(csv_text.splitlines()))
             assert len(rows) == len(eval_pairs), "CSV 未导出全部题目记录"
-            assert sum(row["选择"] == "跳过" for row in rows) == 1, "CSV 未保留跳过记录"
+            assert {row["选择"] for row in rows} == {"左侧更好", "右侧更好", "平局"}, "CSV 未包含三种投票结果"
             for pair in eval_pairs:
                 assert pair["question"] in csv_text and pair["answer_a"] in csv_text and pair["answer_b"] in csv_text, "CSV 中问题或原始回答缺失"
             assert not page_errors, page_errors
@@ -234,7 +235,7 @@ def main() -> None:
                 "refresh_resumed": True,
                 "blind_names_hidden": True,
                 "revealed_records_match_answers": True,
-                "skipped_counted_as_sample": False,
+                "all_vote_choices_exported": True,
                 "csv_rows": len(rows),
                 "csv_downloaded": True,
             }

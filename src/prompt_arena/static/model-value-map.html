@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>模型选型 · Prompt Arena</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/model-value-map.css">
+  <script src="/model-value-map.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Prompt Arena 首页"><span class="brand-mark">P</span><span>prompt arena</span></a>
+    <nav class="value-nav" aria-label="页面导航"><a href="/">评测工作台</a><span aria-current="page">模型选型</span></nav>
+  </header>
+
+  <main class="value-main">
+    <section class="value-heading">
+      <div><p class="eyebrow">模型选型</p><h1>一起比较质量、耗时和费用</h1><p class="intro">打开已保存评测，按实际成功调用耗时和真实令牌用量估算费用。</p></div>
+    </section>
+
+    <section class="panel value-controls" aria-label="评测与筛选">
+      <div class="value-evaluation-picker">
+        <label for="evaluation-select">已保存评测</label>
+        <select id="evaluation-select" aria-label="选择已保存评测"><option value="">正在读取评测…</option></select>
+        <a class="secondary-button" id="csv-export" href="#" aria-disabled="true">↧ 导出 CSV</a>
+      </div>
+      <div class="value-filters">
+        <label><span>最低得分（%）</span><input id="minimum-score" type="number" min="0" max="100" step="0.1" placeholder="不限"></label>
+        <label><span>最高平均耗时（毫秒）</span><input id="maximum-latency" type="number" min="0" step="1" placeholder="不限"></label>
+        <label><span>预算上限（USD）</span><input id="maximum-budget" type="number" min="0" step="0.000001" placeholder="不限"></label>
+        <button class="text-button" id="clear-filters" type="button">清除筛选</button>
+      </div>
+      <p class="value-provenance">得分按 0–100% 显示。平均耗时只统计成功调用。费用按实际输入、输出令牌数与单价估算，单价单位为 USD/百万 tokens。</p>
+    </section>
+
+    <p class="value-message" id="value-message" role="status" aria-live="polite">正在加载评测…</p>
+    <p class="value-error" id="value-error" role="alert" hidden></p>
+
+    <section class="value-chart-grid" aria-label="质量和耗时比较">
+      <section class="panel value-chart-panel">
+        <div class="value-section-heading"><div><h2>质量与实际耗时</h2><p>右下方代表较高得分和较短耗时。失败请求不参与耗时平均。</p></div><span id="chart-count" class="table-label"></span></div>
+        <div id="value-chart" class="value-chart" role="img" aria-label="模型平均得分与成功调用平均耗时散点图"></div>
+        <p class="chart-note" id="chart-note"></p>
+      </section>
+      <section class="panel value-candidates-panel">
+        <div class="value-section-heading"><div><h2>候选模型</h2><p>缺少价格或调用用量时，费用会显示为未知。</p></div></div>
+        <div class="value-table-wrap">
+          <table class="value-table">
+            <thead><tr><th>模型 / 版本</th><th>成功题数</th><th>平均得分</th><th>平均耗时</th><th>估算费用</th></tr></thead>
+            <tbody id="candidate-rows"><tr><td colspan="5" class="value-empty">选择一份评测以查看候选模型。</td></tr></tbody>
+          </table>
+        </div>
+        <div id="candidate-details" class="candidate-details"></div>
+      </section>
+    </section>
+
+    <section class="panel value-prices-panel">
+      <div class="value-section-heading"><div><p class="eyebrow">价格口径</p><h2>确认模型单价</h2><p>使用服务商公布或已确认的输入、输出单价。价格保存在这份评测中。</p></div></div>
+      <div id="price-editors" class="price-editors"><p class="value-empty">选择一份评测后可填写单价。</p></div>
+    </section>
+    <footer class="value-footer"><a href="/">返回评测工作台</a><span>费用是按已记录调用用量估算，不含未记录的额外费用。</span></footer>
+  </main>
+</body>
+</html>

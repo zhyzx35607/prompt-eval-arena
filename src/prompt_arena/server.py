@@ -2,6 +2,7 @@
 
 import html
 import json
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,7 @@ from prompt_eval_arena.multiturn_cases import (
     load_examples as load_multiturn_examples,
     save_case as save_multiturn_case,
 )
+from prompt_eval_arena.model_value_map import aggregate_evaluation, export_csv, validate_prices
 from prompt_eval_arena.prompt_revision import PromptRevisionStore
 from prompt_eval_arena.vision_cases import resolve_vision_models
 
@@ -216,6 +218,30 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
     prompt_revisions = PromptRevisionStore(config["storage_path"])
     scenarios = load_conversation_scenarios(config["conversation_scenarios_path"])
     scenarios_by_id = {scenario["id"]: scenario for scenario in scenarios}
+    model_value_map_lock = threading.Lock()
+
+    def model_value_map_data(evaluation: dict[str, Any]) -> dict[str, Any]:
+        saved = evaluation.get("model_value_map")
+        prices = saved.get("prices", {}) if isinstance(saved, dict) else {}
+        return {
+            "evaluation_id": evaluation["id"],
+            "prices": prices,
+            "candidates": aggregate_evaluation(evaluation, prices),
+        }
+
+    def save_model_value_prices(evaluation: dict[str, Any], prices: dict[str, Any]) -> None:
+        evaluation["model_value_map"] = {"prices": prices}
+        result_path = config["storage_path"] / f"{evaluation['id']}.json"
+        pending_path = result_path.with_suffix(".tmp")
+        pending_path.write_text(json.dumps(evaluation, ensure_ascii=False, indent=2), encoding="utf-8")
+        pending_path.replace(result_path)
+
+    def evaluation_models(evaluation: dict[str, Any]) -> set[str]:
+        return {
+            variant.get("model") or evaluation.get("model")
+            for variant in evaluation.get("variants", [])
+            if isinstance(variant, dict) and isinstance(variant.get("model") or evaluation.get("model"), str)
+        }
 
     def sweep_cases(payload: dict[str, Any]) -> tuple[list[dict[str, Any]], str | None]:
         dataset_id = payload.get("dataset_id")
@@ -430,6 +456,23 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     case_ids = set().union(*(rows.keys() for rows in rows_by_variant)) if rows_by_variant else set()
                     has_pair = any(sum(case_id in rows for rows in rows_by_variant) >= 2 for case_id in case_ids)
                     self._json(200, {"available": bool(session or (variant_count >= 2 and has_pair)), "session": session})
+            elif path.startswith("/api/evaluations/") and path.endswith("/model-value-map.csv"):
+                evaluation_id = path[len("/api/evaluations/"):-len("/model-value-map.csv")].strip("/")
+                evaluation = runner.get_evaluation(evaluation_id)
+                if evaluation is None:
+                    self._json(404, {"error": "找不到这份评测结果"})
+                else:
+                    data = model_value_map_data(evaluation)
+                    body = export_csv(data["candidates"]).encode("utf-8-sig")
+                    self._send(200, body, "text/csv; charset=utf-8",
+                               f"model-value-map-{evaluation_id}.csv")
+            elif path.startswith("/api/evaluations/") and path.endswith("/model-value-map"):
+                evaluation_id = path[len("/api/evaluations/"):-len("/model-value-map")].strip("/")
+                evaluation = runner.get_evaluation(evaluation_id)
+                if evaluation is None:
+                    self._json(404, {"error": "找不到这份评测结果"})
+                else:
+                    self._json(200, model_value_map_data(evaluation))
             elif path.startswith("/api/evaluations/") and path.endswith("/report.html"):
                 evaluation_id = path[len("/api/evaluations/"):-len("/report.html")].strip("/")
                 evaluation = runner.get_evaluation(evaluation_id)
@@ -715,6 +758,29 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
 
         def do_PUT(self) -> None:
             path = unquote(urlparse(self.path).path)
+            price_suffix = "/model-value-map/prices"
+            if path.startswith("/api/evaluations/") and path.endswith(price_suffix):
+                evaluation_id = path[len("/api/evaluations/"):-len(price_suffix)].strip("/")
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if not isinstance(payload, dict) or not isinstance(payload.get("prices"), dict):
+                        raise ValueError("请提供按模型填写的输入和输出单价")
+                    prices = validate_prices(payload["prices"])
+                    with model_value_map_lock:
+                        evaluation = runner.get_evaluation(evaluation_id)
+                        if evaluation is None:
+                            self._json(404, {"error": "找不到这份评测结果"})
+                            return
+                        unknown_models = set(prices) - evaluation_models(evaluation)
+                        if unknown_models:
+                            raise ValueError("单价只能填写给本次评测中的模型")
+                        save_model_value_prices(evaluation, prices)
+                    self._json(200, model_value_map_data(evaluation))
+                except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+                    self._json(400, {"error": str(error)})
+                except OSError:
+                    self._json(500, {"error": "单价保存失败，请重试"})
+                return
             if not path.startswith("/api/cases/"):
                 self._json(404, {"error": "Not found"})
                 return
@@ -726,6 +792,32 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                 self._json(200, runner.save_case(payload))
             except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
                 self._json(400, {"error": str(error)})
+
+        def do_DELETE(self) -> None:
+            path = unquote(urlparse(self.path).path)
+            route = path.removeprefix("/api/evaluations/")
+            marker = "/model-value-map/prices/"
+            if not path.startswith("/api/evaluations/") or marker not in route:
+                self._json(404, {"error": "找不到请求的接口"})
+                return
+            evaluation_id, model = route.split(marker, 1)
+            if not evaluation_id or not model:
+                self._json(400, {"error": "请指定评测编号和模型名称"})
+                return
+            with model_value_map_lock:
+                evaluation = runner.get_evaluation(evaluation_id)
+                if evaluation is None:
+                    self._json(404, {"error": "找不到这份评测结果"})
+                    return
+                saved = evaluation.get("model_value_map")
+                prices = dict(saved.get("prices", {})) if isinstance(saved, dict) else {}
+                prices.pop(model, None)
+                try:
+                    save_model_value_prices(evaluation, validate_prices(prices))
+                except (ValueError, OSError) as error:
+                    self._json(500, {"error": f"单价更新失败：{error}"})
+                    return
+            self._json(200, model_value_map_data(evaluation))
 
         def do_PATCH(self) -> None:
             path = unquote(urlparse(self.path).path)

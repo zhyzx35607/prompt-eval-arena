@@ -1,0 +1,112 @@
+from prompt_eval_arena.model_value_map import aggregate_evaluation, export_csv, filter_candidates
+
+
+def _row(case_id, *, passed, latency_ms, input_tokens, output_tokens, error=None):
+    row = {
+        "case_id": case_id,
+        "passed": passed,
+        "latency_ms": latency_ms,
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+    }
+    if error:
+        row["error"] = error
+    return row
+
+
+def _evaluation(rows):
+    return {
+        "id": "evaluation-1",
+        "model": "示例模型",
+        "variants": [{"name": "默认提示词", "rows": rows}],
+    }
+
+
+def test_aggregate_uses_successful_usage_and_excludes_failed_latency():
+    evaluation = _evaluation([
+        _row("发票一", passed=True, latency_ms=100, input_tokens=1000, output_tokens=2000),
+        _row("发票二", passed=False, latency_ms=300, input_tokens=2000, output_tokens=1000),
+        _row("发票三", passed=False, latency_ms=None, input_tokens=None, output_tokens=None, error="请求失败"),
+    ])
+
+    [candidate] = aggregate_evaluation(evaluation, {
+        "示例模型": {"input_price_per_million": 2, "output_price_per_million": 10},
+    })
+
+    assert candidate["successful_count"] == 2
+    assert candidate["passed_count"] == 1
+    assert candidate["case_count"] == 3
+    assert candidate["average_score"] == 1 / 3
+    assert candidate["avg_latency_ms"] == 200
+    assert [row["estimated_cost_usd"] for row in candidate["rows"]] == [0.022, 0.014, None]
+    assert candidate["estimated_cost_usd"] == 0.036
+    assert candidate["cost_status"] == "已估算"
+
+
+def test_missing_price_or_successful_usage_is_unknown_and_budget_excludes_unknown():
+    complete = _evaluation([
+        _row("发票一", passed=True, latency_ms=100, input_tokens=1000, output_tokens=2000),
+    ])
+    [unpriced] = aggregate_evaluation(complete)
+    assert unpriced["estimated_cost_usd"] is None
+    assert unpriced["cost_status"] == "未知"
+    assert unpriced["cost_unknown_reasons"]
+    assert filter_candidates([unpriced], max_cost=1) == []
+
+    missing_usage = _evaluation([
+        _row("发票一", passed=True, latency_ms=100, input_tokens=1000, output_tokens=None),
+    ])
+    [unknown_usage] = aggregate_evaluation(missing_usage, {
+        "示例模型": {"input_price_per_million": 2, "output_price_per_million": 10},
+    })
+    assert unknown_usage["estimated_cost_usd"] is None
+    assert unknown_usage["cost_status"] == "未知"
+    assert unknown_usage["cost_unknown_reasons"]
+    assert filter_candidates([unknown_usage], max_cost=1) == []
+
+
+def test_filters_apply_score_latency_and_known_cost_thresholds_and_csv_explains_basis():
+    evaluation = _evaluation([
+        _row("发票一", passed=True, latency_ms=100, input_tokens=1000, output_tokens=2000),
+        _row("发票二", passed=False, latency_ms=300, input_tokens=2000, output_tokens=1000),
+    ])
+    [candidate] = aggregate_evaluation(evaluation, {
+        "示例模型": {"input_price_per_million": 2, "output_price_per_million": 10},
+    })
+
+    assert filter_candidates([candidate], min_score=0.6) == []
+    assert filter_candidates([candidate], max_latency_ms=199) == []
+    assert filter_candidates([candidate], max_cost=0.035) == []
+    assert filter_candidates([candidate], min_score=0.5, max_latency_ms=200, max_cost=0.036) == [candidate]
+
+    csv_text = export_csv([candidate])
+    assert "发票一" in csv_text and "发票二" in csv_text
+    assert "美元 / 百万 token" in csv_text
+    assert "输入 token" in csv_text and "输出 token" in csv_text
+    assert "费用缺失项" in csv_text and "评分口径" in csv_text
+    assert "通过题数 / 全部题数，调用失败计为未通过" in csv_text
+
+    [unpriced] = aggregate_evaluation(evaluation)
+    csv_text = export_csv([unpriced])
+    assert "未知" in csv_text
+    assert "单价" in csv_text
+
+
+def test_all_failed_calls_are_not_recommended_as_fast_or_low_cost():
+    evaluation = _evaluation([
+        _row("发票一", passed=False, latency_ms=None, input_tokens=None,
+             output_tokens=None, error="请求失败"),
+        _row("发票二", passed=False, latency_ms=1, input_tokens=0,
+             output_tokens=0, error="请求失败"),
+    ])
+    [candidate] = aggregate_evaluation(evaluation, {
+        "示例模型": {"input_price_per_million": 0, "output_price_per_million": 0},
+    })
+
+    assert candidate["successful_count"] == 0
+    assert candidate["average_score"] == 0
+    assert candidate["avg_latency_ms"] is None
+    assert candidate["estimated_cost_usd"] is None
+    assert candidate["cost_status"] == "未知"
+    assert filter_candidates([candidate]) == []
+    assert filter_candidates([candidate], max_latency_ms=1, max_cost=0) == []

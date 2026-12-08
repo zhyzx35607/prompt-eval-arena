@@ -220,7 +220,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = ChineseArgumentParser(prog="prompt-arena", description="使用自己的样例比较提示词版本")
     commands = parser.add_subparsers(dest="command", required=True)
 
-    serve_parser = commands.add_parser("serve", help="启动浏览器工作台（包含答案盲评）")
+    serve_parser = commands.add_parser("serve", help="启动浏览器工作台（包含答案盲评和模型选型）")
     serve_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"), help="配置文件路径")
 
     case_parser = commands.add_parser("cases", help="编辑 JSONL 评测数据集")

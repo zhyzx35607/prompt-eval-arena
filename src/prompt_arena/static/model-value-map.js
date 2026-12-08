@@ -122,10 +122,6 @@ function costIsKnown(item) {
     && !(Array.isArray(item.cost_unknown_reasons) && item.cost_unknown_reasons.length);
 }
 
-function hasBudgetFilter() {
-  return numberOrNull($('#maximum-budget').value) !== null;
-}
-
 function filteredCandidates() {
   const minimumScore = numberOrNull($('#minimum-score').value);
   const maximumLatency = numberOrNull($('#maximum-latency').value);
@@ -304,20 +300,41 @@ function applyModelMap(data) {
 }
 
 async function loadEvaluation(evaluationId) {
-  if (!evaluationId) return;
+  if (!evaluationId) {
+    state.evaluationId = '';
+    state.prices = {};
+    state.candidates = [];
+    $('#csv-export').href = '#';
+    $('#csv-export').setAttribute('aria-disabled', 'true');
+    setError();
+    $('#value-message').textContent = '请选择一份已保存评测。';
+    renderEvaluationOptions();
+    renderPriceEditors();
+    renderData();
+    const url = new URL(location.href);
+    url.searchParams.delete('evaluation_id');
+    history.replaceState({}, '', url);
+    return;
+  }
   setError();
   $('#value-message').textContent = '正在读取评测结果、价格和调用用量…';
   state.evaluationId = evaluationId;
   $('#csv-export').href = `/api/evaluations/${encodeURIComponent(evaluationId)}/model-value-map.csv`;
   $('#csv-export').removeAttribute('aria-disabled');
+  state.prices = {};
+  state.candidates = [];
+  renderPriceEditors();
+  renderData();
   renderEvaluationOptions();
   try {
     const data = await api(`/api/evaluations/${encodeURIComponent(evaluationId)}/model-value-map`);
+    if (state.evaluationId !== evaluationId) return;
     applyModelMap(data);
     syncPageUrl(evaluationId);
     const selected = state.evaluations.find((evaluation) => evaluation.id === evaluationId);
     $('#value-message').textContent = selected ? evaluationLabel(selected) : `评测 ${evaluationId}`;
   } catch (error) {
+    if (state.evaluationId !== evaluationId) return;
     $('#value-message').textContent = '无法读取这份评测。';
     setError(`加载失败：${apiErrorMessage(error)}`);
     $('#candidate-rows').innerHTML = '<tr><td colspan="5" class="value-empty">评测数据暂不可用。</td></tr>';
@@ -332,6 +349,7 @@ function editorValues(editor) {
 
 async function saveModelPrice(editor) {
   if (!editor || !state.evaluationId) return;
+  const evaluationId = state.evaluationId;
   const model = editor.dataset.model;
   const values = editorValues(editor);
   const updatedPrices = { ...state.prices, [model]: {
@@ -343,15 +361,18 @@ async function saveModelPrice(editor) {
   setError();
   $('#value-message').textContent = `正在保存 ${model} 的单价…`;
   try {
-    const data = await api(`/api/evaluations/${encodeURIComponent(state.evaluationId)}/model-value-map/prices`, {
+    const data = await api(`/api/evaluations/${encodeURIComponent(evaluationId)}/model-value-map/prices`, {
       method: 'PUT', body: JSON.stringify({ prices: updatedPrices }),
     });
+    if (state.evaluationId !== evaluationId) return;
     applyModelMap(data);
     $('#value-message').textContent = `${model} 的单价已保存。`;
   } catch (error) {
+    if (state.evaluationId !== evaluationId) return;
     setError(`保存单价失败：${apiErrorMessage(error)}`);
     $('#value-message').textContent = '';
   } finally {
+    if (state.evaluationId !== evaluationId) return;
     const activeEditor = [...$('#price-editors').querySelectorAll('.price-editor')].find((item) => item.dataset.model === model);
     if (activeEditor) activeEditor.querySelector('.save-price').disabled = false;
   }
@@ -359,16 +380,19 @@ async function saveModelPrice(editor) {
 
 async function clearModelPrice(editor) {
   if (!editor || !state.evaluationId) return;
+  const evaluationId = state.evaluationId;
   const model = editor.dataset.model;
   const button = editor.querySelector('.clear-price');
   button.disabled = true;
   setError();
   $('#value-message').textContent = `正在清除 ${model} 的单价…`;
   try {
-    const data = await api(`/api/evaluations/${encodeURIComponent(state.evaluationId)}/model-value-map/prices/${encodeURIComponent(model)}`, { method: 'DELETE' });
+    const data = await api(`/api/evaluations/${encodeURIComponent(evaluationId)}/model-value-map/prices/${encodeURIComponent(model)}`, { method: 'DELETE' });
+    if (state.evaluationId !== evaluationId) return;
     applyModelMap(data);
     $('#value-message').textContent = `${model} 的单价已清除，相关费用显示为未知。`;
   } catch (error) {
+    if (state.evaluationId !== evaluationId) return;
     setError(`清除单价失败：${apiErrorMessage(error)}`);
     $('#value-message').textContent = '';
     button.disabled = false;
@@ -386,6 +410,9 @@ async function initialize() {
     renderData();
   });
   $('#evaluation-select').addEventListener('change', () => loadEvaluation($('#evaluation-select').value));
+  $('#csv-export').addEventListener('click', (event) => {
+    if (!state.evaluationId) event.preventDefault();
+  });
 
   try {
     const evaluations = await api('/api/evaluations');

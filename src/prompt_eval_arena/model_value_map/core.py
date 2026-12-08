@@ -4,6 +4,7 @@ import csv
 import io
 import math
 from collections.abc import Mapping
+from decimal import Decimal
 from typing import Any
 
 
@@ -67,11 +68,15 @@ def _mean(values: list[float]) -> float | None:
 
 
 def _money_for_row(row: Mapping[str, Any], input_price: float | None,
-                   output_price: float | None) -> float | None:
+                   output_price: float | None) -> Decimal | None:
     input_tokens, output_tokens = _row_usage(row)
     if input_price is None or output_price is None or input_tokens is None or output_tokens is None:
         return None
-    return (input_tokens * input_price + output_tokens * output_price) / 1_000_000
+    cost = (
+        Decimal(str(input_tokens)) * Decimal(str(input_price))
+        + Decimal(str(output_tokens)) * Decimal(str(output_price))
+    ) / Decimal(1_000_000)
+    return cost
 
 
 def aggregate_evaluation(evaluation: Mapping[str, Any],
@@ -108,10 +113,10 @@ def aggregate_evaluation(evaluation: Mapping[str, Any],
         missing_usage_count = sum(input_tokens is None or output_tokens is None
                                   for input_tokens, output_tokens in usage_by_row)
         total_input_tokens = (sum(input_tokens for input_tokens, _ in usage_by_row)
-                              if successful_rows and all(input_tokens is not None for input_tokens, _ in usage_by_row)
+                              if rows and all(input_tokens is not None for input_tokens, _ in usage_by_row)
                               else None)
         total_output_tokens = (sum(output_tokens for _, output_tokens in usage_by_row)
-                               if successful_rows and all(output_tokens is not None for _, output_tokens in usage_by_row)
+                               if rows and all(output_tokens is not None for _, output_tokens in usage_by_row)
                                else None)
 
         unknown_reasons = []
@@ -119,14 +124,15 @@ def aggregate_evaluation(evaluation: Mapping[str, Any],
             unknown_reasons.append("未填写输入单价")
         if output_price is None:
             unknown_reasons.append("未填写输出单价")
-        if not successful_rows:
-            unknown_reasons.append("没有成功调用")
+        if not rows:
+            unknown_reasons.append("没有调用记录")
         if missing_usage_count:
             unknown_reasons.append(f"{missing_usage_count} 个调用缺少输入或输出 token 用量")
 
         estimated_cost = None
         if not unknown_reasons:
-            estimated_cost = sum(_money_for_row(row, input_price, output_price) or 0 for row in rows)
+            row_costs = [_money_for_row(row, input_price, output_price) for row in rows]
+            estimated_cost = float(sum(row_costs, Decimal(0)))
 
         evidence = []
         for row in rows:
@@ -140,7 +146,7 @@ def aggregate_evaluation(evaluation: Mapping[str, Any],
                 "latency_ms": _number(row.get("latency_ms")) if successful else None,
                 "input_tokens": input_tokens,
                 "output_tokens": output_tokens,
-                "estimated_cost_usd": row_cost,
+                "estimated_cost_usd": float(row_cost) if row_cost is not None else None,
                 "cost_status": "已估算" if row_cost is not None else "未知",
                 "error": row.get("error"),
             })

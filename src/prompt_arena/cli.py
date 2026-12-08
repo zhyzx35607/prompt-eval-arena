@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .conversation import ConversationRunner, load_scenario
 from .dataset import add_case, clone_result_case
+from prompt_eval_arena.model_value_map import aggregate_evaluation, export_csv, filter_candidates
 from prompt_eval_arena.prompt_sweeps import preview_sweep, run_sweep
 from .regression_baselines import compare_evaluations, render_json, render_markdown
 from .runner import EvaluationRunner, load_cases
@@ -216,6 +217,31 @@ def _compare_baseline(args: argparse.Namespace) -> None:
     print(render_json(summary), end="")
 
 
+def _model_value_map(args: argparse.Namespace) -> None:
+    config, _ = load_config(args.config)
+    if not args.evaluation_id or any(char not in "0123456789abcdef-" for char in args.evaluation_id.lower()):
+        raise ValueError("请提供已保存评测的编号")
+    result_path = config["storage_path"] / f"{args.evaluation_id}.json"
+    if not result_path.is_file():
+        raise ValueError(f"找不到已保存的评测：{args.evaluation_id}")
+    evaluation = json.loads(result_path.read_text(encoding="utf-8"))
+    prices = json.loads(args.prices.read_text(encoding="utf-8")) if args.prices else {}
+    candidates = aggregate_evaluation(evaluation, prices)
+    candidates = filter_candidates(
+        candidates,
+        min_score=args.min_score,
+        max_latency_ms=args.max_latency_ms,
+        max_cost=args.max_cost,
+    )
+    if args.export:
+        args.export.write_text(export_csv(candidates), encoding="utf-8-sig")
+    print(json.dumps({
+        "evaluation_id": args.evaluation_id,
+        "price_basis": "USD / 1,000,000 tokens",
+        "candidates": candidates,
+    }, ensure_ascii=False, indent=2))
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = ChineseArgumentParser(prog="prompt-arena", description="使用自己的样例比较提示词版本")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -251,6 +277,18 @@ def build_parser() -> argparse.ArgumentParser:
     compare_parser.add_argument("--candidate-variant", help="候选提示词版本名称")
     compare_parser.add_argument("--export", type=Path, help="根据扩展名导出 JSON 或 Markdown 摘要")
 
+    value_map_parser = commands.add_parser("value-map", help="按质量、耗时和已确认单价比较已保存评测")
+    value_map_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"), help="配置文件路径")
+    value_map_parser.add_argument("--evaluation-id", required=True, help="已保存评测的编号")
+    value_map_parser.add_argument(
+        "--prices", type=Path,
+        help='模型单价 JSON 文件，格式为 {"模型名":{"input_price_per_million":2,"output_price_per_million":10}}；单位为美元/百万 token，省略时费用显示未知',
+    )
+    value_map_parser.add_argument("--min-score", type=float, help="最低平均得分，范围为 0 到 1")
+    value_map_parser.add_argument("--max-latency-ms", type=float, help="最高成功调用平均耗时，单位为毫秒")
+    value_map_parser.add_argument("--max-cost", type=float, help="最高模型汇总估算费用，单位为美元；未知费用不符合预算")
+    value_map_parser.add_argument("--export", type=Path, help="导出筛选后的 CSV 文件")
+
     conversation_parser = commands.add_parser("run-conversation", help="在多轮对话中比较提示词或模型")
     conversation_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"), help="配置文件路径")
     conversation_parser.add_argument("--scenario", type=Path, required=True, help="YAML 对话场景文件")
@@ -281,6 +319,8 @@ def main() -> None:
             _run_conversation(args)
         elif args.command == "baseline" and args.baseline_command == "compare":
             _compare_baseline(args)
+        elif args.command == "value-map":
+            _model_value_map(args)
     except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
         parser.error(str(error))
 

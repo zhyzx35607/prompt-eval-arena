@@ -1,6 +1,7 @@
 import json
 from http.server import ThreadingHTTPServer
 from threading import Thread
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 import pytest
@@ -31,6 +32,10 @@ def model_value_url(tmp_path):
             {"name": "用量缺失", "model": "缺少用量模型", "rows": [
                 {"case_id": "题一", "passed": True, "latency_ms": 50,
                  "input_tokens": 1000, "output_tokens": None},
+            ]},
+            {"name": "待清除价格", "model": "待清除单价模型", "rows": [
+                {"case_id": "题一", "passed": True, "latency_ms": 75,
+                 "input_tokens": 1000, "output_tokens": 1000},
             ]},
         ],
     }
@@ -80,6 +85,7 @@ def test_model_selection_flow_uses_confirmed_prices_and_exports_filtered_costs(m
         "prices": {
             "完整用量模型": {"input_price_per_million": 3, "output_price_per_million": 10},
             "缺少用量模型": {"input_price_per_million": 3, "output_price_per_million": 10},
+            "待清除单价模型": {"input_price_per_million": 3, "output_price_per_million": 10},
         },
     }
     request = Request(
@@ -94,7 +100,7 @@ def test_model_selection_flow_uses_confirmed_prices_and_exports_filtered_costs(m
 
     with urlopen(f"{base_url}/api/evaluations/{evaluation_id}/model-value-map") as response:
         data = json.loads(response.read())
-    complete, incomplete = data["candidates"]
+    complete, incomplete, to_clear = data["candidates"]
     assert complete["total_input_tokens"] == 1000
     assert complete["total_output_tokens"] == 1000
     assert complete["input_price_per_million"] == 3
@@ -102,6 +108,7 @@ def test_model_selection_flow_uses_confirmed_prices_and_exports_filtered_costs(m
     assert complete["estimated_cost_usd"] == 0.013
     assert incomplete["estimated_cost_usd"] is None
     assert incomplete["cost_unknown_reasons"]
+    assert to_clear["estimated_cost_usd"] == 0.013
 
     csv_url = f"{base_url}/api/evaluations/{evaluation_id}/model-value-map.csv"
     with urlopen(csv_url) as response:
@@ -115,3 +122,19 @@ def test_model_selection_flow_uses_confirmed_prices_and_exports_filtered_costs(m
     assert "完整用量模型" in filtered_rows
     assert "0.013" in filtered_rows
     assert "缺少用量模型" not in filtered_rows
+
+    clear_price = Request(
+        f"{base_url}/api/evaluations/{evaluation_id}/model-value-map/prices/{quote('待清除单价模型', safe='')}",
+        method="DELETE",
+    )
+    with urlopen(clear_price) as response:
+        after_clear = json.loads(response.read())
+    cleared = next(candidate for candidate in after_clear["candidates"]
+                   if candidate["model"] == "待清除单价模型")
+    assert cleared["estimated_cost_usd"] is None
+    assert cleared["cost_status"] == "未知"
+    assert "未填写输入单价" in cleared["cost_unknown_reasons"]
+
+    with urlopen(csv_url + "?max_cost=1") as response:
+        budget_rows = response.read().decode("utf-8-sig")
+    assert "待清除单价模型" not in budget_rows

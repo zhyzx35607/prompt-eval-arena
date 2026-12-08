@@ -22,7 +22,7 @@ def test_conversation_navigation_has_one_editor_and_transcript_view():
 
     assert all(count == 1 for count in counts.values())
     assert all(counts[element_id] == 1 for element_id in (
-        "show-conversations", "conversation-workbench", "saved-conversation",
+        "show-conversations", "show-sweeps", "conversation-workbench", "saved-conversation",
         "conversation-candidates", "conversation-turns", "run-conversation",
         "conversation-results", "conversation-scoreboard", "conversation-timeline",
     ))

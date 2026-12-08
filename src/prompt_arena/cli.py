@@ -15,12 +15,20 @@ from .templates import load_templates
 
 
 class ChineseArgumentParser(argparse.ArgumentParser):
-    """Use Simplified Chinese for argparse's built-in help action too."""
+    """将 argparse 的帮助标题显示为简体中文。"""
 
     def __init__(self, *args, **kwargs):
         kwargs["add_help"] = False
         super().__init__(*args, **kwargs)
         self.add_argument("-h", "--help", action="help", help="显示此帮助信息并退出")
+
+    def format_usage(self) -> str:
+        return super().format_usage().replace("usage:", "用法：", 1)
+
+    def format_help(self) -> str:
+        return (super().format_help().replace("usage:", "用法：", 1)
+                .replace("positional arguments:", "位置参数：")
+                .replace("options:", "选项："))
 
 
 def _clone_result(args: argparse.Namespace) -> None:
@@ -184,7 +192,7 @@ def _compare_baseline(args: argparse.Namespace) -> None:
     print(render_json(summary), end="")
 
 
-def main() -> None:
+def build_parser() -> ChineseArgumentParser:
     parser = ChineseArgumentParser(prog="prompt-arena", description="使用自己的样例比较提示词版本")
     commands = parser.add_subparsers(dest="command", required=True)
 

@@ -13,8 +13,16 @@ class ChineseArgumentParser(argparse.ArgumentParser):
         super().__init__(*args, **kwargs)
         self.add_argument("-h", "--help", action="help", help="显示此帮助信息并退出")
 
+    def format_usage(self) -> str:
+        return super().format_usage().replace("usage:", "用法：", 1)
 
-def main(argv: list[str] | None = None) -> int:
+    def format_help(self) -> str:
+        return (super().format_help().replace("usage:", "用法：", 1)
+                .replace("positional arguments:", "位置参数：")
+                .replace("options:", "选项："))
+
+
+def build_parser() -> ChineseArgumentParser:
     parser = ChineseArgumentParser(
         prog="python -m prompt_eval_arena.budget_picker",
         description="按样例通过率、预估费用和实测延迟比较已保存的评测结果。",
@@ -31,6 +39,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tag-match", choices=("any", "all"), default="any",
                         help="筛选样例需要匹配任意一个标签，还是全部标签")
     parser.add_argument("--output", required=True, type=Path, help="HTML 报告的输出路径")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
     args = parser.parse_args(argv)
     try:
         configurations = build_configurations(

@@ -202,7 +202,7 @@ def main() -> None:
 
             saved = response_json(page.request.get(base_url + f"/api/blind-review/sessions/{session_id}"))
             assert saved["progress"]["voted"] == len(eval_pairs), "全部投票后进度未更新"
-            reveal_button = page.get_by_role("button", name="完成投票并揭晓模型")
+            reveal_button = page.get_by_role("button", name="揭晓模型并查看结果")
             expect(reveal_button).to_be_enabled()
             reveal_button.click()
             expect(page.locator("#review-results")).to_be_visible()

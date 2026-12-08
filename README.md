@@ -33,6 +33,23 @@ uv run prompt-arena serve --config examples/ollama.yaml
 
 可用原创的[模型选型小型评测集](examples/model_value_map/README.md)从真实模型服务运行同一组题目，按步骤核对单题与汇总费用、筛选条件及 CSV 导出。
 
+也可以从已保存评测生成独立 HTML 预算报告。此命令按最低案例通过率和标签筛选，并使用筛选案例中的平均真实 token 用量估算每 1,000 次请求的费用。若缺少输入或输出单价，或有案例缺少任一方向的用量，费用会显示为未知。设置预算上限后，费用未知的配置不会通过筛选。先查看完整参数说明：
+
+```sh
+uv run python -m prompt_eval_arena.budget_picker --help
+```
+
+下面的单价只用于说明命令格式，运行时应替换为已确认的当前单价：
+
+```sh
+uv run python -m prompt_eval_arena.budget_picker \
+  --runs .prompt-arena/results --min-score 0.8 \
+  --input-price-per-million 0.25 --output-price-per-million 1.25 \
+  --request-budget 2.00 --output /tmp/model-choice.html
+```
+
+更多报告示例见[预算评估器使用说明](examples/budget_picker/README.md)。
+
 模型评测会向配置的服务发送真实请求。Prompt Arena 不会生成或模拟模型回答；使用 Ollama 时，需要先启动 Ollama 并下载所选模型。
 
 ## 最短提示词改进闭环

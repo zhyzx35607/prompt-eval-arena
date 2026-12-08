@@ -24,19 +24,22 @@ class ChineseArgumentParser(argparse.ArgumentParser):
 def build_parser() -> argparse.ArgumentParser:
     parser = ChineseArgumentParser(
         prog="python -m prompt_eval_arena.budget_picker",
-        description="按样例通过率、预估费用和实测延迟比较已保存的评测结果。",
+        description=(
+            "按案例通过率、实测响应时间和费用比较已保存的评测结果。"
+            "费用根据完整的真实令牌用量和输入、输出单价估算。任一项缺失时显示为未知。"
+        ),
     )
     parser.add_argument("--runs", required=True, type=Path, help="评测结果 JSON 文件，或包含多个 JSON 文件的目录")
-    parser.add_argument("--min-score", type=float, default=0.0, help="最低样例通过率，范围为 0 到 1")
+    parser.add_argument("--min-score", type=float, default=0.0, help="最低案例通过率，范围为 0 到 1")
     parser.add_argument("--input-price-per-million", "--input-price", dest="input_price", type=float,
-                        help="每 1,000,000 个输入 token 的价格（美元）")
+                        help="已确认的输入价格，单位为每 1,000,000 个 token 的美元价格")
     parser.add_argument("--output-price-per-million", "--output-price", dest="output_price", type=float,
-                        help="每 1,000,000 个输出 token 的价格（美元）")
+                        help="已确认的输出价格，单位为每 1,000,000 个 token 的美元价格")
     parser.add_argument("--request-budget", type=float,
-                        help="1,000 次代表性请求的最高预估费用（美元）")
-    parser.add_argument("--tag", action="append", help="按标签筛选样例；可重复传入多个标签")
+                        help="每 1,000 次代表性请求的最高预估费用（美元），费用未知的配置不符合预算")
+    parser.add_argument("--tag", action="append", help="按标签筛选案例；可重复传入多个标签")
     parser.add_argument("--tag-match", choices=("any", "all"), default="any",
-                        help="筛选样例需要匹配任意一个标签，还是全部标签")
+                        help="筛选案例需要匹配任意一个标签，还是全部标签")
     parser.add_argument("--output", required=True, type=Path, help="HTML 报告的输出路径")
     return parser
 

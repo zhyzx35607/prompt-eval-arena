@@ -1,7 +1,7 @@
 import json
 from http.server import ThreadingHTTPServer
 from threading import Thread
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 import pytest
 
@@ -23,10 +23,6 @@ def model_value_url(tmp_path):
     evaluation_id = "33333333-3333-4333-8333-333333333333"
     evaluation = {
         "id": evaluation_id,
-        "model_value_map": {"prices": {
-            "完整用量模型": {"input_price_per_million": 2, "output_price_per_million": 10},
-            "缺少用量模型": {"input_price_per_million": 2, "output_price_per_million": 10},
-        }},
         "variants": [
             {"name": "完整记录", "model": "完整用量模型", "rows": [
                 {"case_id": "题一", "passed": True, "latency_ms": 100,
@@ -44,22 +40,78 @@ def model_value_url(tmp_path):
     thread = Thread(target=app.serve_forever, daemon=True)
     thread.start()
     try:
-        yield f"http://127.0.0.1:{app.server_port}/api/evaluations/{evaluation_id}/model-value-map.csv"
+        yield f"http://127.0.0.1:{app.server_port}"
     finally:
         app.shutdown()
         app.server_close()
         thread.join(timeout=2)
 
 
-def test_csv_export_applies_page_thresholds_and_keeps_unknown_cost_unfiltered_only(model_value_url):
-    with urlopen(model_value_url) as response:
+def test_model_selection_flow_uses_confirmed_prices_and_exports_filtered_costs(model_value_url):
+    base_url = model_value_url
+    evaluation_id = "33333333-3333-4333-8333-333333333333"
+
+    with urlopen(base_url) as response:
+        evaluation_page = response.read().decode("utf-8")
+    assert 'href="/model-value-map.html"' in evaluation_page
+    assert 'id="model-value-map-link"' in evaluation_page
+
+    with urlopen(f"{base_url}/app.js") as response:
+        app_script = response.read().decode("utf-8")
+    assert "/model-value-map.html?evaluation_id=${encodeURIComponent(result.id)}" in app_script
+
+    with urlopen(f"{base_url}/model-value-map.html?evaluation_id={evaluation_id}") as response:
+        model_map_page = response.read().decode("utf-8")
+    assert response.status == 200
+    assert 'id="evaluation-select"' in model_map_page
+    assert 'id="candidate-rows"' in model_map_page
+    assert 'id="csv-export"' in model_map_page
+
+    with urlopen(f"{base_url}/model-value-map.js") as response:
+        model_map_script = response.read().decode("utf-8")
+    assert "new URLSearchParams(location.search).get('evaluation_id')" in model_map_script
+
+    with urlopen(f"{base_url}/api/evaluations/{evaluation_id}/model-value-map") as response:
+        unpriced_data = json.loads(response.read())
+    assert all(candidate["estimated_cost_usd"] is None for candidate in unpriced_data["candidates"])
+    assert all(candidate["cost_unknown_reasons"] for candidate in unpriced_data["candidates"])
+
+    updated_prices = {
+        "prices": {
+            "完整用量模型": {"input_price_per_million": 3, "output_price_per_million": 10},
+            "缺少用量模型": {"input_price_per_million": 3, "output_price_per_million": 10},
+        },
+    }
+    request = Request(
+        f"{base_url}/api/evaluations/{evaluation_id}/model-value-map/prices",
+        data=json.dumps(updated_prices).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="PUT",
+    )
+    with urlopen(request) as response:
+        saved = json.loads(response.read())
+    assert saved["prices"]["完整用量模型"]["input_price_per_million"] == 3
+
+    with urlopen(f"{base_url}/api/evaluations/{evaluation_id}/model-value-map") as response:
+        data = json.loads(response.read())
+    complete, incomplete = data["candidates"]
+    assert complete["total_input_tokens"] == 1000
+    assert complete["total_output_tokens"] == 1000
+    assert complete["input_price_per_million"] == 3
+    assert complete["output_price_per_million"] == 10
+    assert complete["estimated_cost_usd"] == 0.013
+    assert incomplete["estimated_cost_usd"] is None
+    assert incomplete["cost_unknown_reasons"]
+
+    csv_url = f"{base_url}/api/evaluations/{evaluation_id}/model-value-map.csv"
+    with urlopen(csv_url) as response:
         all_rows = response.read().decode("utf-8-sig")
-    assert "完整用量模型" in all_rows
+    assert "0.013" in all_rows
     assert "缺少用量模型" in all_rows
     assert "未知" in all_rows
 
-    with urlopen(model_value_url + "?min_score=1&max_latency_ms=100&max_cost=0.02") as response:
+    with urlopen(csv_url + "?min_score=1&max_latency_ms=100&max_cost=0.013") as response:
         filtered_rows = response.read().decode("utf-8-sig")
     assert "完整用量模型" in filtered_rows
-    assert "0.012" in filtered_rows
+    assert "0.013" in filtered_rows
     assert "缺少用量模型" not in filtered_rows

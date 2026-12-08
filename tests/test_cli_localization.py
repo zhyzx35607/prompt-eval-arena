@@ -24,6 +24,13 @@ def test_public_cli_help_uses_simplified_chinese_headings():
         assert "positional arguments:" not in help_text
         assert "options:" not in help_text
 
+    budget_help = build_budget_parser().format_help()
+    assert "完整的真实令牌用量" in budget_help
+    assert "已确认的输入价格" in budget_help
+    assert "已确认的输出价格" in budget_help
+    assert "任一项缺失时显示为未知" in budget_help
+    assert "费用未知的配置不符合预算" in budget_help
+
 
 def test_blind_review_smoke_help_is_simplified_chinese():
     script = Path(__file__).resolve().parents[1] / "scripts" / "smoke_blind_review.py"

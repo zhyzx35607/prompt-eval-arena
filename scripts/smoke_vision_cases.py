@@ -54,10 +54,12 @@ def main() -> int:
     runner = EvaluationRunner(config, load_cases(cases_path), config["storage_path"])
 
     sent_images: list[tuple[str, str, set[str]]] = []
+    provider_calls: list[str] = []
     original_urlopen = providers.urlopen
 
     def record_real_request(request, *request_args, **request_kwargs):
         payload = json.loads(request.data)
+        provider_calls.append(payload.get("model", ""))
         digests = set()
         prompt = ""
         for message in payload.get("messages", []):
@@ -127,7 +129,15 @@ def main() -> int:
             page.locator("#save-case").click()
             expect(page.locator("#case-editor")).to_be_hidden()
 
-            case_ids = [case["id"] for case in visual_cases]
+            uploaded_case = page.locator(".case-option").filter(has_text=uploaded_name)
+            uploaded_case_id = uploaded_case.locator('input[type="checkbox"]').get_attribute("value")
+            assert uploaded_case_id
+            uploaded_case_snapshot = next(
+                case for case in load_cases(cases_path) if case["id"] == uploaded_case_id
+            )
+            uploaded_image_digest = hashlib.sha256(replacement_image.read_bytes()).hexdigest()
+            case_ids = [case["id"] for case in visual_cases] + [uploaded_case_id]
+            run_cases = [*visual_cases, uploaded_case_snapshot]
             for option in page.locator('#case-list input[type="checkbox"]').all():
                 if option.get_attribute("value") in case_ids:
                     option.check()
@@ -143,8 +153,9 @@ def main() -> int:
                 variant.locator(".variant-model").fill("不支持图片的测试型号" if index == 0 else models[index])
             page.locator("#run-button").click()
             expect(page.locator("#setup-error")).to_be_visible()
-            assert "视觉" in page.locator("#setup-error").inner_text()
-            assert sent_images == []
+            setup_error = page.locator("#setup-error").inner_text()
+            assert "不支持图片输入" in setup_error and "视觉模型" in setup_error, setup_error
+            assert provider_calls == [] and sent_images == []
             variants.first.locator(".variant-model").fill(models[0])
 
             with page.expect_response(
@@ -155,21 +166,26 @@ def main() -> int:
             response = completed.value
             assert response.status == 201, response.text()
             result = response.json()
-            assert result["case_count"] == 3 and len(result["variants"]) == 2, result
+            assert result["case_count"] == len(run_cases) and len(result["variants"]) == 2, result
+            assert len(provider_calls) == len(models) * len(run_cases)
+            assert all(provider_calls.count(model) == len(run_cases) for model in models)
             for variant, model in zip(result["variants"], models):
                 assert variant["model"] == model, variant
-                assert len(variant["rows"]) == 3
+                assert len(variant["rows"]) == len(run_cases)
                 assert all(row["response"].strip() and not row.get("error") for row in variant["rows"]), variant
 
             for model in models:
                 calls = [(prompt, digests) for sent_model, prompt, digests in sent_images if sent_model == model]
-                assert len(calls) == 3, (model, calls)
-                for case in visual_cases:
+                assert len(calls) == len(run_cases), (model, calls)
+                for case in run_cases:
                     expected_digest = hashlib.sha256(base64.b64decode(case["image"]["data_url"].split(",", 1)[1])).hexdigest()
                     matching = [digests for prompt, digests in calls if case["input"]["text"] in prompt]
                     assert len(matching) == 1 and expected_digest in matching[0], (model, case["id"], matching)
+                uploaded_calls = [digests for prompt, digests in calls
+                                  if uploaded_case_snapshot["input"]["text"] in prompt]
+                assert len(uploaded_calls) == 1 and uploaded_image_digest in uploaded_calls[0], (model, uploaded_case_id)
 
-            for case in visual_cases:
+            for case in run_cases:
                 assert all(row["case"].get("image", {}).get("data_url", "").startswith("data:image/png;base64,")
                            for variant in result["variants"]
                            for row in variant["rows"] if row["case_id"] == case["id"]), case["id"]
@@ -179,9 +195,9 @@ def main() -> int:
             expect(page.locator(f'#saved-evaluation option[value="{run_id}"]')).to_have_count(1)
             page.locator("#saved-evaluation").select_option(run_id)
             page.locator("#load-evaluation").click()
-            page.locator("#inspect-case").select_option(case_ids[0])
+            page.locator("#inspect-case").select_option(uploaded_case_id)
             expect(page.locator(".case-image")).to_be_visible()
-            expect(page.locator(".visual-question")).to_contain_text(visual_cases[0]["input"]["text"])
+            expect(page.locator(".visual-question")).to_contain_text(uploaded_case_snapshot["input"]["text"])
             expect(page.locator(".answer-card")).to_have_count(2)
             assert all(model in text for model, text in zip(models, page.locator(".answer-meta").all_text_contents()))
             page.locator(".case-image-open").click()
@@ -215,7 +231,8 @@ def main() -> int:
     summary = {
         "evaluation_id": run_id,
         "models": models,
-        "image_questions": len(visual_cases),
+        "image_questions": len(run_cases),
+        "uploaded_image_requests": len(models),
         "real_image_requests": len(sent_images),
         "saved_report": str(output / "vision-report.html"),
         "text_regression_case": plain_row["case_id"],

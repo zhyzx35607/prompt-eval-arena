@@ -113,6 +113,12 @@ uv run prompt-eval conversations run --config examples/ollama.yaml \
 
 该 JSON 数据集包含有序用户轮次、客观检查、候选系统提示词和可选量表。复制文件即可编写其他评测。每次运行都会保存到配置的结果目录，并可在工作台中重新打开。
 
+## 连续追问评测
+
+在工作台选择“多轮对话”，可从现有评测集打开或新建多轮样例，为所有模型设置共同系统提示，并按顺序编辑用户消息。内置样例覆盖修改要求、指代追问和格式保持。选择一个或多个模型后即可运行，每个模型会带上自己此前的实际回答继续对话。
+
+结果按轮并排显示各模型的回答、请求用量和上下文。每条回答可单独标记通过或未通过并添加备注，人工记录会在保存后重开时保留。点击“导出对话记录 JSON”可下载完整对话和人工复核内容。
+
 ## 将回答保存为评测案例
 
 打开已保存评测，在结果检查区选择案例，然后点击回答上的“加入数据集”。编辑器会把该回答作为预期答案并创建精确匹配检查。可编辑输入和预期答案、选择精确匹配/包含/正则/有效 JSON 检查、添加逗号分隔的标签，然后保存。新案例会追加到配置的 JSONL 数据集，并记录原评测来源；也可以从案例列表编辑已有案例。
@@ -141,7 +147,7 @@ uv build
 提示词改写功能的端到端烟测会启动临时工作台，通过配置的真实模型服务运行三条基线样例，再在结果页只重跑其中两条，并检查实际请求记录、页面刷新、默认版本和对照报告。先设置 `OPENAI_API_KEY`，兼容服务可同时设置 `OPENAI_BASE_URL`；也可以用 `--model` 指定服务中的模型。安装浏览器并运行烟测：
 
 ```sh
-PLAYWRIGHT_BROWSERS_PATH=.prompt-arena/playwright-browsers UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run --with playwright python -m playwright install chromium
+PLAYWRIGHT_BROWSERS_PATH=.prompt-arena/playwright-browsers UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run --with playwright python -m playwright install chromium --only-shell
 PLAYWRIGHT_BROWSERS_PATH=.prompt-arena/playwright-browsers UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run --with playwright python scripts/smoke_prompt_revision.py --model gpt-6.2-sol
 ```
 
@@ -169,4 +175,11 @@ python scripts/smoke_blind_review.py
 
 ```sh
 uv run --with playwright python -m prompt_eval_arena.blind_judging.smoke
+```
+
+多轮评测烟测会在工作区内准备临时数据集，使用配置的真实模型运行三轮样例，再通过浏览器检查后续请求包含本模型的前轮回答、结果重开、人工标记和 JSON 导出，最后回归单轮评测入口。先配置 `OPENAI_API_KEY`，兼容服务可设置 `OPENAI_BASE_URL`；也可使用已启动的 Ollama 配置：
+
+```sh
+PLAYWRIGHT_BROWSERS_PATH=.prompt-arena/playwright-browsers UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run --with playwright python -m playwright install chromium
+PLAYWRIGHT_BROWSERS_PATH=.prompt-arena/playwright-browsers UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run --with playwright python scripts/smoke_multiturn_cases.py --config examples/openai-compatible.yaml
 ```

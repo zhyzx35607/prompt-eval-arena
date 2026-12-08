@@ -29,6 +29,16 @@ def load_cases(path: Path) -> list[dict[str, Any]]:
                 raise ValueError(f"Each case at {path}:{line_number} needs a nonempty string id")
             if case["id"] in seen:
                 raise ValueError(f"Duplicate case id {case['id']!r} at {path}:{line_number}")
+            if case.get("case_type") == "multiturn":
+                from prompt_eval_arena.multiturn_cases import validate_case
+
+                try:
+                    validate_case(case)
+                except (ValueError, TypeError) as error:
+                    raise ValueError(f"Invalid multi-turn case at {path}:{line_number}: {error}") from None
+                seen.add(case["id"])
+                cases.append(case)
+                continue
             if "tags" in case and (not isinstance(case["tags"], list) or any(not isinstance(tag, str) or not tag.strip() for tag in case["tags"])):
                 raise ValueError(f"Case {case['id']!r} tags must be a list of nonempty strings")
             if not isinstance(case.get("checks"), list) or not case["checks"]:
@@ -116,19 +126,20 @@ class EvaluationRunner:
 
         wanted_ids = set(case_ids) if case_ids is not None else None
         wanted_tags = {tag.strip() for tag in tags} if tags else None
-        known_ids = {case["id"] for case in self.cases}
+        single_turn_cases = [case for case in self.cases if case.get("case_type") != "multiturn"]
+        known_ids = {case["id"] for case in single_turn_cases}
         if wanted_ids is not None:
             unknown = wanted_ids - known_ids
             if unknown:
                 raise ValueError(f"Unknown case ids: {', '.join(sorted(unknown))}")
-        known_tags = {tag for case in self.cases for tag in case.get("tags", [])}
+        known_tags = {tag for case in single_turn_cases for tag in case.get("tags", [])}
         if wanted_tags is not None:
             unknown_tags = wanted_tags - known_tags
             if unknown_tags:
                 raise ValueError(f"Unknown tags: {', '.join(sorted(unknown_tags))}")
 
         selected = []
-        for case in self.cases:
+        for case in single_turn_cases:
             if wanted_ids is not None and case["id"] not in wanted_ids:
                 continue
             if wanted_tags is not None:
@@ -194,6 +205,8 @@ class EvaluationRunner:
             ):
                 raise ValueError("Baseline does not contain valid case definitions")
             cases = case_snapshots
+        if any(case.get("case_type") == "multiturn" for case in cases):
+            raise ValueError("Multi-turn cases must be run from the multi-turn evaluation workspace")
         if not cases:
             raise ValueError("Select at least one case")
 
@@ -296,22 +309,35 @@ class ConversationRunner:
         if not isinstance(candidates, list) or not candidates:
             raise ValueError("Add at least one candidate prompt")
 
+        shared_system_prompt = spec.get("system_prompt")
+        if shared_system_prompt is not None and (
+            not isinstance(shared_system_prompt, str) or not shared_system_prompt.strip()
+        ):
+            raise ValueError("Shared system_prompt must be a nonempty string")
         for index, turn in enumerate(turns, 1):
             if not isinstance(turn, dict) or not isinstance(turn.get("user"), str) or not turn["user"].strip():
                 raise ValueError(f"Turn {index} needs a nonempty user message")
-            checks = turn.get("checks")
-            if not isinstance(checks, list) or not checks:
-                raise ValueError(f"Turn {index} needs at least one scoring check")
+            checks = turn.get("checks", [])
+            if not isinstance(checks, list):
+                raise ValueError(f"Turn {index} checks must be a list")
             try:
-                score_response("", checks)
+                if checks:
+                    score_response("", checks)
             except (ValueError, KeyError, TypeError, AttributeError, re.error) as error:
                 raise ValueError(f"Turn {index} has an invalid check: {error}") from None
 
-        if any(not isinstance(item, dict) or any(not isinstance(item.get(key), str) or not item[key].strip()
-                                                 for key in ("name", "system_prompt")) for item in candidates):
-            raise ValueError("Each candidate needs a name and system_prompt")
-        if any(item.get("model") is not None and (not isinstance(item["model"], str) or not item["model"].strip())
+        if any(not isinstance(item, dict) or not isinstance(item.get("name"), str) or not item["name"].strip()
                for item in candidates):
+            raise ValueError("Each candidate needs a name")
+        normalized_candidates = []
+        for candidate in candidates:
+            system_prompt = candidate.get("system_prompt", shared_system_prompt)
+            if not isinstance(system_prompt, str) or not system_prompt.strip():
+                raise ValueError("Each candidate needs a system prompt")
+            normalized_candidates.append(candidate | {"system_prompt": system_prompt})
+        candidates = normalized_candidates
+        if any(item.get("model") not in (None, "") and
+               (not isinstance(item["model"], str) or not item["model"].strip()) for item in candidates):
             raise ValueError("A candidate model must be a nonempty string")
         if len({item["name"].strip() for item in candidates}) != len(candidates):
             raise ValueError("Give each candidate a different name")
@@ -319,7 +345,11 @@ class ConversationRunner:
             raise ValueError("A judge model must be a nonempty string")
 
         # Copy the shared script so callers cannot change the stored record while requests run.
-        shared_turns = [{key: turn[key] for key in ("id", "user", "checks", "rubric") if key in turn} for turn in turns]
+        shared_turns = [
+            {"id": turn.get("id", f"turn-{index}"), "user": turn["user"],
+             "checks": turn.get("checks", []), **({"rubric": turn["rubric"]} if "rubric" in turn else {})}
+            for index, turn in enumerate(turns, 1)
+        ]
         results = []
         for candidate in candidates:
             history = [{"role": "system", "content": candidate["system_prompt"]}]
@@ -344,7 +374,7 @@ class ConversationRunner:
                         error = str(failure)
                         response = ""
                         failed_request = True
-                checks = score_response(response, turn["checks"])
+                checks = score_response(response, turn["checks"]) if turn["checks"] else []
                 if not error:
                     history.append({"role": "assistant", "content": response})
                 judge_result = None
@@ -357,7 +387,7 @@ class ConversationRunner:
                             "Follow the user's instructions and correctly retain relevant facts from earlier turns.",
                             context=history[:-1], user=turn["user"], response=response, model=judge_model,
                         )
-                passed = not error and all(check["passed"] for check in checks)
+                passed = False if error else (all(check["passed"] for check in checks) if checks else None)
                 row = {
                     "turn_number": index,
                     **({"turn_id": turn["id"]} if turn.get("id") else {}),
@@ -373,7 +403,8 @@ class ConversationRunner:
                 if judge_result is not None:
                     row["judge"] = judge_result
                 rows.append(row)
-            passed_turns = sum(row["passed"] for row in rows)
+            passed_turns = sum(row["passed"] is True for row in rows)
+            automatic_turn_count = sum(bool(turn["checks"]) for turn in shared_turns)
             successful = [row for row in rows if row["latency_ms"] is not None]
             measured_usage = [row["token_usage"] for row in successful if row["token_usage"]["total_tokens"] is not None]
             total_usage = {
@@ -388,8 +419,8 @@ class ConversationRunner:
                 "turns": rows,
                 "passed_turns": passed_turns,
                 "turn_count": len(rows),
-                "pass_rate": round(passed_turns / len(rows), 4),
-                "passed": passed_turns == len(rows),
+                "pass_rate": round(passed_turns / automatic_turn_count, 4) if automatic_turn_count else None,
+                "passed": passed_turns == len(rows) if automatic_turn_count == len(rows) else None,
                 "final_passed": rows[-1]["passed"],
                 "avg_latency_ms": round(sum(row["latency_ms"] for row in successful) / len(successful), 1) if successful else None,
                 "token_usage": total_usage,
@@ -404,7 +435,8 @@ class ConversationRunner:
             ({key: candidate[key] for key in ("name", "model", "passed_turns", "turn_count", "pass_rate", "passed", "final_passed", "avg_latency_ms", "token_usage")}
              | ({key: candidate[key] for key in ("judge_passed_turns", "judged_turns", "judge_pass_rate")} if judge else {})
              for candidate in results),
-            key=lambda item: (-item["pass_rate"], item["avg_latency_ms"] if item["avg_latency_ms"] is not None else float("inf")),
+            key=lambda item: (-item["pass_rate"] if item["pass_rate"] is not None else float("inf"),
+                              item["avg_latency_ms"] if item["avg_latency_ms"] is not None else float("inf")),
         )
         conversation_run = {
             "id": str(uuid.uuid4()),

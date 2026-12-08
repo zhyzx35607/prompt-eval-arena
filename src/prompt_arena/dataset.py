@@ -3,8 +3,11 @@
 import json
 from pathlib import Path
 import tempfile
+from threading import RLock
 from typing import Any
 import uuid
+
+_CASE_DATASET_LOCK = RLock()
 
 
 def write_cases(path: Path, cases: list[dict[str, Any]]) -> None:
@@ -30,16 +33,17 @@ def upsert_case(path: Path, case: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("A case needs a nonempty string id")
     from .runner import load_cases
 
-    cases = load_cases(path) if path.is_file() else []
-    replacement = dict(case)
-    for index, existing in enumerate(cases):
-        if existing["id"] == replacement["id"]:
-            cases[index] = replacement
-            break
-    else:
-        cases.append(replacement)
-    write_cases(path, cases)
-    return replacement
+    with _CASE_DATASET_LOCK:
+        cases = load_cases(path) if path.is_file() else []
+        replacement = dict(case)
+        for index, existing in enumerate(cases):
+            if existing["id"] == replacement["id"]:
+                cases[index] = replacement
+                break
+        else:
+            cases.append(replacement)
+        write_cases(path, cases)
+        return replacement
 
 
 def add_case(path: Path, case: dict[str, Any]) -> dict[str, Any]:
@@ -48,12 +52,13 @@ def add_case(path: Path, case: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("A case needs a nonempty string id")
     from .runner import load_cases
 
-    cases = load_cases(path) if path.is_file() else []
-    if any(existing["id"] == case["id"] for existing in cases):
-        raise ValueError(f"Case id {case['id']!r} already exists")
-    saved = dict(case)
-    write_cases(path, [*cases, saved])
-    return saved
+    with _CASE_DATASET_LOCK:
+        cases = load_cases(path) if path.is_file() else []
+        if any(existing["id"] == case["id"] for existing in cases):
+            raise ValueError(f"Case id {case['id']!r} already exists")
+        saved = dict(case)
+        write_cases(path, [*cases, saved])
+        return saved
 
 
 def clone_result_case(evaluation: dict[str, Any], evaluation_id: str, variant_name: str,

@@ -1,7 +1,7 @@
 import json
 from http.server import ThreadingHTTPServer
 from threading import Thread
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 from prompt_arena.runner import EvaluationRunner
 from prompt_arena.server import create_handler
@@ -38,6 +38,24 @@ def test_web_api_lists_and_reopens_a_saved_conversation_transcript(tmp_path):
             saved_runs = json.loads(response.read())
         with urlopen(f"http://127.0.0.1:{app.server_port}/api/conversation-runs/{run_id}") as response:
             reopened = json.loads(response.read())
+        review_request = Request(
+            f"http://127.0.0.1:{app.server_port}/api/conversation-runs/{run_id}/reviews",
+            data=json.dumps({
+                "candidate_index": 0,
+                "turn_number": 1,
+                "status": "pass",
+                "note": "保留了前文地点信息",
+            }).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urlopen(review_request) as response:
+            saved_review = json.loads(response.read())
+        with urlopen(f"http://127.0.0.1:{app.server_port}/api/conversation-runs/{run_id}") as response:
+            reopened_after_review = json.loads(response.read())
+        with urlopen(f"http://127.0.0.1:{app.server_port}/api/conversation-runs/{run_id}/export.json") as response:
+            exported = json.loads(response.read())
+            export_disposition = response.headers["Content-Disposition"]
     finally:
         app.shutdown()
         app.server_close()
@@ -45,3 +63,7 @@ def test_web_api_lists_and_reopens_a_saved_conversation_transcript(tmp_path):
 
     assert [item["id"] for item in saved_runs] == [run_id]
     assert reopened["candidates"][0]["turns"][0]["response"] == "Harbor Station"
+    assert saved_review["manual_reviews"]["0"]["1"] == {"status": "pass", "note": "保留了前文地点信息"}
+    assert reopened_after_review["manual_reviews"]["0"]["1"]["status"] == "pass"
+    assert exported["manual_reviews"]["0"]["1"]["note"] == "保留了前文地点信息"
+    assert "attachment" in export_disposition

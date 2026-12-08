@@ -1419,19 +1419,27 @@ function renderConversationResult(result) {
   const candidates = result.candidates || [];
   const date = result.created_at ? new Date(result.created_at).toLocaleString('zh-CN') : '刚刚';
   $('#conversation-run-meta').textContent = `${result.provider || state.config.provider || '服务提供方'} / ${result.model || state.config.model || '已配置模型'} · ${candidates.length} 个候选项 · ${turns.length} 轮 · ${date}`;
-  $('#conversation-export').href = `/api/conversation-runs/${encodeURIComponent(result.id)}`;
+  $('#conversation-export').href = `/api/conversation-runs/${encodeURIComponent(result.id)}/export.json`;
 
-  const summaries = candidates.map((candidate) => {
+  const summaries = candidates.map((candidate, candidateIndex) => {
     const candidateTurns = turns.map((_, index) => conversationTurnFor(candidate, index));
-    const passedTurns = candidateTurns.filter((turn) => turn.passed === true || (turn.passed === undefined && turn.checks?.length && turn.checks.every((check) => check.passed))).length;
-    const passed = typeof candidate.passed === 'boolean' ? candidate.passed : passedTurns === turns.length && candidateTurns.every((turn) => !turn.error);
-    return { candidate, passed, passedTurns, turnCount: turns.length };
+    const manualReviews = result.manual_reviews?.[candidateIndex] || {};
+    const manualOnly = candidateTurns.some((turn) => turn.passed == null && !turn.error && !turn.checks?.length);
+    const reviewedTurns = candidateTurns.filter((_, index) => manualReviews[index + 1]?.status).length;
+    const passedTurns = manualOnly
+      ? candidateTurns.filter((_, index) => manualReviews[index + 1]?.status === 'pass').length
+      : candidateTurns.filter((turn) => turn.passed === true || (turn.passed === undefined && turn.checks?.length && turn.checks.every((check) => check.passed))).length;
+    const passed = manualOnly
+      ? reviewedTurns === turns.length && passedTurns === turns.length
+      : typeof candidate.passed === 'boolean' ? candidate.passed : passedTurns === turns.length && candidateTurns.every((turn) => !turn.error);
+    return { candidate, passed, passedTurns, turnCount: turns.length, manualOnly, reviewedTurns };
   });
   const ranked = result.leaderboard?.length ? result.leaderboard : summaries.map(({ candidate, passed, passedTurns, turnCount }) => ({ name: candidate.name, passed, passed_turns: passedTurns, turn_count: turnCount }));
   $('#conversation-scoreboard').innerHTML = ranked.map((item, index) => {
     const summary = summaries.find(({ candidate }) => candidate.name === item.name);
-    const passed = typeof item.passed === 'boolean' ? item.passed : summary?.passed || false;
-    const passedTurns = item.passed_turns ?? summary?.passedTurns ?? 0;
+    const manualOnly = summary?.manualOnly || false;
+    const passed = manualOnly ? summary.passed : typeof item.passed === 'boolean' ? item.passed : summary?.passed || false;
+    const passedTurns = manualOnly ? summary.passedTurns : item.passed_turns ?? summary?.passedTurns ?? 0;
     const count = item.turn_count ?? summary?.turnCount ?? turns.length;
     const finalPassed = typeof item.final_passed === 'boolean' ? item.final_passed : summary?.candidate.final_passed;
     const candidateIndex = candidates.findIndex((candidate) => candidate.name === item.name);
@@ -1441,25 +1449,95 @@ function renderConversationResult(result) {
     const totalTokens = tokenUsage?.total_tokens;
     const timing = candidate?.avg_latency_ms == null ? '' : ` · 平均 ${displayLatency(candidate.avg_latency_ms)}`;
     const tokens = totalTokens == null ? '' : ` · ${totalTokens} 个令牌`;
-    return `<article class="conversation-score-card ${passed ? 'pass' : 'fail'}"><div><strong>${index === 0 ? '★ ' : ''}${escapeHTML(item.name)}</strong><small>${passedTurns}/${count} 轮通过${finalOutcome}${timing}${tokens}</small></div><div class="answer-actions"><span class="status-pill ${passed ? 'pass' : 'fail'}">${passed ? '✓ 通过' : '× 未通过'}</span><button class="conversation-rerun" type="button" data-candidate-index="${candidateIndex}">编辑并重跑</button></div></article>`;
+    const pending = manualOnly && summary.reviewedTurns < count;
+    const progress = manualOnly ? `${summary.reviewedTurns}/${count} 轮已标记 · ${passedTurns} 轮通过` : `${passedTurns}/${count} 轮通过${finalOutcome}`;
+    const status = pending ? '待完成人工评审' : passed ? '✓ 通过' : '× 未通过';
+    const cardState = pending ? 'pending' : passed ? 'pass' : 'fail';
+    return `<article class="conversation-score-card ${cardState}"><div><strong>${index === 0 ? '★ ' : ''}${escapeHTML(item.name)}</strong><small>${progress}${timing}${tokens}</small></div><div class="answer-actions"><span class="status-pill ${cardState}">${status}</span><button class="conversation-rerun" type="button" data-candidate-index="${candidateIndex}">编辑并重跑</button></div></article>`;
   }).join('');
   $('#conversation-scoreboard').querySelectorAll('.conversation-rerun').forEach((button) => button.addEventListener('click', () => {
     editAndRerunCandidate(Number(button.dataset.candidateIndex));
   }));
   $('#conversation-timeline').innerHTML = turns.map((turn, index) => {
-    const replies = candidates.map((candidate) => {
+    const replies = candidates.map((candidate, candidateIndex) => {
       const row = conversationTurnFor(candidate, index);
       const checks = (row.checks || []).map((check) => `<div class="check-line ${check.passed ? 'pass' : 'fail'}"><span class="check-mark">${check.passed ? '✓' : '×'}</span><span>${escapeHTML(checkTypeLabel(check.type))}${check.detail ? `<span class="check-detail"> — ${escapeHTML(check.detail)}</span>` : ''}</span></div>`).join('');
       const passed = row.passed === true || (row.passed === undefined && checks && row.checks?.length && row.checks.every((check) => check.passed));
+      const review = result.manual_reviews?.[candidateIndex]?.[index + 1] || {};
+      const reviewPending = !review.status && row.passed == null && !row.error && !row.checks?.length;
+      const turnPassed = review.status ? review.status === 'pass' : passed;
+      const turnState = review.status ? (turnPassed ? 'pass' : 'fail') : reviewPending ? 'pending' : turnPassed ? 'pass' : 'fail';
+      const turnStatus = review.status === 'pass' ? '人工标记通过' : review.status === 'fail' ? '人工标记未通过' : reviewPending ? '待人工判断' : `自动检查${passed ? '通过' : '未通过'}`;
       const judge = row.judge;
       const judgeCard = judge ? `<div class="conversation-judge-outcome ${judge.passed === true ? 'pass' : judge.passed === false || judge.error ? 'fail' : ''}"><strong>模型评分${judge.score == null ? '' : ` · ${escapeHTML(judge.score)}/5`}${typeof judge.passed === 'boolean' ? ` · ${judge.passed ? '通过' : '未通过'}` : ''}</strong>${judge.model ? `<span>${escapeHTML(judge.model)}</span>` : ''}<p>${escapeHTML(judge.reason || judge.error || '没有可显示的评分说明。')}</p></div>` : '';
-      return `<article class="conversation-reply ${passed ? 'pass' : 'fail'}"><div class="conversation-reply-head"><strong>${escapeHTML(candidate.name)}</strong><span class="status-pill ${passed ? 'pass' : 'fail'}">${passed ? '✓ 通过' : '× 未通过'}</span></div>${row.error ? `<p class="conversation-error">${escapeHTML(row.error)}</p>` : ''}<div class="answer-meta"><span>${escapeHTML(candidate.model || result.model || state.config.model || '已配置模型')} · 助手实际回答</span><span>${displayLatency(row.latency_ms)} · ${escapeHTML(turnTokenSummary(row))}</span></div><pre class="response">${escapeHTML(row.response || '（无回答）')}</pre><div class="checks">${checks}</div>${judgeCard}${row.history ? `<details class="case-context"><summary>本轮回答后的对话历史</summary><pre class="response">${escapeHTML(JSON.stringify(row.history, null, 2))}</pre></details>` : ''}</article>`;
+      return `<article class="conversation-reply ${turnState}"><div class="conversation-reply-head"><strong>${escapeHTML(candidate.name)}</strong><span class="status-pill ${turnState}">${turnStatus}</span></div>${row.error ? `<p class="conversation-error">${escapeHTML(row.error)}</p>` : ''}<div class="answer-meta"><span>${escapeHTML(candidate.model || result.model || state.config.model || '已配置模型')} · 助手实际回答</span><span>${displayLatency(row.latency_ms)} · ${escapeHTML(turnTokenSummary(row))}</span></div><pre class="response">${escapeHTML(row.response || '（无回答）')}</pre>${checks ? `<div class="checks">${checks}</div>` : ''}${judgeCard}${row.history ? `<details class="case-context"><summary>本轮回答后的对话历史</summary><pre class="response">${escapeHTML(JSON.stringify(row.history, null, 2))}</pre></details>` : ''}<div class="conversation-manual-review"><label>人工标记<select class="conversation-review-status" aria-label="${escapeHTML(candidate.name)}第 ${index + 1} 轮人工标记"><option value="" ${review.status ? '' : 'selected'}>待标记</option><option value="pass" ${review.status === 'pass' ? 'selected' : ''}>通过</option><option value="fail" ${review.status === 'fail' ? 'selected' : ''}>未通过</option></select></label><label>备注<textarea class="conversation-review-note" maxlength="4000" rows="2" aria-label="${escapeHTML(candidate.name)}第 ${index + 1} 轮备注">${escapeHTML(review.note || '')}</textarea></label><div class="conversation-review-actions"><button class="text-button save-conversation-review" type="button" data-candidate-index="${candidateIndex}" data-turn-number="${index + 1}">保存标记</button><span class="conversation-review-save-status" role="status" aria-live="polite"></span></div></div></article>`;
     }).join('');
     return `<section class="panel conversation-turn-result"><div class="conversation-turn-result-head"><span class="conversation-turn-index">${String(index + 1).padStart(2, '0')}</span><h3>第 ${index + 1} 轮</h3></div><div class="conversation-user-message">${escapeHTML(turn.user || '')}</div><div class="conversation-replies">${replies}</div></section>`;
   }).join('');
   $('#conversation-results').hidden = false;
   $('#conversation-empty').hidden = true;
+  $('#conversation-timeline').querySelectorAll('.save-conversation-review').forEach((button) => {
+    button.addEventListener('click', () => saveConversationReview(button));
+  });
   history.replaceState({}, '', `${location.pathname}${location.search}#conversation=${encodeURIComponent(result.id)}`);
+}
+
+function refreshManualReviewSummary(candidateIndex) {
+  const candidate = state.conversationResult?.candidates?.[candidateIndex];
+  if (!candidate) return;
+  const turns = conversationTurnsOf(state.conversationResult);
+  const reviews = state.conversationResult.manual_reviews?.[candidateIndex] || {};
+  const reviewed = turns.filter((_, index) => reviews[index + 1]?.status).length;
+  const passed = turns.filter((_, index) => reviews[index + 1]?.status === 'pass').length;
+  const card = [...$('#conversation-scoreboard').querySelectorAll('.conversation-rerun')]
+    .find((button) => Number(button.dataset.candidateIndex) === candidateIndex)?.closest('.conversation-score-card');
+  if (!card) return;
+  const pending = reviewed < turns.length;
+  const stateClass = pending ? 'pending' : passed === turns.length ? 'pass' : 'fail';
+  const timing = candidate.avg_latency_ms == null ? '' : ` · 平均 ${displayLatency(candidate.avg_latency_ms)}`;
+  const tokens = candidate.token_usage?.total_tokens == null ? '' : ` · ${candidate.token_usage.total_tokens} 个令牌`;
+  card.className = `conversation-score-card ${stateClass}`;
+  card.querySelector('small').textContent = `${reviewed}/${turns.length} 轮已标记 · ${passed} 轮通过${timing}${tokens}`;
+  const badge = card.querySelector('.status-pill');
+  badge.className = `status-pill ${stateClass}`;
+  badge.textContent = pending ? '待完成人工评审' : passed === turns.length ? '✓ 通过' : '× 未通过';
+}
+
+async function saveConversationReview(button) {
+  const card = button.closest('.conversation-manual-review');
+  const status = card.querySelector('.conversation-review-status').value;
+  const note = card.querySelector('.conversation-review-note').value;
+  const message = card.querySelector('.conversation-review-save-status');
+  const result = state.conversationResult;
+  if (!result) return;
+
+  button.disabled = true;
+  message.textContent = '正在保存…';
+  try {
+    const saved = await api(`/api/conversation-runs/${encodeURIComponent(result.id)}/reviews`, {
+      method: 'POST',
+      body: JSON.stringify({
+        candidate_index: Number(button.dataset.candidateIndex),
+        turn_number: Number(button.dataset.turnNumber),
+        status,
+        note,
+      }),
+    });
+    result.manual_reviews = saved.manual_reviews;
+    const reviewState = status === 'pass' ? 'pass' : status === 'fail' ? 'fail' : 'pending';
+    const reply = button.closest('.conversation-reply');
+    reply.classList.remove('pass', 'fail', 'pending');
+    reply.classList.add(reviewState);
+    const badge = reply.querySelector('.conversation-reply-head .status-pill');
+    badge.className = `status-pill ${reviewState}`;
+    badge.textContent = status === 'pass' ? '人工标记通过' : status === 'fail' ? '人工标记未通过' : '待人工判断';
+    refreshManualReviewSummary(Number(button.dataset.candidateIndex));
+    message.textContent = '已保存';
+  } catch (error) {
+    message.textContent = `保存失败：${error.message}`;
+  } finally {
+    button.disabled = false;
+  }
 }
 
 async function openConversationRun(runId) {
@@ -1508,8 +1586,8 @@ function setWorkflowMode(mode) {
   $('#show-shootouts').classList.toggle('active', !conversations && !sweeps);
   $('#show-sweeps').classList.toggle('active', sweeps);
   $('#show-conversations').classList.toggle('active', conversations);
-  $('#hero-title').textContent = conversations ? 'See which prompt remembers.' : sweeps ? 'Find which wording improves answers.' : 'Find the prompt that holds up.';
-  $('#hero-intro').textContent = conversations ? 'Run the same sequence of user turns against real models. Inspect each reply, its checks, and the context behind it.' : sweeps ? 'Compare a small grid of wording choices against the same cases and model. Preview every prompt before sending it.' : 'Run your own cases against real model responses. Compare the score, then inspect every answer that passed or failed.';
+  $('#hero-title').textContent = conversations ? '检查模型能否记住前文要求' : sweeps ? 'Find which wording improves answers.' : 'Find the prompt that holds up.';
+  $('#hero-intro').textContent = conversations ? '依次发送多轮用户消息，查看各模型的逐轮回答、检查结果与实际对话上下文。' : sweeps ? 'Compare a small grid of wording choices against the same cases and model. Preview every prompt before sending it.' : 'Run your own cases against real model responses. Compare the score, then inspect every answer that passed or failed.';
   $('#case-stat').hidden = conversations;
   $('#provider-label').textContent = [state.config.provider, state.config.model].filter(Boolean).join(' · ') || '评测服务已连接';
 }
@@ -2057,7 +2135,7 @@ $('#add-conversation-turn').addEventListener('click', () => {
   renderConversationEditor(draft);
   saveConversationDraft();
 });
-$('#run-conversation').addEventListener('click', runConversation);
+$('#run-conversation')?.addEventListener('click', runConversation);
 
 $('#close-editor').addEventListener('click', () => { $('#case-editor').hidden = true; });
 $('#save-case').addEventListener('click', saveCase);

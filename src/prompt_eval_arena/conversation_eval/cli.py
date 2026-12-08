@@ -20,6 +20,13 @@ class ChineseArgumentParser(argparse.ArgumentParser):
         super().__init__(*args, **kwargs)
         self.add_argument("-h", "--help", action="help", help="显示此帮助信息并退出")
 
+    def format_help(self) -> str:
+        help_text = super().format_help()
+        return (help_text.replace("usage:", "用法：", 1)
+                .replace("positional arguments:", "位置参数：")
+                .replace("optional arguments:", "选项：")
+                .replace("options:", "选项："))
+
 
 def _run(args: argparse.Namespace) -> None:
     config, _ = load_config(args.config)

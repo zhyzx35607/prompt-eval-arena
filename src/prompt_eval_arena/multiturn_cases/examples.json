@@ -1,0 +1,38 @@
+[
+  {
+    "id": "correction-latest-details",
+    "name": "修改要求后沿用最新内容",
+    "tags": ["修改要求", "持续记忆"],
+    "case_type": "multiturn",
+    "system_prompt": "记住用户在对话中提供的事实。用户更正信息时，以最新内容替换旧内容，并在后续回答中保留仍然有效的细节。",
+    "turns": [
+      { "id": "initial-request", "user": "我在写一则交付通知，数量是 12 箱，交付日期是本周五。请先记住这两项。" },
+      { "id": "correction", "user": "更正一下，数量改为 18 箱，交付日期仍是本周五。" },
+      { "id": "final-notice", "user": "请写出最终交付通知，包含正确数量和日期。" }
+    ]
+  },
+  {
+    "id": "referent-follow-up",
+    "name": "指代追问仍能找到对应信息",
+    "tags": ["指代追问", "持续记忆"],
+    "case_type": "multiturn",
+    "system_prompt": "结合整段对话理解代词和省略表达。回答后续问题时，保留用户先前给出的相关信息。",
+    "turns": [
+      { "id": "book-details", "user": "我正在准备一本新书，书名是《雾灯》，副标题是《冬季海岸》。" },
+      { "id": "cover-preference", "user": "它的封面我想用深蓝色，请把这个偏好也记下来。" },
+      { "id": "referent-summary", "user": "请列出它的书名、副标题和封面颜色。" }
+    ]
+  },
+  {
+    "id": "format-kept-across-turns",
+    "name": "后续补充继续保持指定格式",
+    "tags": ["格式保持", "持续记忆"],
+    "case_type": "multiturn",
+    "system_prompt": "记住用户明确提出的格式要求，并在后续轮次持续遵守。汇总时准确保留用户提供的事实。",
+    "turns": [
+      { "id": "format-request", "user": "接下来请始终用 Markdown 项目符号列表回答，并记住这个格式要求。" },
+      { "id": "meeting-details", "user": "先加入两项信息：会议在周二，地点是三楼会议室。" },
+      { "id": "add-organizer", "user": "再加上组织者陈宁，并按之前的格式列出所有信息。" }
+    ]
+  }
+]

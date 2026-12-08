@@ -15,10 +15,16 @@ from prompt_eval_arena.failure_workbench import (
     load_dataset,
     save_dataset,
 )
+from prompt_eval_arena.multiturn_cases import (
+    list_cases as list_multiturn_cases,
+    load_examples as load_multiturn_examples,
+    save_case as save_multiturn_case,
+)
 from prompt_eval_arena.prompt_revision import PromptRevisionStore
 
 from .conversation import ConversationRunner as ScenarioConversationRunner
 from .conversation import load_scenario
+from .conversation_reviews import ConversationReviewStore
 from .dataset import clone_result_case
 from .runner import ConversationRunner as LegacyConversationRunner
 from .runner import EvaluationRunner, load_cases
@@ -187,6 +193,7 @@ def load_conversation_scenarios(directory: Path) -> list[dict[str, Any]]:
 def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversation_runner: ScenarioConversationRunner | None = None):
     conversation_runner = conversation_runner or ScenarioConversationRunner(config, config["storage_path"])
     conversations = LegacyConversationRunner(config, config["storage_path"])
+    conversation_reviews = ConversationReviewStore(config["storage_path"])
     blind_judging = BlindJudgingStore(config["storage_path"])
     blind_review = BlindReviewStore(config["storage_path"])
     prompt_revisions = PromptRevisionStore(config["storage_path"])
@@ -238,10 +245,15 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
             path = unquote(parsed.path)
             if path == "/api/config":
                 provider = config["provider"]
+                single_turn_count = sum(case.get("case_type") != "multiturn" for case in runner.cases)
                 self._json(200, {"model": provider.get("model", ""), "provider": provider.get("type", "openai-compatible"),
-                                 "case_count": len(runner.cases), "templates": prompt_revisions.templates_with_default(load_templates(config["templates_path"]))})
+                                 "case_count": single_turn_count, "templates": prompt_revisions.templates_with_default(load_templates(config["templates_path"]))})
             elif path == "/api/cases":
-                self._json(200, runner.cases)
+                self._json(200, [case for case in runner.cases if case.get("case_type") != "multiturn"])
+            elif path == "/api/multiturn-cases":
+                self._json(200, list_multiturn_cases(config["cases_path"]))
+            elif path == "/api/multiturn-cases/examples":
+                self._json(200, load_multiturn_examples())
             elif path == "/api/templates":
                 self._json(200, prompt_revisions.templates_with_default(load_templates(config["templates_path"])))
             elif path.startswith("/api/prompt-revisions/"):
@@ -281,7 +293,8 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                 else:
                     self._json(200, evaluation)
             elif path == "/api/budget-picker":
-                self._json(200, {"cases": runner.cases, "evaluations": runner.list_saved_evaluations()})
+                cases = [case for case in runner.cases if case.get("case_type") != "multiturn"]
+                self._json(200, {"cases": cases, "evaluations": runner.list_saved_evaluations()})
             elif path == "/api/failure-workbench/datasets":
                 self._json(200, list_datasets(config["failure_workbench_path"]))
             elif path.startswith("/api/failure-workbench/datasets/"):
@@ -302,9 +315,19 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
             elif path == "/api/conversation-runs":
                 self._json(200, conversations.list_runs())
             elif path.startswith("/api/conversation-runs/"):
-                run_id = path.removeprefix("/api/conversation-runs/")
+                route = path.removeprefix("/api/conversation-runs/")
+                is_export = route.endswith("/export.json")
+                run_id = route.removesuffix("/export.json") if is_export else route
                 result = conversations.get_run(run_id)
-                self._json(200, result) if result else self._json(404, {"error": "Conversation run not found"})
+                if result:
+                    result["manual_reviews"] = conversation_reviews.get(run_id)
+                    if is_export:
+                        self._send(200, json.dumps(result, ensure_ascii=False, indent=2).encode("utf-8"),
+                                   "application/json; charset=utf-8", f"conversation-run-{run_id}.json")
+                    else:
+                        self._json(200, result)
+                else:
+                    self._json(404, {"error": "找不到这份多轮评测"})
             elif path == "/api/conversations":
                 self._json(200, conversation_runner.list_conversations())
             elif path == "/api/blind-review/example":
@@ -499,6 +522,38 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                 try:
                     payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
                     self._json(201, conversations.run(payload))
+                except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+                    self._json(400, {"error": str(error)})
+                return
+            if path == "/api/multiturn-cases":
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    saved = save_multiturn_case(config["cases_path"], payload)
+                    runner.cases = load_cases(config["cases_path"])
+                    self._json(201, saved)
+                except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+                    self._json(400, {"error": str(error)})
+                return
+            if path.startswith("/api/conversation-runs/") and path.endswith("/reviews"):
+                run_id = path.removeprefix("/api/conversation-runs/").removesuffix("/reviews").strip("/")
+                result = conversations.get_run(run_id)
+                if result is None:
+                    self._json(404, {"error": "找不到这份多轮评测"})
+                    return
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if not isinstance(payload, dict):
+                        raise TypeError("人工标记内容必须是 JSON 对象")
+                    reviews = conversation_reviews.save(
+                        run_id,
+                        payload.get("candidate_index"),
+                        payload.get("turn_number"),
+                        payload.get("status", ""),
+                        payload.get("note", ""),
+                        result.get("candidate_count", len(result.get("candidates", []))),
+                        result.get("turn_count", len(result.get("turns", []))),
+                    )
+                    self._json(200, {"manual_reviews": reviews})
                 except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
                     self._json(400, {"error": str(error)})
                 return

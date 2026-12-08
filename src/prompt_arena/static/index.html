@@ -7,6 +7,7 @@
   <title>Prompt Arena — 提示词评测</title>
   <link rel="stylesheet" href="/styles.css">
   <script src="/app.js" defer></script>
+  <script src="/multiturn-editor.js" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -112,64 +113,35 @@
       </section>
       <div class="empty-results sweep-empty" id="sweep-empty"><div class="empty-icon">◇</div><div><strong>组合测试结果将在此显示</strong><span>预览措辞组合，选中要运行的组合，并使用相同案例进行测试。</span></div></div>
     </section>
-
-    <section class="sweep-workbench" id="sweep-workbench" hidden>
-      <section class="panel sweep-setup">
-        <div class="section-head">
-          <div><p class="eyebrow">01 / PROMPT SWEEP</p><h2>Compare wording choices</h2><p class="subtle sweep-intro">Add named slots to a prompt, preview every combination, and choose which ones to run against the selected cases.</p></div>
-          <div class="sweep-saved">
-            <label for="saved-sweep-evaluation">Saved sweep</label>
-            <select id="saved-sweep-evaluation" aria-label="Saved prompt sweep"></select>
-            <button class="text-button" id="open-sweep-evaluation" type="button" disabled>Open</button>
-          </div>
-        </div>
-        <div class="sweep-template-block">
-          <div class="sweep-template-heading"><label for="sweep-template">Base prompt template</label><select id="sweep-template-select" aria-label="Start from a reusable prompt template"></select></div>
-          <textarea id="sweep-template" spellcheck="false" aria-label="Base prompt template"></textarea>
-          <p class="field-hint">Insert each slot with <code>{{slot.name}}</code>, using its name. Case fields such as <code>{{input.text}}</code> keep working.</p>
-        </div>
-        <div class="sweep-slot-heading"><div><h3>Wording slots</h3><p>Each candidate value replaces its matching slot marker.</p></div><button class="text-button" id="add-sweep-slot" type="button">＋ Add slot</button></div>
-        <div class="sweep-slots" id="sweep-slots"></div>
-        <div class="sweep-actions"><span class="run-note" id="sweep-case-count">Choose cases in Prompt shootouts first.</span><button class="primary-button" id="preview-sweep" type="button">Preview combinations</button></div>
-        <div class="error-banner" id="sweep-error" role="alert" hidden></div>
-        <div class="progress-wrap" id="sweep-progress" hidden><div class="progress-track"><div class="progress-fill"></div></div><span id="sweep-progress-label">Running selected prompt combinations…</span></div>
-        <div class="sweep-preview" id="sweep-preview" hidden>
-          <div class="sweep-preview-summary"><div><h3>Previewed combinations</h3><p id="sweep-preview-meta"></p></div><div class="sweep-preview-actions"><button class="text-button" id="sweep-select-all" type="button">Select all</button><strong id="sweep-call-count" aria-live="polite"></strong></div></div>
-          <div class="sweep-combinations" id="sweep-combinations"></div>
-          <div class="sweep-run-row"><span class="run-note">Only checked combinations will run. Calls equal selected combinations × cases.</span><button class="primary-button" id="run-sweep" type="button" disabled>Run selected combinations</button></div>
-        </div>
-      </section>
-
-      <section class="sweep-results" id="sweep-results" hidden>
-        <div class="section-head sweep-results-heading">
-          <div><p class="eyebrow">02 / RESULTS</p><h2>Prompt sweep results</h2><p class="subtle" id="sweep-result-meta"></p></div>
-          <a class="secondary-button" id="sweep-export-link" href="#" target="_blank" rel="noopener">↧ Export HTML report</a>
-        </div>
-        <div class="panel sweep-table-panel">
-          <div class="panel-title-row"><div><h3>Variant scores</h3><p>Sort by score, latency, or reported token use.</p></div><span class="table-label">SELECT A VARIANT TO PROMOTE</span></div>
-          <div class="sweep-table-scroll"><table class="sweep-table"><thead><tr><th><button type="button" data-sweep-sort="name">Variant</button></th><th>Choices</th><th><button type="button" data-sweep-sort="pass_rate">Pass rate</button></th><th><button type="button" data-sweep-sort="check_pass_rate">Check pass</button></th><th><button type="button" data-sweep-sort="avg_latency_ms">Avg. latency</button></th><th><button type="button" data-sweep-sort="usage">Avg. tokens in / out</button></th><th>Answers</th><th></th></tr></thead><tbody id="sweep-result-rows"></tbody></table></div>
-        </div>
-      </section>
-      <div class="empty-results sweep-empty" id="sweep-empty"><div class="empty-icon">◇</div><div><strong>Your sweep results will appear here</strong><span>Preview the wording grid, select combinations, and run them on the same cases.</span></div></div>
-    </section>
-
     <section class="conversation-workbench" id="conversation-workbench" hidden>
       <section class="panel conversation-setup">
         <div class="section-head">
-          <div><p class="eyebrow">01 / 多轮对话</p><h2>跨轮比较提示词</h2><p class="subtle conversation-intro">编辑用户轮次和检查项。每个候选版本都有独立的对话历史，其中会包含该版本之前实际生成的回答。</p></div>
-          <div class="conversation-saved">
+          <div><p class="eyebrow">01 / 多轮对话</p><h2>连续追问评测</h2><p class="subtle conversation-intro">编写共享系统提示和有序用户消息，选择模型后运行。每个模型只会接续自己的真实回答。</p></div>
+          <div class="conversation-saved saved-conversation-runs">
             <label for="saved-conversation">已保存的评测</label>
             <select id="saved-conversation" aria-label="已保存的对话评测"></select>
             <button class="text-button" id="load-conversation" type="button">打开</button>
           </div>
         </div>
         <div class="conversation-editor">
-          <div class="conversation-block-head"><div><h3>提示词和模型候选</h3><p>每个候选版本都会从独立的对话历史开始。</p></div><button class="text-button" id="add-conversation-candidate" type="button">＋ 添加候选</button></div>
+          <div class="multiturn-sample-tools">
+            <label>评测样例
+              <select id="multiturn-case-select" aria-label="选择已保存的多轮样例"><option value="">选择样例…</option></select>
+            </label>
+            <button class="text-button" id="load-multiturn-case" type="button">打开样例</button>
+            <button class="text-button" id="new-multiturn-case" type="button">＋ 新建样例</button>
+            <label>样例名称<input id="multiturn-case-name" maxlength="120" placeholder="例如：更正后仍记住交付日期"></label>
+            <label>标签<input id="multiturn-case-tags" placeholder="用逗号分隔"></label>
+            <button class="secondary-button" id="save-multiturn-case" type="button">保存样例</button>
+          </div>
+          <label class="multiturn-system-prompt-label" for="multiturn-system-prompt">共同系统提示</label>
+          <textarea id="multiturn-system-prompt" class="multiturn-system-prompt" rows="4" spellcheck="false" aria-label="所有模型共用的系统提示"></textarea>
+          <div class="conversation-block-head"><div><h3>选择模型</h3><p>每个模型使用独立对话历史，并使用上方同一条系统提示。</p></div><button class="text-button" id="add-conversation-candidate" type="button">＋ 添加模型</button></div>
           <div class="conversation-candidates" id="conversation-candidates"></div>
-          <div class="conversation-block-head turn-heading"><div><h3>有序用户轮次</h3><p>每条助手回答都会作为该候选版本下一轮对话的上下文。</p></div><button class="text-button" id="add-conversation-turn" type="button">＋ 添加轮次</button></div>
+          <div class="conversation-block-head turn-heading"><div><h3>有序用户消息</h3><p>后续追问会接续本模型先前实际生成的回答。</p></div><button class="text-button" id="add-conversation-turn" type="button">＋ 添加消息</button></div>
           <div class="conversation-turns" id="conversation-turns"></div>
         </div>
-        <div class="conversation-run-row"><span class="run-note" id="conversation-run-note">评测将使用已配置的模型，并为所有候选版本采用相同的用户轮次。</span><button class="primary-button" id="run-conversation" type="button"><span class="button-icon">▶</span> 运行对话评测</button></div>
+        <div class="conversation-run-row"><span class="run-note" id="conversation-run-note">逐轮回答和用量会按模型分别保存。</span><button class="primary-button" id="run-multiturn" type="button"><span class="button-icon">▶</span> 开始多轮评测</button></div>
         <div class="error-banner" id="conversation-error" role="alert" hidden></div>
         <div class="progress-wrap" id="conversation-progress" hidden><div class="progress-track"><div class="progress-fill"></div></div><span id="conversation-progress-label">正在向已配置的模型发送对话…</span></div>
       </section>
@@ -178,7 +150,7 @@
           <div><p class="eyebrow">02 / 结果</p><h2>对话比较结果</h2><p class="subtle" id="conversation-run-meta"></p></div>
           <a class="secondary-button" id="conversation-export" href="#" download="conversation-transcript.json">↧ 导出对话记录 JSON</a>
         </div>
-        <div class="panel conversation-score-panel"><div class="conversation-block-head"><div><h3>最终结果</h3><p>候选版本的每一轮都通过检查，才算通过整个对话评测。</p></div></div><div class="conversation-scoreboard" id="conversation-scoreboard"></div></div>
+        <div class="panel conversation-score-panel"><div class="conversation-block-head"><div><h3>逐轮结果汇总</h3><p>有检查项时显示自动检查，其他回答按人工标记汇总。</p></div></div><div class="conversation-scoreboard" id="conversation-scoreboard"></div></div>
         <div class="conversation-timeline" id="conversation-timeline"></div>
       </section>
       <div class="empty-results conversation-empty" id="conversation-empty"><div class="empty-icon">↳</div><div><strong>对话评测结果将在此显示</strong><span>使用相同的有序用户轮次运行多个系统提示词。</span></div></div>

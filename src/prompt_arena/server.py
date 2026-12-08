@@ -517,11 +517,17 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                             key: float(query[key][-1]) if key in query else None
                             for key in ("min_score", "max_latency_ms", "max_cost")
                         }
-                        candidates = filter_candidates(data["candidates"], **thresholds)
+                        exclude_values = query.get("exclude_failures", ["false"])
+                        if exclude_values[-1] not in {"true", "false"}:
+                            raise ValueError("exclude_failures must be true or false")
+                        exclude_failures = exclude_values[-1] == "true"
+                        candidates = filter_candidates(
+                            data["candidates"], **thresholds, exclude_failures=exclude_failures,
+                        )
                     except ValueError:
-                        self._json(400, {"error": "CSV 筛选条件无效，请检查最低得分、最高耗时和预算上限"})
+                        self._json(400, {"error": "CSV 筛选条件无效，请检查最低得分、最高耗时、预算上限和失败回答排除选项"})
                     else:
-                        body = export_csv(candidates).encode("utf-8-sig")
+                        body = export_csv(candidates, exclude_failures=exclude_failures).encode("utf-8-sig")
                         self._send(200, body, "text/csv; charset=utf-8",
                                    f"model-value-map-{evaluation_id}.csv")
             elif path.startswith("/api/evaluations/") and path.endswith("/model-value-map"):

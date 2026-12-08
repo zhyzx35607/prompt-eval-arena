@@ -30,25 +30,26 @@
         <label><span>最低得分（%）</span><input id="minimum-score" type="number" min="0" max="100" step="0.1" placeholder="不限"></label>
         <label><span>最高平均耗时（毫秒）</span><input id="maximum-latency" type="number" min="0" step="1" placeholder="不限"></label>
         <label><span>预算上限（USD）</span><input id="maximum-budget" type="number" min="0" step="0.000001" placeholder="不限"></label>
+        <label class="value-failure-filter"><input id="exclude-failures" type="checkbox"><span>排除含未通过 / 缺失评分或报错调用的配置</span></label>
         <button class="text-button" id="clear-filters" type="button">清除筛选</button>
       </div>
-      <p class="value-provenance">得分按 0–100% 显示。平均耗时只统计成功调用。费用按实际输入、输出令牌数与单价估算，单价单位为 USD/百万 tokens。</p>
+      <p class="value-provenance">得分按通过题数 / 全部题数计算，失败调用计为未通过。平均耗时只统计成功调用。费用按实际输入、输出令牌数与单价估算，单价单位为 USD/百万 tokens。失败回答筛选只排除候选，不改变得分分母。</p>
     </section>
 
     <p class="value-message" id="value-message" role="status" aria-live="polite">正在加载评测…</p>
     <p class="value-error" id="value-error" role="alert" hidden></p>
 
-    <section class="value-chart-grid" aria-label="质量和耗时比较">
+    <section class="value-chart-grid" aria-label="质量、耗时和费用比较">
       <section class="panel value-chart-panel">
-        <div class="value-section-heading"><div><h2>质量与实际耗时</h2><p>右下方代表较高得分和较短耗时。失败请求不参与耗时平均。</p></div><span id="chart-count" class="table-label"></span></div>
-        <div id="value-chart" class="value-chart" role="img" aria-label="模型平均得分与成功调用平均耗时散点图"></div>
+        <div class="value-section-heading"><div><h2>质量、耗时与费用</h2><p>横轴为平均得分，纵轴为成功调用平均耗时，圆点面积表示估算费用。空心点表示费用未知。</p></div><span id="chart-count" class="table-label"></span></div>
+        <div id="value-chart" class="value-chart" role="img" aria-label="模型平均得分、成功调用平均耗时和估算费用气泡图"></div>
         <p class="chart-note" id="chart-note"></p>
       </section>
       <section class="panel value-candidates-panel">
         <div class="value-section-heading"><div><h2>候选模型</h2><p>缺少价格或调用用量时，费用会显示为未知。</p></div></div>
         <div class="value-table-wrap">
           <table class="value-table">
-            <thead><tr><th>模型 / 版本</th><th>成功题数</th><th>平均得分</th><th>平均耗时</th><th>估算费用</th></tr></thead>
+            <thead><tr><th>模型 / 版本</th><th>成功调用数</th><th>平均得分</th><th>平均耗时</th><th>估算费用</th></tr></thead>
             <tbody id="candidate-rows"><tr><td colspan="5" class="value-empty">选择一份评测以查看候选模型。</td></tr></tbody>
           </table>
         </div>

@@ -5,6 +5,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import socket
 import subprocess
 import sys
@@ -139,6 +140,17 @@ def wait_for_app(url: str, process: subprocess.Popen[bytes]) -> None:
         except Exception:
             time.sleep(0.2)
     raise RuntimeError("等待 Prompt Arena 服务启动超时。")
+
+
+def sanitized_startup_log(log_path: Path) -> str:
+    log_lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    log_text = "\n".join(log_lines[-30:])
+    api_key = os.environ.get("OPENAI_API_KEY")
+    if api_key:
+        log_text = log_text.replace(api_key, "<已脱敏>")
+    log_text = re.sub(r"(?i)\bBearer\s+[^\s,;\"']+", "Bearer <已脱敏>", log_text)
+    log_text = re.sub(r"\bsk-[A-Za-z0-9_-]{8,}", "<已脱敏>", log_text)
+    return log_text or "（服务未输出日志）"
 
 
 def expected_cost(rows: list[dict[str, object]]) -> float:
@@ -293,7 +305,9 @@ def main() -> None:
                 wait_for_app(app_url, server)
             except RuntimeError:
                 log_file.flush()
-                raise RuntimeError(f"Prompt Arena 服务启动失败：\n{log_path.read_text(encoding='utf-8', errors='replace')}") from None
+                raise RuntimeError(
+                    f"Prompt Arena 服务启动失败，最近日志如下（密钥已脱敏）：\n{sanitized_startup_log(log_path)}"
+                ) from None
 
             result = request_json(f"{app_url}/api/evaluations", {
                 "variants": [

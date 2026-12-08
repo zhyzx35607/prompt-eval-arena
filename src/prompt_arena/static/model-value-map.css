@@ -18,6 +18,9 @@
 .value-filters label { display: grid; gap: 5px; }
 .value-filters input { width: 170px; }
 .value-filters label:nth-child(3) input { width: 148px; }
+.value-filters .value-failure-filter { display: flex; align-items: center; gap: 7px; color: #515b51; font-size: 10px; }
+.value-filters .value-failure-filter input { width: 15px; height: 15px; margin: 0; accent-color: var(--green); }
+.value-filters .value-failure-filter span { max-width: 245px; line-height: 1.4; }
 .value-provenance { margin: 12px 0 0; color: #7c847a; font-size: 10px; line-height: 1.6; }
 .value-message, .value-error { min-height: 17px; margin: 12px 1px; color: var(--muted); font-size: 11px; }
 .value-error { padding: 10px 12px; border: 1px solid #f4d2cd; border-radius: 7px; color: #87352f; background: var(--red-pale); }

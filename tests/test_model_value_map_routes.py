@@ -37,6 +37,12 @@ def model_value_url(tmp_path):
                 {"case_id": "题一", "passed": True, "latency_ms": 75,
                  "input_tokens": 1000, "output_tokens": 1000},
             ]},
+            {"name": "含失败回答", "model": "含失败回答模型", "rows": [
+                {"case_id": "题一", "passed": True, "latency_ms": 80,
+                 "input_tokens": 1000, "output_tokens": 1000},
+                {"case_id": "题二", "passed": False, "latency_ms": None,
+                 "input_tokens": 100, "output_tokens": 20, "error": "请求失败"},
+            ]},
         ],
     }
     (storage / f"{evaluation_id}.json").write_text(json.dumps(evaluation), encoding="utf-8")
@@ -86,6 +92,7 @@ def test_model_selection_flow_uses_confirmed_prices_and_exports_filtered_costs(m
             "完整用量模型": {"input_price_per_million": 3, "output_price_per_million": 10},
             "缺少用量模型": {"input_price_per_million": 3, "output_price_per_million": 10},
             "待清除单价模型": {"input_price_per_million": 3, "output_price_per_million": 10},
+            "含失败回答模型": {"input_price_per_million": 3, "output_price_per_million": 10},
         },
     }
     request = Request(
@@ -100,7 +107,7 @@ def test_model_selection_flow_uses_confirmed_prices_and_exports_filtered_costs(m
 
     with urlopen(f"{base_url}/api/evaluations/{evaluation_id}/model-value-map") as response:
         data = json.loads(response.read())
-    complete, incomplete, to_clear = data["candidates"]
+    complete, incomplete, to_clear, with_failure = data["candidates"]
     assert complete["total_input_tokens"] == 1000
     assert complete["total_output_tokens"] == 1000
     assert complete["input_price_per_million"] == 3
@@ -109,6 +116,7 @@ def test_model_selection_flow_uses_confirmed_prices_and_exports_filtered_costs(m
     assert incomplete["estimated_cost_usd"] is None
     assert incomplete["cost_unknown_reasons"]
     assert to_clear["estimated_cost_usd"] == 0.013
+    assert with_failure["failure_count"] == 1
 
     csv_url = f"{base_url}/api/evaluations/{evaluation_id}/model-value-map.csv"
     with urlopen(csv_url) as response:
@@ -116,6 +124,13 @@ def test_model_selection_flow_uses_confirmed_prices_and_exports_filtered_costs(m
     assert "0.013" in all_rows
     assert "缺少用量模型" in all_rows
     assert "未知" in all_rows
+    assert "费用估算口径" in all_rows
+
+    with urlopen(csv_url + "?exclude_failures=true") as response:
+        failures_excluded_csv = response.read().decode("utf-8-sig")
+    assert "完整用量模型" in failures_excluded_csv
+    assert "含失败回答模型" not in failures_excluded_csv
+    assert "已启用" in failures_excluded_csv
 
     with urlopen(csv_url + "?min_score=1&max_latency_ms=100&max_cost=0.013") as response:
         filtered_rows = response.read().decode("utf-8-sig")

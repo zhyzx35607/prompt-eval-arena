@@ -116,6 +116,13 @@ function candidateQuality(candidate) {
   return passed !== null && total > 0 ? passed / total : null;
 }
 
+function candidateFailureCount(candidate) {
+  const count = numberOrNull(candidate.failure_count);
+  if (count !== null && Number.isInteger(count) && count >= 0) return count;
+  if (!Array.isArray(candidate.rows) || candidate.rows.length === 0) return null;
+  return candidate.rows.reduce((total, row) => total + (!row || row.passed !== true || Boolean(row.error) ? 1 : 0), 0);
+}
+
 function costIsKnown(item) {
   return numberOrNull(item.estimated_cost_usd) !== null
     && item.cost_status === '已估算'
@@ -126,12 +133,14 @@ function filteredCandidates() {
   const minimumScore = numberOrNull($('#minimum-score').value);
   const maximumLatency = numberOrNull($('#maximum-latency').value);
   const maximumBudget = numberOrNull($('#maximum-budget').value);
+  const excludeFailures = $('#exclude-failures').checked;
   return state.candidates.filter((candidate) => {
     const successfulCount = numberOrNull(candidate.successful_count);
     const quality = candidateQuality(candidate);
     const latency = numberOrNull(candidate.avg_latency_ms);
     const cost = numberOrNull(candidate.estimated_cost_usd);
     if (successfulCount === null || successfulCount <= 0) return false;
+    if (excludeFailures && candidateFailureCount(candidate) !== 0) return false;
     if (minimumScore !== null && (quality === null || quality * 100 < minimumScore)) return false;
     if (maximumLatency !== null && (latency === null || latency > maximumLatency)) return false;
     if (maximumBudget !== null && (!costIsKnown(candidate) || cost > maximumBudget)) return false;
@@ -208,7 +217,7 @@ function renderCandidateDetails(candidate, index) {
   return `<details class="candidate-detail">
     <summary><span>${escapeHTML(candidateLabel(candidate))}</span><small>${escapeHTML(candidate.model || '未知模型')}</small></summary>
     <div class="candidate-detail-body">
-      <dl class="candidate-metrics"><div><dt>成功题数</dt><dd>${displayTokens(candidate.successful_count)} / ${displayTokens(candidate.case_count)}</dd></div>
+      <dl class="candidate-metrics"><div><dt>成功调用数</dt><dd>${displayTokens(candidate.successful_count)} / ${displayTokens(candidate.case_count)}</dd></div>
         <div><dt>平均得分</dt><dd>${qualityText}</dd></div><div><dt>平均耗时</dt><dd>${latencyText}</dd></div>
         <div><dt>估算费用</dt><dd class="${costIsKnown(candidate) ? '' : 'unknown-cost'}">${displayCost(candidate)}</dd></div></dl>
       <p class="candidate-price-basis">${escapeHTML(priceDescription(candidate))} · 汇总用量 ${displayTokens(candidate.total_input_tokens)} 输入 / ${displayTokens(candidate.total_output_tokens)} 输出 tokens</p>
@@ -234,7 +243,8 @@ function renderChart(candidates) {
   const plotted = candidates.filter((candidate) => candidateQuality(candidate) !== null && numberOrNull(candidate.avg_latency_ms) !== null);
   const omitted = candidates.length - plotted.length;
   $('#chart-count').textContent = `${plotted.length} 个模型`;
-  $('#chart-note').textContent = omitted ? `${omitted} 个候选模型没有成功调用耗时，未显示在散点图中。` : '耗时口径为成功请求的平均实际耗时。';
+  const omittedNote = omitted ? `${omitted} 个候选模型没有成功调用耗时，未显示在散点图中。` : '';
+  $('#chart-note').textContent = `${omittedNote} 圆点面积按估算费用变化，空心点表示费用未知；悬停查看费用金额。`;
   if (!plotted.length) {
     host.innerHTML = '<div class="chart-empty">暂无同时具备得分和成功调用耗时的候选模型。</div>';
     return;
@@ -248,6 +258,10 @@ function renderChart(candidates) {
   const plotWidth = width - left - right;
   const plotHeight = height - top - bottom;
   const maxLatency = niceLatencyMaximum(Math.max(...plotted.map((candidate) => numberOrNull(candidate.avg_latency_ms))));
+  const knownCosts = plotted
+    .filter(costIsKnown)
+    .map((candidate) => numberOrNull(candidate.estimated_cost_usd));
+  const maxCost = Math.max(0, ...knownCosts);
   const ticks = [0, 0.25, 0.5, 0.75, 1];
   const grid = ticks.map((part) => {
     const y = top + plotHeight * (1 - part);
@@ -266,11 +280,20 @@ function renderChart(candidates) {
     const label = candidateLabel(candidate);
     const color = chartColor(index);
     const labelOffset = index % 2 ? 15 : -10;
-    const summary = `${label} · ${candidate.model || '未知模型'} · 得分 ${displayNumber(quality * 100)}% · ${displayNumber(latency)} 毫秒`;
-    return `<g class="chart-point"><title>${escapeHTML(summary)}</title><circle cx="${x}" cy="${y}" r="6" fill="${color}"/><text x="${x + 9}" y="${y + labelOffset}" class="chart-label" fill="${color}">${escapeHTML(label.slice(0, 18))}</text></g>`;
+    const costKnown = costIsKnown(candidate);
+    const cost = costKnown ? numberOrNull(candidate.estimated_cost_usd) : null;
+    const radius = costKnown && maxCost > 0
+      ? Math.sqrt(25 + (cost / maxCost) * (196 - 25))
+      : 6;
+    const costText = costKnown ? displayMoney(cost) : `未知（${reasonText(candidate.cost_unknown_reasons)}）`;
+    const summary = `${label} · ${candidate.model || '未知模型'} · 得分 ${displayNumber(quality * 100)}% · ${displayNumber(latency)} 毫秒 · 估算费用 ${costText}`;
+    const marker = costKnown
+      ? `<circle cx="${x}" cy="${y}" r="${radius}" fill="${color}" fill-opacity=".82" stroke="${color}" stroke-width="1.5"/>`
+      : `<circle cx="${x}" cy="${y}" r="${radius}" fill="white" stroke="${color}" stroke-width="2.5"/>`;
+    return `<g class="chart-point"><title>${escapeHTML(summary)}</title>${marker}<text x="${x + 9}" y="${y + labelOffset}" class="chart-label" fill="${color}">${escapeHTML(label.slice(0, 18))}</text></g>`;
   }).join('');
   host.innerHTML = `<svg viewBox="0 0 ${width} ${height}" class="value-chart-svg" role="img" aria-labelledby="chart-title chart-description">
-    <title id="chart-title">模型平均得分和成功调用平均耗时</title><desc id="chart-description">横轴为平均得分百分比，纵轴为成功调用平均耗时毫秒。</desc>
+    <title id="chart-title">模型质量、耗时和费用气泡图</title><desc id="chart-description">横轴为平均得分百分比，纵轴为成功调用平均耗时毫秒，圆点面积按估算费用变化，空心点表示费用未知。</desc>
     ${grid}<line x1="${left}" y1="${top}" x2="${left}" y2="${top + plotHeight}" class="chart-axis-line"/><line x1="${left}" y1="${top + plotHeight}" x2="${width - right}" y2="${top + plotHeight}" class="chart-axis-line"/>
     ${xTicks}${points}<text x="${left + plotWidth / 2}" y="${height - 3}" text-anchor="middle" class="chart-axis-title">平均得分</text><text transform="translate(13 ${top + plotHeight / 2}) rotate(-90)" text-anchor="middle" class="chart-axis-title">平均耗时（毫秒）</text>
   </svg>`;
@@ -285,9 +308,11 @@ function renderData() {
     const minimumScore = numberOrNull($('#minimum-score').value);
     const maximumLatency = numberOrNull($('#maximum-latency').value);
     const maximumBudget = numberOrNull($('#maximum-budget').value);
+    const excludeFailures = $('#exclude-failures').checked;
     if (minimumScore !== null) url.searchParams.set('min_score', String(minimumScore / 100));
     if (maximumLatency !== null) url.searchParams.set('max_latency_ms', String(maximumLatency));
     if (maximumBudget !== null) url.searchParams.set('max_cost', String(maximumBudget));
+    if (excludeFailures) url.searchParams.set('exclude_failures', 'true');
     $('#csv-export').href = `${url.pathname}${url.search}`;
   }
 }
@@ -403,10 +428,12 @@ async function initialize() {
   $('#minimum-score').addEventListener('input', renderData);
   $('#maximum-latency').addEventListener('input', renderData);
   $('#maximum-budget').addEventListener('input', renderData);
+  $('#exclude-failures').addEventListener('change', renderData);
   $('#clear-filters').addEventListener('click', () => {
     $('#minimum-score').value = '';
     $('#maximum-latency').value = '';
     $('#maximum-budget').value = '';
+    $('#exclude-failures').checked = false;
     renderData();
   });
   $('#evaluation-select').addEventListener('change', () => loadEvaluation($('#evaluation-select').value));

@@ -154,3 +154,35 @@ def test_exact_decimal_cost_at_budget_limit_remains_eligible():
     assert [row["estimated_cost_usd"] for row in candidate["rows"]] == [0.01827, 0.00973]
     assert candidate["estimated_cost_usd"] == 0.028
     assert filter_candidates([candidate], max_cost=0.028) == [candidate]
+
+
+def test_failure_filter_infers_legacy_rows_and_excludes_unknown_failure_state():
+    passed = {
+        "successful_count": 1,
+        "rows": [{"passed": True, "latency_ms": 10}],
+    }
+    failed = {
+        "successful_count": 1,
+        "rows": [{"passed": True}, {"passed": False}],
+    }
+    unknown = {"successful_count": 1}
+
+    assert filter_candidates([passed, failed, unknown]) == [passed, failed, unknown]
+    assert filter_candidates([passed, failed, unknown], exclude_failures=True) == [passed]
+
+
+def test_error_call_does_not_count_as_pass_and_csv_records_cost_formula():
+    evaluation = _evaluation([
+        _row("异常记录", passed=True, latency_ms=None, input_tokens=10,
+             output_tokens=20, error="请求失败"),
+    ])
+    [candidate] = aggregate_evaluation(evaluation, {
+        "示例模型": {"input_price_per_million": 2, "output_price_per_million": 4},
+    })
+
+    assert candidate["passed_count"] == 0
+    assert candidate["average_score"] == 0
+    assert candidate["failure_count"] == 1
+    csv_row = next(csv.DictReader(io.StringIO(export_csv([candidate]))))
+    assert csv_row["费用估算口径"] == "（输入 token × 输入单价 + 输出 token × 输出单价）/ 1,000,000；按已记录的实际 token 用量估算"
+    assert csv_row["费用缺失项"] == ""

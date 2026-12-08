@@ -9,6 +9,7 @@ from typing import Any
 
 
 PRICE_BASIS = "USD / 1,000,000 tokens"
+COST_BASIS = "（输入 token × 输入单价 + 输出 token × 输出单价）/ 1,000,000；按已记录的实际 token 用量估算"
 
 
 def _number(value: Any) -> float | None:
@@ -100,7 +101,8 @@ def aggregate_evaluation(evaluation: Mapping[str, Any],
         source_rows = variant.get("rows", [])
         rows = [dict(row) for row in source_rows if isinstance(row, Mapping)] if isinstance(source_rows, list) else []
         successful_rows = [row for row in rows if _successful_call(row)]
-        passed_count = sum(row.get("passed") is True for row in rows)
+        passed_count = sum(row.get("passed") is True and not row.get("error") for row in rows)
+        failure_count = sum(row.get("passed") is not True or bool(row.get("error")) for row in rows)
         case_count = len(rows)
         average_score = passed_count / case_count if case_count else None
         latencies = [float(row["latency_ms"]) for row in successful_rows]
@@ -160,6 +162,8 @@ def aggregate_evaluation(evaluation: Mapping[str, Any],
             "template": variant.get("template"),
             "successful_count": len(successful_rows),
             "passed_count": passed_count,
+            "failure_count": failure_count,
+            "failure_basis": "评分未通过或缺失，或调用记录含错误",
             "case_count": case_count,
             "average_score": average_score,
             "pass_rate": average_score,
@@ -173,6 +177,7 @@ def aggregate_evaluation(evaluation: Mapping[str, Any],
             "price_basis": PRICE_BASIS,
             "estimated_cost_usd": estimated_cost,
             "cost_status": "已估算" if estimated_cost is not None else "未知",
+            "cost_basis": COST_BASIS,
             "cost_unknown_reasons": unknown_reasons,
             "rows": evidence,
         })
@@ -191,16 +196,21 @@ def _threshold(value: Any, name: str, maximum: float | None = None) -> float | N
 
 def filter_candidates(candidates: list[dict[str, Any]], *, min_score: float | None = None,
                       max_latency_ms: float | None = None,
-                      max_cost: float | None = None) -> list[dict[str, Any]]:
+                      max_cost: float | None = None,
+                      exclude_failures: bool = False) -> list[dict[str, Any]]:
     """Return candidates meeting thresholds, excluding runs with no successful calls."""
     if not isinstance(candidates, list):
         raise ValueError("candidates must be a list")
+    if not isinstance(exclude_failures, bool):
+        raise ValueError("exclude_failures must be a boolean")
     min_score = _threshold(min_score, "min_score", 1)
     max_latency_ms = _threshold(max_latency_ms, "max_latency_ms")
     max_cost = _threshold(max_cost, "max_cost")
     selected = []
     for candidate in candidates:
         if not isinstance(candidate, Mapping) or candidate.get("successful_count", 0) <= 0:
+            continue
+        if exclude_failures and _candidate_failure_count(candidate) != 0:
             continue
         score = _number(candidate.get("average_score", candidate.get("pass_rate")))
         latency = _number(candidate.get("avg_latency_ms"))
@@ -215,18 +225,34 @@ def filter_candidates(candidates: list[dict[str, Any]], *, min_score: float | No
     return selected
 
 
+def _candidate_failure_count(candidate: Mapping[str, Any]) -> int | None:
+    """Read failure metadata, deriving it from legacy row evidence when possible."""
+    count = candidate.get("failure_count")
+    numeric_count = _number(count)
+    if numeric_count is not None and numeric_count.is_integer():
+        return int(numeric_count)
+
+    rows = candidate.get("rows")
+    if not isinstance(rows, list) or not rows or not all(isinstance(row, Mapping) for row in rows):
+        return None
+    return sum(row.get("passed") is not True or bool(row.get("error")) for row in rows)
+
+
 CSV_COLUMNS = (
     "评测编号", "配置名称", "模型", "题目编号", "调用状态", "评分通过",
     "实际耗时（毫秒）", "输入 token", "输出 token", "单题估算费用（美元）",
     "成功调用数", "通过题数", "评测题数", "平均得分（通过题数 / 全部题数）",
     "成功调用平均耗时（毫秒）", "汇总估算费用（美元）", "费用状态",
+    "失败回答数", "失败回答口径", "失败回答排除筛选",
     "输入单价（美元 / 百万 token）", "输出单价（美元 / 百万 token）",
-    "价格口径", "费用缺失项", "评分口径",
+    "价格口径", "费用估算口径", "费用缺失项", "评分口径",
 )
 
 
-def export_csv(candidates: list[dict[str, Any]]) -> str:
+def export_csv(candidates: list[dict[str, Any]], *, exclude_failures: bool = False) -> str:
     """Export variant summaries and row-level evidence with unknowns left blank."""
+    if not isinstance(exclude_failures, bool):
+        raise ValueError("exclude_failures must be a boolean")
     output = io.StringIO(newline="")
     writer = csv.DictWriter(output, fieldnames=CSV_COLUMNS, extrasaction="ignore")
     writer.writeheader()
@@ -252,9 +278,13 @@ def export_csv(candidates: list[dict[str, Any]]) -> str:
                 "成功调用平均耗时（毫秒）": candidate.get("avg_latency_ms"),
                 "汇总估算费用（美元）": candidate.get("estimated_cost_usd"),
                 "费用状态": candidate.get("cost_status"),
+                "失败回答数": candidate.get("failure_count"),
+                "失败回答口径": candidate.get("failure_basis", "评分未通过或缺失，或调用记录含错误"),
+                "失败回答排除筛选": "已启用" if exclude_failures else "未启用",
                 "输入单价（美元 / 百万 token）": candidate.get("input_price_per_million"),
                 "输出单价（美元 / 百万 token）": candidate.get("output_price_per_million"),
                 "价格口径": candidate.get("price_basis", PRICE_BASIS),
+                "费用估算口径": COST_BASIS,
                 "费用缺失项": "；".join(candidate.get("cost_unknown_reasons", [])),
                 "评分口径": candidate.get("quality_basis", "通过题数 / 全部题数，调用失败计为未通过"),
             })

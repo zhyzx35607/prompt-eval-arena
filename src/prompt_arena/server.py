@@ -441,7 +441,7 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                 evaluation = runner.get_evaluation(path.rsplit("/", 1)[-1])
                 self._json(200, evaluation) if evaluation else self._json(404, {"error": "Evaluation not found"})
             elif path == "/" or path.startswith("/"):
-                asset = "blind-review.html" if path == "/blind-review" else path.lstrip("/")
+                asset = "blind-review.html" if path in {"/blind-review", "/blind-review/"} else path.lstrip("/")
                 if not asset:
                     asset = "index.html"
                 static = Path(__file__).parent / "static"
@@ -501,7 +501,9 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                         raise TypeError("请求内容必须是 JSON 对象")
                     session = blind_review.create(payload.get("title", "盲评会话"), payload.get("pairs"))
                     self._json(201, session)
-                except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+                except json.JSONDecodeError:
+                    self._json(400, {"error": "JSON 格式有误，请检查请求内容"})
+                except (ValueError, KeyError, TypeError) as error:
                     self._json(400, {"error": str(error)})
                 return
             if path == "/api/blind-review/sessions/from-evaluation":
@@ -515,7 +517,9 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                         self._json(404, {"error": "找不到这份评测结果"})
                         return
                     self._json(201, blind_review.create_from_evaluation(evaluation))
-                except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+                except json.JSONDecodeError:
+                    self._json(400, {"error": "JSON 格式有误，请检查请求内容"})
+                except (ValueError, KeyError, TypeError) as error:
                     self._json(400, {"error": str(error)})
                 return
             if path.startswith("/api/blind-review/sessions/") and path.endswith("/votes"):
@@ -526,7 +530,9 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                         raise TypeError("投票内容必须是 JSON 对象")
                     self._json(200, blind_review.vote(session_id, payload.get("question_id"),
                                                      payload.get("choice"), payload.get("comment", "")))
-                except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+                except json.JSONDecodeError:
+                    self._json(400, {"error": "JSON 格式有误，请检查请求内容"})
+                except (ValueError, KeyError, TypeError) as error:
                     self._json(400, {"error": str(error)})
                 return
             if path.startswith("/api/blind-review/sessions/") and path.endswith("/reveal"):

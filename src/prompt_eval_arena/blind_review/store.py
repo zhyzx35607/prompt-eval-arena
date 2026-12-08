@@ -70,6 +70,8 @@ class BlindReviewStore:
         return self._public(session)
 
     def create_from_evaluation(self, evaluation: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(evaluation, dict):
+            raise ValueError("评测结果必须是 JSON 对象")
         evaluation_id = evaluation.get("id")
         variants = evaluation.get("variants")
         if not isinstance(evaluation_id, str) or not evaluation_id or not isinstance(variants, list) or len(variants) < 2:
@@ -78,7 +80,10 @@ class BlindReviewStore:
         for variant in variants:
             if not isinstance(variant, dict) or not isinstance(variant.get("name"), str):
                 continue
-            for row in variant.get("rows", []):
+            rows = variant.get("rows", [])
+            if not isinstance(rows, list):
+                raise ValueError("评测结果的答案列表格式无效")
+            for row in rows:
                 if isinstance(row, dict) and isinstance(row.get("case_id"), str) and isinstance(row.get("response"), str) and row["response"].strip() and not row.get("error"):
                     model = variant.get("model")
                     if not isinstance(model, str) or not model.strip():
@@ -119,7 +124,7 @@ class BlindReviewStore:
             return sessions
 
     def vote(self, session_id: str, question_id: str, choice: str, comment: str = "") -> dict[str, Any]:
-        if choice not in {"left", "right", "tie", "both_bad"}:
+        if not isinstance(choice, str) or choice not in {"left", "right", "tie", "both_bad"}:
             raise ValueError("请选择左侧更好、右侧更好、平局或都不好")
         if not isinstance(comment, str):
             raise ValueError("评语必须是文本")

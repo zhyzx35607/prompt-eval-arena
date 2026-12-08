@@ -1,6 +1,8 @@
 import csv
 import io
 
+import pytest
+
 from prompt_eval_arena.blind_review import BlindReviewStore, render_report
 
 
@@ -68,3 +70,19 @@ def test_evaluation_import_pairs_successful_answers(tmp_path):
     assert "实际模型甲" not in str(session) and "实际模型乙" not in str(session)
     revealed = store.reveal(session["id"])
     assert {revealed["questions"][0]["left_model"], revealed["questions"][0]["right_model"]} == {"实际模型甲", "实际模型乙"}
+
+
+@pytest.mark.parametrize("choice", [{}, []])
+def test_vote_rejects_structured_choice_with_chinese_message(tmp_path, choice):
+    store = BlindReviewStore(tmp_path)
+    with pytest.raises(ValueError, match="^请选择左侧更好、右侧更好、平局或都不好$"):
+        store.vote("不存在的会话", "不存在的题目", choice)
+
+
+@pytest.mark.parametrize("evaluation, message", [
+    ([], "评测结果必须是 JSON 对象"),
+    ({"id": "评测", "variants": [{"name": "甲", "rows": None}, {"name": "乙", "rows": []}]}, "评测结果的答案列表格式无效"),
+])
+def test_evaluation_import_rejects_malformed_records_with_chinese_message(tmp_path, evaluation, message):
+    with pytest.raises(ValueError, match=f"^{message}$"):
+        BlindReviewStore(tmp_path).create_from_evaluation(evaluation)

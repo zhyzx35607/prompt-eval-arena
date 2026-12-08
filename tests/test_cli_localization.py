@@ -1,3 +1,7 @@
+from pathlib import Path
+import subprocess
+import sys
+
 from prompt_arena.cli import build_parser as build_arena_parser
 from prompt_eval_arena.budget_picker.cli import build_parser as build_budget_parser
 from prompt_eval_arena.conversation_eval.cli import build_parser as build_conversation_parser
@@ -19,3 +23,37 @@ def test_public_cli_help_uses_simplified_chinese_headings():
         assert "usage:" not in help_text
         assert "positional arguments:" not in help_text
         assert "options:" not in help_text
+
+
+def test_blind_review_smoke_help_is_simplified_chinese():
+    script = Path(__file__).resolve().parents[1] / "scripts" / "smoke_blind_review.py"
+    result = subprocess.run(
+        [sys.executable, str(script), "--help"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    assert "用法：" in result.stdout
+    assert "选项：" in result.stdout
+    assert "显示此帮助信息并退出" in result.stdout
+    assert "--evaluation" in result.stdout
+    assert "已保存的双模型评测" in result.stdout
+    assert "usage:" not in result.stdout
+    assert "options:" not in result.stdout
+
+
+def test_blind_review_smoke_invalid_argument_is_simplified_chinese():
+    script = Path(__file__).resolve().parents[1] / "scripts" / "smoke_blind_review.py"
+    result = subprocess.run(
+        [sys.executable, str(script), "--timeout", "非数字"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 2
+    assert "用法：" in result.stderr
+    assert "错误：" in result.stderr
+    assert "整数值无效" in result.stderr
+    assert "usage:" not in result.stderr

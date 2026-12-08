@@ -1,7 +1,8 @@
 """在真实本地网页中完成盲评、刷新续评、揭晓和导出检查。"""
 
-import argparse
 import csv
+import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -16,13 +17,9 @@ from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_PAIRS = ROOT / "examples" / "blind_review" / "pairs.json"
+sys.path.insert(0, str(ROOT / "src"))
 
-
-class ChineseArgumentParser(argparse.ArgumentParser):
-    def __init__(self, *args, **kwargs):
-        kwargs["add_help"] = False
-        super().__init__(*args, **kwargs)
-        self.add_argument("-h", "--help", action="help", help="显示此帮助信息并退出")
+from prompt_arena.cli import ChineseArgumentParser
 
 
 def free_port() -> int:
@@ -49,7 +46,7 @@ def read_pairs(path: Path) -> tuple[str, list[dict[str, str]]]:
 
 
 def read_evaluation(path: Path) -> tuple[dict, list[dict[str, str]]]:
-    """Load two variants from an existing saved run for the real browser flow."""
+    """从已保存记录读取两个版本，用于真实浏览器验证。"""
     evaluation = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(evaluation, dict):
         raise ValueError("评测结果必须是 JSON 对象")
@@ -136,7 +133,7 @@ def revealed_models(question: dict) -> tuple[str, str]:
 
 
 def build_evaluation(evaluation_id: str, pairs: list[dict[str, str]]) -> dict:
-    """Build a completed two-variant evaluation with one saved row per question."""
+    """构造包含两份逐题回答的已完成示例评测。"""
     model_a, model_b = pairs[0]["model_a"], pairs[0]["model_b"]
     if any(pair["model_a"] != model_a or pair["model_b"] != model_b for pair in pairs):
         raise ValueError("网页烟测要求所有问题都来自同一对模型")
@@ -169,21 +166,19 @@ def main() -> None:
     )
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--pairs", type=Path, default=DEFAULT_PAIRS, help="答案对 JSON 文件（默认：examples/blind_review/pairs.json）")
-    source.add_argument("--evaluation", type=Path, help="已保存的双模型评测 JSON 文件（必须位于仓库目录内）")
+    source.add_argument("--evaluation", type=Path, help="已保存的双模型评测 JSON 文件")
     parser.add_argument("--output", type=Path, default=ROOT / ".prompt-arena" / "blind-review-smoke", help="临时配置、日志和导出文件目录（必须位于仓库内）")
     parser.add_argument("--timeout", type=int, default=30, help="等待本地网页启动的秒数")
     args = parser.parse_args()
 
     try:
         from playwright.sync_api import expect, sync_playwright
-    except ModuleNotFoundError as error:
+    except ModuleNotFoundError:
         parser.error("缺少 Playwright，请先运行：uv run --with playwright python -m playwright install chromium")
 
     source_path = args.evaluation if args.evaluation is not None else args.pairs
     pairs_path = source_path.resolve() if source_path.is_absolute() else (ROOT / source_path).resolve()
     output = args.output.resolve() if args.output.is_absolute() else (ROOT / args.output).resolve()
-    if ROOT not in pairs_path.parents:
-        parser.error("输入 JSON 文件必须位于仓库目录内")
     if ROOT not in output.parents:
         parser.error("烟测输出目录必须位于仓库目录内")
     output.mkdir(parents=True, exist_ok=True)
@@ -244,9 +239,16 @@ def main() -> None:
                 page = browser.new_page(accept_downloads=True)
                 page_errors: list[str] = []
                 page.on("pageerror", lambda error: page_errors.append(str(error)))
-                page.goto(base_url + "/blind-review", wait_until="networkidle")
+                page.goto(base_url + "/", wait_until="networkidle")
+                page.locator('a[href="/blind-review"]').first.click()
+                expect(page).to_have_url(base_url + "/blind-review")
                 expect(page.locator("#create-review")).to_be_visible()
                 expect(page.locator("#pair-list")).to_be_visible()
+                for invalid, message in (("{", "JSON 格式有误"), ("null", "JSON 须为答案对数组"), ("[null]", "每组答案对必须是")):
+                    page.locator("#pair-json").fill(invalid)
+                    page.locator("#import-json").click()
+                    expect(page.locator("#create-error")).to_contain_text(message)
+                page.locator("#pair-json").fill("")
 
                 # 先在页面中选择已保存的双模型多题评测，再创建盲评会话。
                 page.locator("#review-evaluation").select_option(evaluation_id)
@@ -377,17 +379,20 @@ def main() -> None:
                         assert model in indexed, f"汇总缺少模型：{model}"
                         for key in ("wins", "ties", "both_bad", "losses", "votes"):
                             assert indexed[model].get(key) == counts[key], f"{model} 的 {key} 归属统计错误"
+                        expected_rate = (counts["wins"] + counts["ties"] / 2) / counts["votes"] if counts["votes"] else 0
+                        assert indexed[model]["win_rate"] == expected_rate, "模型胜率与逐题投票不一致"
 
-                csv_response = page.request.get(base_url + f"/api/blind-review/sessions/{session_id}/export.csv")
-                assert csv_response.ok, f"CSV 导出失败：{csv_response.status} {csv_response.text()}"
-                csv_text = csv_response.text()
                 csv_path = output / "blind-review.csv"
-                csv_path.write_text(csv_text, encoding="utf-8-sig")
-                csv_rows = list(csv.DictReader(csv_text.splitlines()))
+                with page.expect_download() as csv_download:
+                    page.locator("#review-export-csv").click()
+                csv_download.value.save_as(csv_path)
+                csv_text = csv_path.read_text(encoding="utf-8-sig")
+                csv_rows = list(csv.DictReader(io.StringIO(csv_text)))
                 assert len(csv_rows) == len(pairs), "CSV 导出的逐题记录数量不正确"
                 for pair in pairs:
                     assert pair["model_a"] in csv_text and pair["model_b"] in csv_text
-                    assert pair["question"] in csv_text
+                    row = next(row for row in csv_rows if row["问题"] == pair["question"])
+                    assert {row["左侧答案"], row["右侧答案"]} == {pair["answer_a"], pair["answer_b"]}, "CSV 未完整保留原始回答"
                 for model, counts in tally.items():
                     assert sum(row.get("获胜模型") == model for row in csv_rows) == counts["wins"], f"CSV 中 {model} 的胜场归属错误"
                 assert sum(row.get("选择") == "平局" for row in csv_rows) == sum(counts["ties"] for counts in tally.values()) // 2, "CSV 未保留平局投票"
@@ -420,19 +425,27 @@ def main() -> None:
 
                 assert not page_errors, page_errors
                 summary = {
-                    "session_id": session_id,
-                    "questions": len(pairs),
-                    "created_from_saved_evaluation": evaluation_id,
-                    "new_page_resumed_from_session_url": True,
-                    "left_right_order_stable": True,
-                    "pre_reveal_anonymous": True,
-                    "early_reveal_with_unvoted_question": evaluation is None,
-                    "model_attribution": tally,
-                    "both_bad_vote": any(choice == "both_bad" for choice, _ in decisions.values()),
-                    "csv_rows": len(csv_rows),
-                    "standalone_html_opened": True,
-                    "saved_evaluation_import": evaluation is not None,
-                    "exports": [str(csv_path), str(report_path)],
+                    "盲评会话编号": session_id,
+                    "题目数": len(pairs),
+                    "来源评测编号": evaluation_id,
+                    "原记录文件校验值（SHA-256）": hashlib.sha256(pairs_path.read_bytes()).hexdigest(),
+                    "工作台导航进入盲评": True,
+                    "无效导入中文提示": True,
+                    "新页面续评成功": True,
+                    "左右顺序保持一致": True,
+                    "揭晓前身份匿名": True,
+                    "提前揭晓含未评审题": evaluation is None,
+                    "已投票题数": expected_votes,
+                    "模型统计": {
+                        model: {label: counts[key] for key, label in (("wins", "胜场"), ("ties", "平局"), ("both_bad", "都不好"), ("losses", "负场"), ("votes", "已评审题数"))}
+                        for model, counts in tally.items()
+                    },
+                    "包含都不好的选择": any(choice == "both_bad" for choice, _ in decisions.values()),
+                    "CSV 下载行数": len(csv_rows),
+                    "CSV 完整保留题目与回答": True,
+                    "独立 HTML 打开成功": True,
+                    "使用真实已保存评测": evaluation is not None,
+                    "导出文件": [str(csv_path), str(report_path)],
                 }
                 (output / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
                 report_page.close()

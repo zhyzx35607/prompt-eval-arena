@@ -8,13 +8,16 @@ function escapeHTML(value) {
 }
 
 async function api(path, options = {}) {
-  const response = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...options });
+  let response;
+  try { response = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...options }); }
+  catch (_) { throw new Error('无法连接评测服务，请检查网络后重试。'); }
   if (!response.ok) {
-    let message = `${response.status} ${response.statusText}`;
-    try { message = (await response.json()).error || message; } catch (_) { /* Keep the HTTP status. */ }
+    let message = `请求失败（HTTP ${response.status}），请稍后重试。`;
+    try { message = (await response.json()).error || message; } catch (_) { /* 保留 HTTP 状态码。 */ }
     throw new Error(message);
   }
-  return response.json();
+  try { return await response.json(); }
+  catch (_) { throw new Error('服务返回的数据无法解析，请稍后重试。'); }
 }
 
 function formatQuestion(question) {
@@ -50,9 +53,14 @@ function renderPairEditors(pairs) {
 }
 
 function parseImportedPairs(value) {
-  const parsed = JSON.parse(value);
-  const pairs = Array.isArray(parsed) ? parsed : parsed.pairs;
+  let parsed;
+  try { parsed = JSON.parse(value); }
+  catch (_) { throw new Error('JSON 格式有误，请检查引号、逗号和括号。'); }
+  const pairs = Array.isArray(parsed) ? parsed : parsed?.pairs;
   if (!Array.isArray(pairs)) throw new Error('JSON 须为答案对数组，或包含 pairs 数组的对象。');
+  if (pairs.some((pair) => !pair || typeof pair !== 'object' || Array.isArray(pair))) {
+    throw new Error('每组答案对必须是包含问题、答案和模型名称的 JSON 对象。');
+  }
   const normalized = pairs.map((pair) => ({
     question: formatQuestion(pair.question ?? pair.input ?? ''), answer_a: pair.answer_a ?? '', model_a: pair.model_a ?? '',
     answer_b: pair.answer_b ?? '', model_b: pair.model_b ?? '',

@@ -2,6 +2,8 @@
 
 import argparse
 import json
+import re
+import sys
 from itertools import product
 from pathlib import Path
 
@@ -28,6 +30,29 @@ class ChineseArgumentParser(argparse.ArgumentParser):
                 .replace("positional arguments:", "位置参数：")
                 .replace("optional arguments:", "选项：")
                 .replace("options:", "选项："))
+
+    def format_usage(self) -> str:
+        return super().format_usage().replace("usage:", "用法：", 1)
+
+    def error(self, message: str) -> None:
+        """将 argparse 的常见参数错误转换为简体中文。"""
+        translations = (
+            (r"^unrecognized arguments: (.+)$", r"无法识别的参数：\1"),
+            (r"^the following arguments are required: (.+)$", r"缺少必需参数：\1"),
+            (r"^argument (.+): expected one argument$", r"参数 \1：缺少参数值"),
+            (r"^argument (.+): not allowed with argument (.+)$", r"参数 \1：不能与参数 \2 同时使用"),
+            (r"^argument (.+): invalid int value: (.+)$", r"参数 \1：整数值无效：\2"),
+            (r"^argument (.+): invalid choice: (.+) \(choose from (.+)\)$", r"参数 \1：选项无效：\2（可选值：\3）"),
+        )
+        for pattern, replacement in translations:
+            match = re.match(pattern, message)
+            if match:
+                message = re.sub(pattern, replacement, message)
+                break
+        else:
+            message = message.replace("argument ", "参数 ", 1)
+        self.print_usage(sys.stderr)
+        self.exit(2, f"{self.prog}: 错误：{message}\n")
 
 
 def _clone_result(args: argparse.Namespace) -> None:

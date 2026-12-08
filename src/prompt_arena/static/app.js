@@ -173,7 +173,7 @@ function renderSavedEvaluations() {
   $('#blind-saved-evaluation').hidden = !select.value;
   const reviewLink = $('#blind-review-saved');
   reviewLink.hidden = !select.value;
-  if (select.value) reviewLink.href = `/blind-review.html?evaluation_id=${encodeURIComponent(select.value)}`;
+  if (select.value) reviewLink.href = `/blind-review?evaluation_id=${encodeURIComponent(select.value)}`;
   if (!state.evaluations.length) {
     host.hidden = true;
     return;
@@ -1141,7 +1141,7 @@ function renderResult(result) {
   $('#saved-evaluation').value = result.id;
   const reviewButton = $('#blind-review-button');
   reviewButton.hidden = (result.variants || []).length < 2;
-  reviewButton.href = `/blind-review.html?evaluation_id=${encodeURIComponent(result.id)}`;
+  reviewButton.href = `/blind-review?evaluation_id=${encodeURIComponent(result.id)}`;
   const caseCount = Number(result.case_count || 0);
   const date = result.created_at ? new Date(result.created_at).toLocaleString('zh-CN') : '刚刚';
   $('#run-meta').textContent = `${result.model || state.config.model || '已配置模型'} · ${caseCount} 个案例 · ${date}`;
@@ -2006,7 +2006,7 @@ $('#saved-evaluation').addEventListener('change', () => {
   $('#blind-saved-evaluation').hidden = !evaluationId;
   const reviewLink = $('#blind-review-saved');
   reviewLink.hidden = !evaluationId;
-  if (evaluationId) reviewLink.href = `/blind-review.html?evaluation_id=${encodeURIComponent(evaluationId)}`;
+  if (evaluationId) reviewLink.href = `/blind-review?evaluation_id=${encodeURIComponent(evaluationId)}`;
   if (evaluationId) refreshBlindAction(evaluationId);
 });
 $('#load-conversation').addEventListener('click', () => openConversationRun($('#saved-conversation').value));

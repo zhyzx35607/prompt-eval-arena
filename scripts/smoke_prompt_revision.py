@@ -170,12 +170,19 @@ def main() -> None:
         config_path.write_text(yaml.safe_dump(config, allow_unicode=True, sort_keys=False), encoding="utf-8")
         environment = os.environ.copy()
         environment["PYTHONPATH"] = str(ROOT / "src")
+        server_log_path = work / "prompt-arena.log"
+        server_log = server_log_path.open("wb")
         server = subprocess.Popen(
             [sys.executable, "-m", "prompt_arena.cli", "serve", "--config", str(config_path)],
-            cwd=ROOT, env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            cwd=ROOT, env=environment, stdout=server_log, stderr=subprocess.STDOUT,
         )
         try:
-            wait_for_app(app_url, server)
+            try:
+                wait_for_app(app_url, server)
+            except RuntimeError:
+                server_log.flush()
+                details = server_log_path.read_text(encoding="utf-8", errors="replace")
+                raise RuntimeError(f"Prompt Arena 启动失败：\n{details}") from None
             original = request_json(f"{app_url}/api/evaluations", {
                 "variants": [{"name": "摘要版", "template": "用一句话概括这条记录，保留关键编号。\nCASE_ID: {{id}}\n{{input.text}}"}],
                 "case_ids": CASE_IDS,
@@ -190,9 +197,19 @@ def main() -> None:
                 browser = playwright.chromium.launch()
                 page = browser.new_page(accept_downloads=True)
                 page_errors: list[str] = []
+                failed_requests: list[str] = []
                 page.on("pageerror", lambda error: page_errors.append(str(error)))
+                page.on("requestfailed", lambda request: failed_requests.append(
+                    f"{request.method} {request.url}: {request.failure}"
+                ))
                 page.goto(f"{app_url}/#evaluation={original['id']}")
-                expect(page.locator("#results-section")).to_be_visible(timeout=20_000)
+                try:
+                    expect(page.locator("#results-section")).to_be_visible(timeout=20_000)
+                except AssertionError:
+                    setup_error = page.locator("#setup-error").inner_text() if page.locator("#setup-error").is_visible() else ""
+                    raise RuntimeError(
+                        f"结果页未打开；页面错误：{page_errors}；请求失败：{failed_requests}；提示：{setup_error}"
+                    ) from None
                 expect(page.locator("#revision-case-list input")).to_have_count(3)
                 expect(page.locator("#revision-source-variant")).to_have_value("摘要版")
                 for case_id in REVISED_CASE_IDS:
@@ -243,7 +260,7 @@ def main() -> None:
                 report = report_path.read_text(encoding="utf-8")
                 assert "原答案" in report and "新答案" in report and "精确提取 v2" in report
 
-                expect(page.locator(".template-select").first.locator("option")).to_contain_text("精确提取 v2")
+                assert "精确提取 v2" in page.locator(".template-select").first.locator("option").all_text_contents()
                 page.reload()
                 expect(page.locator("#revision-comparisons .revision-comparison")).to_have_count(2)
                 expect(page.locator("#revision-set-default")).to_have_text("当前为默认版本")
@@ -274,6 +291,7 @@ def main() -> None:
         finally:
             server.terminate()
             server.wait(timeout=10)
+            server_log.close()
             proxy.shutdown()
             proxy.server_close()
             proxy_thread.join(timeout=2)

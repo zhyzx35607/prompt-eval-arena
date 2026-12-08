@@ -11,8 +11,8 @@
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="/" aria-label="Prompt Arena home"><span class="brand-mark">P</span><span>prompt arena</span></a>
-    <div class="top-meta"><span class="live-dot"></span><span id="provider-label">正在连接评测服务…</span><span class="top-divider"></span><nav class="workflow-nav" aria-label="评测模式"><button class="mode-button active" id="show-shootouts" type="button">提示词评测</button><button class="mode-button" id="show-conversations" type="button">多轮对话</button></nav><a href="/blind-review.html">答案盲评</a><a href="/failure-workbench.html">失败复盘</a><a href="#budget-picker">预算筛选</a></div>
+    <a class="brand" href="/" aria-label="Prompt Arena 首页"><span class="brand-mark">P</span><span>prompt arena</span></a>
+    <div class="top-meta"><span class="live-dot"></span><span id="provider-label">正在连接评测服务…</span><span class="top-divider"></span><nav class="workflow-nav" aria-label="评测模式"><button class="mode-button active" id="show-shootouts" type="button">提示词评测</button><button class="mode-button" id="show-sweeps" type="button">措辞组合</button><button class="mode-button" id="show-conversations" type="button">多轮对话</button></nav><a href="/blind-review.html">答案盲评</a><a href="/failure-workbench.html">失败复盘</a><a href="#budget-picker">预算筛选</a></div>
   </header>
 
   <main>
@@ -31,10 +31,10 @@
         <div class="setup-meta">
           <span class="subtle" id="config-summary">正在加载配置…</span>
           <div class="saved-runs" id="saved-runs" hidden>
-            <label for="saved-evaluation">Saved run</label>
-            <select id="saved-evaluation" aria-label="Saved evaluation"></select>
-            <button class="text-button" id="load-evaluation" type="button">Open</button>
-            <button class="text-button" id="blind-saved-evaluation" type="button" title="Compare anonymized answers without opening the run first">Blind judge</button>
+            <label for="saved-evaluation">已保存评测</label>
+            <select id="saved-evaluation" aria-label="已保存评测"></select>
+            <button class="text-button" id="load-evaluation" type="button">打开</button>
+            <button class="text-button" id="blind-saved-evaluation" type="button" title="无需先打开评测即可对比匿名答案">匿名答案盲评</button>
             <a class="text-button" id="blind-review-saved" href="/blind-review.html" hidden>发起答案盲评</a>
           </div>
           <div class="saved-runs baseline-controls" id="baseline-controls" hidden>
@@ -205,8 +205,8 @@
         <div><p class="eyebrow">02 / 结果</p><h2>评测表现</h2><p class="subtle" id="run-meta"></p></div>
         <div class="result-actions">
           <a class="secondary-button" id="blind-review-button" href="/blind-review.html" hidden>从本次评测发起盲评</a>
-          <button class="secondary-button" id="blind-judge-button" type="button" hidden>Blind judge answers</button>
-          <a class="secondary-button export-button" id="export-link" href="#" target="_blank" rel="noopener">↧ Export HTML report</a>
+          <button class="secondary-button" id="blind-judge-button" type="button" hidden>盲审答案</button>
+          <a class="secondary-button export-button" id="export-link" href="#" target="_blank" rel="noopener">↧ 导出 HTML 报告</a>
         </div>
       </div>
       <div class="results-grid">

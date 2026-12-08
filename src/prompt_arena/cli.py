@@ -15,7 +15,7 @@ from .templates import load_templates
 
 
 class ChineseArgumentParser(argparse.ArgumentParser):
-    """Use Simplified Chinese for argparse's built-in help action too."""
+    """将 argparse 的帮助标题显示为简体中文。"""
 
     def __init__(self, *args, **kwargs):
         kwargs["add_help"] = False

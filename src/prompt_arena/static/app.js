@@ -1,9 +1,9 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { config: {}, cases: [], templates: [], evaluations: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, promptRevision: { evaluationId: '', revisions: [], selectedCaseIds: new Set(), activeRevisionId: '', defaultRevisionId: '' }, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
+const state = { config: {}, cases: [], templates: [], evaluations: [], baselines: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, promptRevision: { evaluationId: '', revisions: [], selectedCaseIds: new Set(), activeRevisionId: '', defaultRevisionId: '' }, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
 const draftKey = 'prompt-arena-variants-v1';
 const conversationDraftKey = 'prompt-arena-conversation-variants-v1';
 const sweepDraftKey = 'prompt-arena-sweep-v1';
-const starterPrompt = 'Extract the requested fields from this record. Return only valid JSON.\n\nRecord:\n{{input.text}}';
+const starterPrompt = '从这条记录中提取所需字段，只返回有效 JSON。\n\n记录：\n{{input.text}}';
 const starterConversation = {
   candidates: [
     { name: '跨轮记忆', system_prompt: '在整个对话中跟踪用户偏好。后续更正视为当前偏好，并使用所有相关的先前信息。' },
@@ -38,8 +38,8 @@ function defaultSweepSlots() {
   return [{
     name: 'tone',
     candidates: [
-      { label: 'Direct', value: 'Use a concise, direct tone.' },
-      { label: 'Warm', value: 'Use a warm, conversational tone.' },
+      { label: '简洁直接', value: '使用简洁、直接的语气。' },
+      { label: '温和亲切', value: '使用温和、亲切的对话语气。' },
     ],
   }];
 }
@@ -377,11 +377,11 @@ function renderBaselineComparison() {
 function updateCaseSelection() {
   const visible = state.cases.filter((item) => matchesTagFilter(item));
   const selected = visible.filter((item) => state.selected.has(item.id)).length;
-  const tagCount = state.tagFilter.size ? ` matching ${[...state.tagFilter].join(', ')} · ` : ' · ';
-  $('#case-selection-hint').textContent = `${selected} selected${tagCount}${visible.length} shown of ${state.cases.length}`;
-  $('#toggle-cases').textContent = visible.length && selected === visible.length ? 'Clear shown' : 'Select shown';
+  const tagCount = state.tagFilter.size ? `（标签：${[...state.tagFilter].join('、')}）` : '';
+  $('#case-selection-hint').textContent = `已选 ${selected} 个${tagCount} · 当前显示 ${visible.length} / 共 ${state.cases.length} 个案例`;
+  $('#toggle-cases').textContent = visible.length && selected === visible.length ? '取消当前选择' : '选择当前显示项';
   const sweepCaseCount = $('#sweep-case-count');
-  if (sweepCaseCount) sweepCaseCount.textContent = `${selected} selected ${selected === 1 ? 'case' : 'cases'} from Prompt shootouts`;
+  if (sweepCaseCount) sweepCaseCount.textContent = `提示词评测中已选 ${selected} 个案例`;
   if (state.sweepPreview) invalidateSweepPreview();
 }
 
@@ -432,7 +432,7 @@ function saveSweepDraft() {
 function renderSweepTemplateOptions() {
   const select = $('#sweep-template-select');
   const matchingTemplate = state.templates.findIndex((item) => item.template === $('#sweep-template').value);
-  select.innerHTML = `<option value="custom">Custom prompt</option>${state.templates.map((item, index) => `<option value="template-${index}">${escapeHTML(item.name)}</option>`).join('')}`;
+  select.innerHTML = `<option value="custom">自定义提示词</option>${state.templates.map((item, index) => `<option value="template-${index}">${escapeHTML(item.name)}</option>`).join('')}`;
   select.value = matchingTemplate >= 0 ? `template-${matchingTemplate}` : 'custom';
 }
 
@@ -440,15 +440,15 @@ function renderSweepSlots(slots = state.sweepDraft.slots) {
   state.sweepDraft.slots = slots;
   $('#sweep-slots').innerHTML = slots.map((slot, slotIndex) => `
     <article class="sweep-slot" data-slot-index="${slotIndex}" data-marker-name="${escapeHTML(slot.name || '')}">
-      <div class="sweep-slot-top"><label for="sweep-slot-name-${slotIndex}">Slot</label><input class="sweep-slot-name" id="sweep-slot-name-${slotIndex}" maxlength="48" placeholder="tone" value="${escapeHTML(slot.name || '')}"><button class="sweep-slot-remove" type="button" data-slot-index="${slotIndex}">Remove</button></div>
+      <div class="sweep-slot-top"><label for="sweep-slot-name-${slotIndex}">槽位</label><input class="sweep-slot-name" id="sweep-slot-name-${slotIndex}" maxlength="48" placeholder="例如：语气" value="${escapeHTML(slot.name || '')}"><button class="sweep-slot-remove" type="button" data-slot-index="${slotIndex}">删除</button></div>
       <div class="sweep-candidates">${slot.candidates.map((candidate, candidateIndex) => `
         <div class="sweep-candidate" data-candidate-index="${candidateIndex}">
-          <input class="sweep-candidate-label" aria-label="Slot ${slotIndex + 1} candidate ${candidateIndex + 1} label" maxlength="60" placeholder="Choice label" value="${escapeHTML(candidate.label || '')}">
-          <textarea class="sweep-candidate-value" aria-label="Slot ${slotIndex + 1} candidate ${candidateIndex + 1} value" spellcheck="false" placeholder="Prompt wording to insert">${escapeHTML(candidate.value || '')}</textarea>
-          <button class="sweep-candidate-remove" type="button" data-slot-index="${slotIndex}" data-candidate-index="${candidateIndex}" aria-label="Remove candidate">×</button>
+          <input class="sweep-candidate-label" aria-label="槽位 ${slotIndex + 1} 候选项 ${candidateIndex + 1} 名称" maxlength="60" placeholder="选项名称" value="${escapeHTML(candidate.label || '')}">
+          <textarea class="sweep-candidate-value" aria-label="槽位 ${slotIndex + 1} 候选项 ${candidateIndex + 1} 内容" spellcheck="false" placeholder="要插入提示词的措辞">${escapeHTML(candidate.value || '')}</textarea>
+          <button class="sweep-candidate-remove" type="button" data-slot-index="${slotIndex}" data-candidate-index="${candidateIndex}" aria-label="删除候选项">×</button>
         </div>`).join('')}
       </div>
-      <div class="sweep-slot-footer"><button class="text-button add-sweep-candidate" type="button" data-slot-index="${slotIndex}">＋ Add candidate</button></div>
+      <div class="sweep-slot-footer"><button class="text-button add-sweep-candidate" type="button" data-slot-index="${slotIndex}">＋ 添加候选项</button></div>
     </article>`).join('');
 }
 
@@ -472,13 +472,13 @@ function showSweepError(message) {
 }
 
 function validateSweepDraft(draft) {
-  if (!draft.template.trim()) return 'Add a base prompt template.';
-  if (!draft.slots.length) return 'Add at least one named wording slot.';
+  if (!draft.template.trim()) return '请填写基础提示词模板。';
+  if (!draft.slots.length) return '请至少添加一个命名槽位。';
   const names = draft.slots.map((slot) => slot.name);
-  if (names.some((name) => !/^[A-Za-z_][A-Za-z0-9_-]*$/.test(name))) return 'Slot names must start with a letter or underscore and contain only letters, numbers, underscores, or hyphens.';
-  if (new Set(names).size !== names.length) return 'Give each wording slot a unique name.';
+  if (names.some((name) => !/^[A-Za-z_][A-Za-z0-9_-]*$/.test(name))) return '槽位名称须以英文字母或下划线开头，且只能包含字母、数字、下划线和连字符。';
+  if (new Set(names).size !== names.length) return '每个措辞槽位都需要使用不同的名称。';
   if (draft.slots.some((slot) => !slot.candidates.length || slot.candidates.some((candidate) => !candidate.label || !candidate.value.trim()))) {
-    return 'Each slot needs at least one candidate with a label and prompt wording.';
+    return '每个槽位至少需要一个填写了名称和提示词内容的候选项。';
   }
   return '';
 }
@@ -488,7 +488,7 @@ function renderSweepPreview() {
   if (!preview) return;
   const combinations = preview.combinations || [];
   const caseCount = Number(preview.case_count || 0);
-  $('#sweep-preview-meta').textContent = `${combinations.length} combinations · ${caseCount} ${caseCount === 1 ? 'case' : 'cases'} · exact prompts shown below`;
+  $('#sweep-preview-meta').textContent = `${combinations.length} 个组合 · ${caseCount} 个案例 · 下方展示实际发送的提示词`;
   $('#sweep-combinations').innerHTML = combinations.map((combination) => {
     const index = Number(combination.index);
     const choices = combination.choices || {};
@@ -500,11 +500,11 @@ function renderSweepPreview() {
     const prompts = combination.prompts || [];
     return `<article class="sweep-combination">
       <div class="sweep-combination-head">
-        <input type="checkbox" class="sweep-combination-check" data-combination-index="${index}" aria-label="Select ${escapeHTML(combination.name)}" ${state.sweepSelected.has(index) ? 'checked' : ''}>
-        <div class="sweep-combination-name"><strong>${escapeHTML(combination.name)}</strong><small>Combination ${index + 1}</small></div>
+        <input type="checkbox" class="sweep-combination-check" data-combination-index="${index}" aria-label="选择 ${escapeHTML(combination.name)}" ${state.sweepSelected.has(index) ? 'checked' : ''}>
+        <div class="sweep-combination-name"><strong>${escapeHTML(combination.name)}</strong><small>组合 ${index + 1}</small></div>
         <div class="sweep-choice-list">${choiceChips}</div>
       </div>
-      <details class="sweep-prompt-preview"><summary>Show exact rendered prompts for ${prompts.length} ${prompts.length === 1 ? 'case' : 'cases'}</summary>
+      <details class="sweep-prompt-preview"><summary>查看 ${prompts.length} 个案例实际使用的提示词</summary>
         ${prompts.map((item) => `<div class="sweep-prompt-case"><strong>${escapeHTML(caseLabel(findCase(item.case_id) || { id: item.case_id }))}</strong><pre>${escapeHTML(item.prompt)}</pre></div>`).join('')}
       </details>
     </article>`;
@@ -517,10 +517,10 @@ function updateSweepCallCount() {
   if (!state.sweepPreview) return;
   const selectedCalls = state.sweepSelected.size * Number(state.sweepPreview.case_count || 0);
   const allCalls = (state.sweepPreview.combinations || []).length * Number(state.sweepPreview.case_count || 0);
-  $('#sweep-call-count').textContent = `${selectedCalls} model calls selected · ${allCalls} total`;
+  $('#sweep-call-count').textContent = `已选 ${selectedCalls} 次模型调用 · 共 ${allCalls} 次`;
   $('#run-sweep').disabled = state.sweepSelected.size === 0;
   const totalCombinations = (state.sweepPreview.combinations || []).length;
-  $('#sweep-select-all').textContent = totalCombinations && state.sweepSelected.size === totalCombinations ? 'Clear selection' : 'Select all';
+  $('#sweep-select-all').textContent = totalCombinations && state.sweepSelected.size === totalCombinations ? '取消全选' : '全选';
 }
 
 async function previewSweep() {
@@ -530,7 +530,7 @@ async function previewSweep() {
   const validationMessage = validateSweepDraft(draft);
   if (validationMessage) return showSweepError(validationMessage);
   const caseIds = state.cases.filter((item) => state.selected.has(item.id) && matchesTagFilter(item)).map((item) => item.id);
-  if (!caseIds.length) return showSweepError('Select at least one case in Prompt shootouts before previewing.');
+  if (!caseIds.length) return showSweepError('请先在提示词评测中至少选择一个案例。');
   const request = { template: draft.template, slots: draft.slots, case_ids: caseIds };
   if (state.datasetId) request.dataset_id = state.datasetId;
   try {
@@ -539,7 +539,7 @@ async function previewSweep() {
     state.sweepSelected = new Set();
     renderSweepPreview();
   } catch (error) {
-    showSweepError(`Could not preview the prompt sweep: ${error.message}`);
+    showSweepError(`预览提示词组合失败：${error.message}`);
   }
 }
 
@@ -557,14 +557,14 @@ async function runSweep() {
   if (state.datasetId) request.dataset_id = state.datasetId;
   $('#run-sweep').disabled = true;
   $('#sweep-progress').hidden = false;
-  $('#sweep-progress-label').textContent = `Running ${request.selected_indices.length} combinations across ${caseIds.length} cases (${request.selected_indices.length * caseIds.length} model calls)…`;
+  $('#sweep-progress-label').textContent = `正在对 ${caseIds.length} 个案例运行 ${request.selected_indices.length} 个组合（共 ${request.selected_indices.length * caseIds.length} 次模型调用）…`;
   try {
     const result = await api('/api/prompt-sweeps', { method: 'POST', body: JSON.stringify(request) });
     renderSweepResult(result);
     await refreshSweepEvaluations(result.id);
     $('#sweep-results').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (error) {
-    showSweepError(`The prompt sweep did not complete: ${error.message}`);
+    showSweepError(`提示词组合评测未能完成：${error.message}`);
   } finally {
     $('#run-sweep').disabled = state.sweepSelected.size === 0;
     $('#sweep-progress').hidden = true;
@@ -583,10 +583,10 @@ async function refreshSweepEvaluations(selectedId = '') {
 function renderSweepSavedEvaluations(selectedId = '') {
   const select = $('#saved-sweep-evaluation');
   const selected = selectedId || select.value;
-  select.innerHTML = `<option value="">Choose a saved sweep…</option>${state.sweepEvaluations.map((item) => {
-    const date = item.created_at ? new Date(item.created_at).toLocaleString() : 'saved sweep';
+  select.innerHTML = `<option value="">选择已保存的组合评测…</option>${state.sweepEvaluations.map((item) => {
+    const date = item.created_at ? new Date(item.created_at).toLocaleString('zh-CN') : '已保存的组合评测';
     const count = item.prompt_sweep?.selected_combinations?.length ?? item.prompt_sweep?.combination_count ?? item.combination_count ?? '';
-    return `<option value="${escapeHTML(item.id)}">${escapeHTML(date)} · ${item.case_count} cases${count ? ` · ${count} combinations` : ''}</option>`;
+    return `<option value="${escapeHTML(item.id)}">${escapeHTML(date)} · ${item.case_count} 个案例${count ? ` · ${count} 个组合` : ''}</option>`;
   }).join('')}`;
   if (state.sweepEvaluations.some((item) => item.id === selected)) select.value = selected;
   $('#open-sweep-evaluation').disabled = !select.value;
@@ -599,7 +599,7 @@ async function openSweepEvaluation(evaluationId) {
     renderSweepResult(result);
     $('#sweep-results').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (error) {
-    showSweepError(`Could not open the saved prompt sweep: ${error.message}`);
+    showSweepError(`无法打开已保存的提示词组合评测：${error.message}`);
   }
 }
 
@@ -613,7 +613,7 @@ function variantUsage(variant) {
 }
 
 function displayUsage(usage) {
-  if (usage.input == null && usage.output == null) return 'Not reported';
+  if (usage.input == null && usage.output == null) return '未报告';
   const input = usage.input == null ? '—' : Math.round(usage.input).toLocaleString();
   const output = usage.output == null ? '—' : Math.round(usage.output).toLocaleString();
   return `${input} / ${output}`;
@@ -631,18 +631,18 @@ function renderSweepAnswers(variant) {
   const rows = variant.rows || [];
   const cards = rows.map((row) => {
     const passed = rowPassed(row);
-    const checkLines = (row.checks || []).map((check) => `<div class="check-line ${check.passed ? 'pass' : 'fail'}"><span class="check-mark">${check.passed ? '✓' : '×'}</span><span>${escapeHTML(check.type || 'check')}${check.detail ? `<span class="check-detail"> — ${escapeHTML(check.detail)}</span>` : ''}</span></div>`).join('');
+    const checkLines = (row.checks || []).map((check) => `<div class="check-line ${check.passed ? 'pass' : 'fail'}"><span class="check-mark">${check.passed ? '✓' : '×'}</span><span>${escapeHTML(checkTypeLabel(check.type))}${check.detail ? `<span class="check-detail"> — ${escapeHTML(check.detail)}</span>` : ''}</span></div>`).join('');
     const usage = displayUsage({ input: row.input_tokens, output: row.output_tokens });
     const prompt = row.prompt ?? variant.template ?? '';
     return `<article class="sweep-answer">
-      <div class="sweep-answer-head"><strong>${escapeHTML(caseLabel(findCase(row.case_id) || { id: row.case_id }))}</strong><span class="status-pill ${passed ? 'pass' : 'fail'}">${passed ? '✓ PASS' : '× FAIL'}</span></div>
-      <div class="answer-meta"><span>${escapeHTML(displayLatency(row.latency_ms))}</span><span>${escapeHTML(usage)} tokens</span></div>
-      <pre>${escapeHTML(row.response || row.error || '(empty response)')}</pre>
+      <div class="sweep-answer-head"><strong>${escapeHTML(caseLabel(findCase(row.case_id) || { id: row.case_id }))}</strong><span class="status-pill ${passed ? 'pass' : 'fail'}">${passed ? '✓ 通过' : '× 未通过'}</span></div>
+      <div class="answer-meta"><span>${escapeHTML(displayLatency(row.latency_ms))}</span><span>${escapeHTML(usage)} 个令牌</span></div>
+      <pre>${escapeHTML(row.response || row.error || '（空回答）')}</pre>
       ${checkLines ? `<div class="checks">${checkLines}</div>` : ''}
-      ${prompt ? `<details class="sweep-answer-prompt"><summary>Exact prompt</summary><pre>${escapeHTML(prompt)}</pre></details>` : ''}
+      ${prompt ? `<details class="sweep-answer-prompt"><summary>实际使用的提示词</summary><pre>${escapeHTML(prompt)}</pre></details>` : ''}
     </article>`;
   }).join('');
-  return `<details class="sweep-answers"><summary>Inspect ${rows.length} ${rows.length === 1 ? 'answer' : 'answers'}</summary><div class="sweep-answer-list">${cards}</div></details>`;
+  return `<details class="sweep-answers"><summary>查看 ${rows.length} 条回答</summary><div class="sweep-answer-list">${cards}</div></details>`;
 }
 
 function renderSweepScoreTable(result) {
@@ -677,10 +677,10 @@ function renderSweepScoreTable(result) {
       <td>${displayLatency(variant.avg_latency_ms)}</td>
       <td>${escapeHTML(displayUsage(usage))}</td>
       <td>${renderSweepAnswers(variant)}</td>
-      <td><button class="sweep-promote" type="button" data-variant-name="${escapeHTML(variant.name)}">Promote</button></td>
+      <td><button class="sweep-promote" type="button" data-variant-name="${escapeHTML(variant.name)}">采用此版本</button></td>
     </tr>`;
   }).join('');
-  const sortLabels = { name: 'Variant', pass_rate: 'Pass rate', check_pass_rate: 'Check pass', avg_latency_ms: 'Avg. latency', usage: 'Avg. tokens in / out' };
+  const sortLabels = { name: '版本', pass_rate: '通过率', check_pass_rate: '检查通过率', avg_latency_ms: '平均延迟', usage: '平均输入 / 输出令牌数' };
   document.querySelectorAll('[data-sweep-sort]').forEach((button) => {
     const isActive = button.dataset.sweepSort === key;
     button.textContent = `${sortLabels[button.dataset.sweepSort]}${isActive ? direction === 'asc' ? ' ↑' : ' ↓' : ''}`;
@@ -691,8 +691,8 @@ function renderSweepResult(result) {
   renderResult(result);
   state.sweepResult = result;
   setWorkflowMode('sweeps');
-  const date = result.created_at ? new Date(result.created_at).toLocaleString() : 'just now';
-  $('#sweep-result-meta').textContent = `${result.model || state.config.model || 'Configured model'} · ${result.case_count || 0} cases · ${result.variants?.length || 0} combinations · ${date}`;
+  const date = result.created_at ? new Date(result.created_at).toLocaleString('zh-CN') : '刚刚';
+  $('#sweep-result-meta').textContent = `${result.model || state.config.model || '已配置模型'} · ${result.case_count || 0} 个案例 · ${result.variants?.length || 0} 个组合 · ${date}`;
   $('#sweep-export-link').href = `/api/evaluations/${encodeURIComponent(result.id)}/report.html`;
   $('#sweep-results').hidden = false;
   $('#sweep-empty').hidden = true;
@@ -802,7 +802,7 @@ function renderPromptRevisionSelectionCount() {
 }
 
 function renderPromptRevisionChecks(checks) {
-  return (checks || []).map((check) => `<div class="check-line ${check.passed ? 'pass' : 'fail'}"><span class="check-mark">${check.passed ? '✓' : '×'}</span><span>${escapeHTML(check.type || '评分项')}${check.detail ? `<span class="check-detail"> · ${escapeHTML(check.detail)}</span>` : ''}</span></div>`).join('') || '<p class="empty-inline">暂无评分记录</p>';
+  return (checks || []).map((check) => `<div class="check-line ${check.passed ? 'pass' : 'fail'}"><span class="check-mark">${check.passed ? '✓' : '×'}</span><span>${escapeHTML(checkTypeLabel(check.type))}${check.detail ? `<span class="check-detail"> · ${escapeHTML(check.detail)}</span>` : ''}</span></div>`).join('') || '<p class="empty-inline">暂无评分记录</p>';
 }
 
 function activePromptRevision() {

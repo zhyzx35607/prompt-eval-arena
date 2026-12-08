@@ -61,9 +61,12 @@ def available_models() -> list[str]:
 
 
 class RecordingProxy(ThreadingHTTPServer):
-    def __init__(self, upstream: str, case_inputs: dict[str, str]):
+    def __init__(self, upstream: str, case_inputs: dict[str, str], *, strip_usage_model: str,
+                 strip_usage_case: str):
         self.upstream = upstream
         self.case_inputs = case_inputs
+        self.strip_usage_model = strip_usage_model
+        self.strip_usage_case = strip_usage_case
         self.calls: list[dict[str, object]] = []
         self.calls_lock = Lock()
         super().__init__(("127.0.0.1", 0), self.handler_type())
@@ -106,8 +109,21 @@ class RecordingProxy(ThreadingHTTPServer):
                 try:
                     response_json = json.loads(response_body)
                     call["usage"] = response_json.get("usage") if isinstance(response_json, dict) else None
+                    strip_usage = (
+                        status == 200
+                        and call.get("model") == proxy.strip_usage_model
+                        and call.get("case_id") == proxy.strip_usage_case
+                        and isinstance(response_json, dict)
+                        and "usage" in response_json
+                    )
+                    call["usage_stripped"] = strip_usage
+                    if strip_usage:
+                        # Retain the real answer and all response fields except usage.
+                        del response_json["usage"]
+                        response_body = json.dumps(response_json, ensure_ascii=False).encode("utf-8")
                 except (TypeError, ValueError):
                     call["usage"] = None
+                    call["usage_stripped"] = False
                 call["status"] = status
                 with proxy.calls_lock:
                     proxy.calls.append(call)
@@ -170,6 +186,7 @@ def check_browser(app_url: str, evaluation_id: str, candidates: list[dict[str, o
         page.on("pageerror", lambda error: page_errors.append(str(error)))
         page.goto(f"{app_url}/model-value-map.html?evaluation_id={quote(evaluation_id)}")
         expect(page.locator("#candidate-rows tr")).to_have_count(len(candidates), timeout=20_000)
+        expect(page.locator("#value-chart .chart-point")).to_have_count(len(candidates))
 
         editors = page.locator(".price-editor")
         expect(editors).to_have_count(len(candidates))
@@ -183,34 +200,102 @@ def check_browser(app_url: str, evaluation_id: str, candidates: list[dict[str, o
 
         api_data = request_json(f"{app_url}/api/evaluations/{evaluation_id}/model-value-map")
         by_model = {candidate["model"]: candidate for candidate in api_data["candidates"]}
-        manual = {}
+        manual: dict[str, dict[str, float | None]] = {}
         for candidate in candidates:
             model = candidate["model"]
             updated = by_model[model]
             rows = updated["rows"]
-            assert all(row.get("input_tokens") is not None and row.get("output_tokens") is not None for row in rows), rows
-            first_row = rows[0]
-            first_cost = (first_row["input_tokens"] * INPUT_PRICE + first_row["output_tokens"] * OUTPUT_PRICE) / 1_000_000
-            total_cost = expected_cost(rows)
-            assert math.isclose(first_row["estimated_cost_usd"], first_cost, rel_tol=1e-10), first_row
-            assert math.isclose(updated["estimated_cost_usd"], total_cost, rel_tol=1e-10), updated
-            manual[model] = {"first_row_cost_usd": first_cost, "total_cost_usd": total_cost}
+            complete_rows = [row for row in rows
+                             if row.get("input_tokens") is not None and row.get("output_tokens") is not None]
+            assert len(complete_rows) == len(rows) - int(updated["missing_usage_count"]), updated
+            for row in complete_rows:
+                row_cost = (row["input_tokens"] * INPUT_PRICE + row["output_tokens"] * OUTPUT_PRICE) / 1_000_000
+                assert math.isclose(row["estimated_cost_usd"], row_cost, rel_tol=1e-10), row
+            if updated["missing_usage_count"]:
+                assert updated["missing_usage_count"] == 1, updated
+                assert updated["estimated_cost_usd"] is None and updated["cost_status"] == "未知", updated
+                assert "1 个调用缺少输入或输出 token 用量" in updated["cost_unknown_reasons"], updated
+                assert len(complete_rows) == len(rows) - 1
+                manual[model] = {"first_row_cost_usd": None, "total_cost_usd": None}
+            else:
+                first_row = rows[0]
+                first_cost = (first_row["input_tokens"] * INPUT_PRICE + first_row["output_tokens"] * OUTPUT_PRICE) / 1_000_000
+                total_cost = expected_cost(rows)
+                assert math.isclose(first_row["estimated_cost_usd"], first_cost, rel_tol=1e-10), first_row
+                assert math.isclose(updated["estimated_cost_usd"], total_cost, rel_tol=1e-10), updated
+                manual[model] = {"first_row_cost_usd": first_cost, "total_cost_usd": total_cost}
+
+        missing_usage_candidate = next(item for item in by_model.values() if item["missing_usage_count"])
+        complete_candidate = next(item for item in by_model.values() if not item["missing_usage_count"])
+        missing_model = str(missing_usage_candidate["model"])
+        complete_model = str(complete_candidate["model"])
+        assert len(by_model) == 2 and missing_model != complete_model, by_model
 
         expect(page.locator("#candidate-details .candidate-detail")).to_have_count(len(candidates))
         visible = page.locator("#candidate-rows tr")
         assert len(candidates) == visible.count()
+
+        def visible_models() -> set[str]:
+            return {
+                row.locator("td").first.locator("small").inner_text()
+                for row in page.locator("#candidate-rows tr").all()
+                if row.locator("td").first.locator("small").count()
+            }
+
+        missing_row = page.locator("#candidate-rows tr").filter(has_text=missing_model)
+        expect(missing_row).to_contain_text("未知")
+        missing_detail = page.locator("#candidate-details .candidate-detail").filter(has_text=missing_model)
+        missing_detail.locator("summary").click()
+        expect(missing_detail).to_contain_text("1 个调用缺少输入或输出 token 用量")
+        expect(missing_detail).to_contain_text("未知")
+        chart_points = page.locator("#value-chart .chart-point").evaluate_all(
+            "points => points.map(point => ({"
+            "title: point.querySelector('title')?.textContent || '', "
+            "fill: point.querySelector('circle')?.getAttribute('fill')"
+            "}))"
+        )
+        missing_chart_point = next(point for point in chart_points if missing_model in point["title"])
+        assert "未知" in missing_chart_point["title"]
+        assert "1 个调用缺少输入或输出 token 用量" in missing_chart_point["title"]
+        assert missing_chart_point["fill"] == "white", missing_chart_point
+
         score_cutoff = max(float(candidate["average_score"]) for candidate in candidates) * 100
         max_latency = max(float(candidate["avg_latency_ms"]) for candidate in candidates)
-        max_cost = max(item["total_cost_usd"] for item in manual.values())
+        min_latency = min(float(candidate["avg_latency_ms"]) for candidate in candidates)
+        min_latency_models = sum(float(candidate["avg_latency_ms"]) == min_latency for candidate in candidates)
         page.locator("#minimum-score").fill(str(score_cutoff))
+        expected_score_models = {str(candidate["model"]) for candidate in candidates
+                                 if float(candidate["average_score"]) * 100 >= score_cutoff}
+        expect(page.locator("#candidate-rows tr")).to_have_count(len(expected_score_models))
+        assert visible_models() == expected_score_models, visible_models()
+        page.locator("#minimum-score").fill("")
         page.locator("#maximum-latency").fill(str(max_latency))
-        page.locator("#maximum-budget").fill(str(max_cost))
-        expected_models = sum(float(candidate["average_score"]) * 100 >= score_cutoff
-                              and float(candidate["avg_latency_ms"]) <= max_latency
-                              and manual[candidate["model"]]["total_cost_usd"] <= max_cost
-                              for candidate in candidates)
-        expect(page.locator("#candidate-rows tr")).to_have_count(expected_models)
+        expect(page.locator("#candidate-rows tr")).to_have_count(len(candidates))
+        page.locator("#maximum-latency").fill(str(min_latency))
+        expect(page.locator("#candidate-rows tr")).to_have_count(min_latency_models)
+        expected_latency_models = {str(candidate["model"]) for candidate in candidates
+                                   if float(candidate["avg_latency_ms"]) <= min_latency}
+        assert visible_models() == expected_latency_models, visible_models()
+        page.locator("#maximum-latency").fill("")
 
+        # Use the server's exact aggregate value so the inclusive budget boundary
+        # is not shifted by Python's independently summed float rounding.
+        complete_cost = float(by_model[complete_model]["estimated_cost_usd"])
+        assert complete_cost > 0, manual
+        page.locator("#maximum-budget").fill(str(complete_cost))
+        expect(page.locator("#candidate-rows tr")).to_have_count(1)
+        assert complete_model in page.locator("#candidate-rows").inner_text()
+        assert missing_model not in page.locator("#candidate-rows").inner_text()
+        page.locator("#minimum-score").fill(str(score_cutoff))
+        expected_models = {str(candidate["model"]) for candidate in candidates
+                           if float(candidate["average_score"]) * 100 >= score_cutoff
+                           and candidate["model"] == complete_model}
+        expect(page.locator("#candidate-rows tr")).to_have_count(max(1, len(expected_models)))
+        assert visible_models() == expected_models, visible_models()
+        if not expected_models:
+            expect(page.locator("#candidate-rows")).to_contain_text("没有候选模型符合当前筛选条件")
+
+        # The minimum-score filter remains active; no candidate can fit a zero budget.
         page.locator("#maximum-budget").fill("0")
         expect(page.locator("#candidate-rows tr")).to_have_count(1)
         expect(page.locator("#candidate-rows")).to_contain_text("没有候选模型")
@@ -225,9 +310,18 @@ def check_browser(app_url: str, evaluation_id: str, candidates: list[dict[str, o
             csv_rows = list(csv.DictReader(csv_file))
         assert len(csv_rows) == len(candidates) * 3, len(csv_rows)
         assert all(row["价格口径"] == "USD / 1,000,000 tokens" for row in csv_rows), csv_rows[0]
-        assert all(row["费用状态"] == "已估算" for row in csv_rows), csv_rows[0]
+        usage_missing_csv_rows = [row for row in csv_rows if row["模型"] == missing_model]
+        complete_csv_rows = [row for row in csv_rows if row["模型"] == complete_model]
+        assert len(usage_missing_csv_rows) == len(complete_csv_rows) == 3, csv_rows
+        assert all(row["费用状态"] == "未知" and row["汇总估算费用（美元）"] == ""
+                   for row in usage_missing_csv_rows), usage_missing_csv_rows
+        missing_usage_csv_row = next(row for row in usage_missing_csv_rows if row["题目编号"] == missing_usage_candidate["rows"][0]["case_id"]
+                                     and not row["输入 token"] and not row["输出 token"])
+        assert missing_usage_csv_row["单题估算费用（美元）"] == ""
+        assert "缺少输入或输出 token 用量" in missing_usage_csv_row["费用缺失项"]
+        assert all(row["费用状态"] == "已估算" for row in complete_csv_rows), complete_csv_rows
 
-        cleared_model = str(candidates[0]["model"])
+        cleared_model = complete_model
         editor = page.locator(f'.price-editor[data-model="{cleared_model}"]')
         with page.expect_response(lambda response: response.request.method == "DELETE"
                                   and "/model-value-map/prices/" in response.url) as cleared:
@@ -237,13 +331,29 @@ def check_browser(app_url: str, evaluation_id: str, candidates: list[dict[str, o
         cleared_candidate = next(item for item in api_after_clear["candidates"] if item["model"] == cleared_model)
         assert cleared_candidate["estimated_cost_usd"] is None
         assert cleared_candidate["cost_status"] == "未知"
+        assert "未填写输入单价" in cleared_candidate["cost_unknown_reasons"]
         page.locator("#maximum-budget").fill("100")
-        expect(page.locator("#candidate-rows tr")).to_have_count(len(candidates) - 1)
+        expect(page.locator("#candidate-rows tr")).to_have_count(1)
         assert cleared_model not in page.locator("#candidate-rows").inner_text()
+        page.locator("#clear-filters").click()
+        expect(page.locator("#candidate-rows tr")).to_have_count(len(candidates))
+        assert missing_model in page.locator("#candidate-rows").inner_text()
+        with page.expect_download() as unknown_price_download:
+            page.locator("#csv-export").click()
+        unknown_price_download.value.save_as(work / "模型选型结果-缺价.csv")
+        with (work / "模型选型结果-缺价.csv").open(encoding="utf-8-sig", newline="") as csv_file:
+            unknown_price_rows = list(csv.DictReader(csv_file))
+        missing_usage_rows = [row for row in unknown_price_rows if row["模型"] == missing_model]
+        missing_price_rows = [row for row in unknown_price_rows if row["模型"] == complete_model]
+        assert all(row["费用状态"] == "未知" and row["汇总估算费用（美元）"] == ""
+                   for row in missing_usage_rows + missing_price_rows), unknown_price_rows
+        assert all("缺少输入或输出 token 用量" in row["费用缺失项"] for row in missing_usage_rows), missing_usage_rows
+        assert all("未填写输入单价" in row["费用缺失项"] and "未填写输出单价" in row["费用缺失项"]
+                   for row in missing_price_rows), missing_price_rows
         assert not page_errors, page_errors
         browser.close()
     return {"manual_costs": manual, "cleared_model": cleared_model,
-            "csv_rows": len(csv_rows), "filtered_candidates": expected_models}
+            "csv_rows": len(csv_rows), "filtered_candidates": sorted(expected_models)}
 
 
 def main() -> None:
@@ -277,7 +387,9 @@ def main() -> None:
     temporary_root.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="model-value-map-", dir=temporary_root) as temporary:
         work = Path(temporary)
-        proxy = RecordingProxy(api_base_url(), case_inputs)
+        proxy = RecordingProxy(
+            api_base_url(), case_inputs, strip_usage_model=model_a, strip_usage_case=case_ids[0]
+        )
         proxy_thread = Thread(target=proxy.serve_forever, daemon=True)
         proxy_thread.start()
         app_port = free_port()
@@ -324,6 +436,13 @@ def main() -> None:
             assert len(proxy.calls) == len(case_ids) * 2, proxy.calls
             assert all(call["status"] == 200 and call.get("usage") for call in proxy.calls), proxy.calls
             assert {call["case_id"] for call in proxy.calls} == set(case_ids), proxy.calls
+            stripped_calls = [call for call in proxy.calls if call.get("usage_stripped")]
+            assert len(stripped_calls) == 1, proxy.calls
+            stripped_call = stripped_calls[0]
+            assert stripped_call["model"] == model_a and stripped_call["case_id"] == case_ids[0], stripped_call
+            assert isinstance(stripped_call["usage"], dict)
+            assert stripped_call["usage"].get("prompt_tokens") is not None
+            assert stripped_call["usage"].get("completion_tokens") is not None
 
             map_data = request_json(f"{app_url}/api/evaluations/{result['id']}/model-value-map")
             assert len(map_data["candidates"]) == 2, map_data
@@ -332,7 +451,15 @@ def main() -> None:
                 assert candidate["avg_latency_ms"] is not None, candidate
                 for call_row in candidate["rows"]:
                     assert call_row["call_status"] == "成功" and call_row["latency_ms"] is not None, call_row
-                    assert call_row["input_tokens"] is not None and call_row["output_tokens"] is not None, call_row
+                if candidate["model"] == model_a:
+                    assert candidate["missing_usage_count"] == 1, candidate
+                    missing_row = next(row for row in candidate["rows"] if row["case_id"] == case_ids[0])
+                    assert missing_row["input_tokens"] is None and missing_row["output_tokens"] is None, missing_row
+                    assert "1 个调用缺少输入或输出 token 用量" in candidate["cost_unknown_reasons"], candidate
+                else:
+                    assert candidate["missing_usage_count"] == 0, candidate
+                    assert all(row["input_tokens"] is not None and row["output_tokens"] is not None
+                               for row in candidate["rows"]), candidate
 
             browser_result = check_browser(app_url, result["id"], map_data["candidates"], work)
             print(json.dumps({

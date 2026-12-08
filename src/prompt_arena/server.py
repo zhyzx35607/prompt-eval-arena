@@ -21,6 +21,7 @@ from prompt_eval_arena.multiturn_cases import (
     save_case as save_multiturn_case,
 )
 from prompt_eval_arena.prompt_revision import PromptRevisionStore
+from prompt_eval_arena.vision_cases import resolve_vision_models
 
 from .conversation import ConversationRunner as ScenarioConversationRunner
 from .conversation import load_scenario
@@ -87,6 +88,19 @@ def export_report(evaluation: dict[str, Any]) -> str:
     sections = []
     for case in evaluation["variants"][0]["rows"]:
         answers = []
+        case_definition = case.get("case", {})
+        image = case_definition.get("image") if isinstance(case_definition, dict) else None
+        image_preview = (
+            f"<figure><img class='case-image' src='{escape(image['data_url'], quote=True)}' "
+            f"alt='{escape(image.get('name', '评测题原图'), quote=True)}'><figcaption>原题图片</figcaption></figure>"
+            if isinstance(image, dict) and isinstance(image.get("data_url"), str) else ""
+        )
+        case_input = case.get("input")
+        question = case_input.get("text") if isinstance(case_input, dict) else case_input
+        question_block = (
+            f"<p class='question'><strong>问题</strong><br>{escape(question)}</p>"
+            if image_preview and isinstance(question, str) else ""
+        )
         for variant, indexed in zip(evaluation["variants"], rows_by_variant):
             row = indexed[case["case_id"]]
             checks = "".join(
@@ -95,10 +109,11 @@ def export_report(evaluation: dict[str, Any]) -> str:
             )
             error = f"<p class='fail'>{escape(row['error'])}</p>" if row.get("error") else ""
             prompt = f"<details><summary>渲染后的提示词</summary><pre>{escape(row['prompt'])}</pre></details>" if "prompt" in row else ""
+            answer_model = row.get("model") or variant.get("model") or evaluation.get("model", "")
             answers.append(f"<article><h3>{escape(variant['name'])} — {'通过' if row['passed'] else '未通过'}</h3>"
-                           f"<p>响应时间：{latency(row['latency_ms'])}</p>{error}"
+                           f"<p>模型：{escape(answer_model)} · 响应时间：{latency(row['latency_ms'])}</p>{error}"
                            f"<h4>实际回答</h4><pre>{escape(row['response'])}</pre><ul>{checks}</ul>{prompt}</article>")
-        sections.append(f"<section><h2>{escape(case['case_id'])}</h2><div class='comparison'>"
+        sections.append(f"<section><h2>{escape(case['case_id'])}</h2>{image_preview}{question_block}<div class='comparison'>"
                         f"<div><h4>输入</h4><pre>{escape(json.dumps(case.get('input'), ensure_ascii=False, indent=2))}</pre></div>"
                         f"<div><h4>参考答案</h4><pre>{escape(json.dumps(case.get('expected'), ensure_ascii=False, indent=2))}</pre></div></div>"
                         f"<div class='comparison'>{''.join(answers)}</div></section>")
@@ -107,6 +122,8 @@ def export_report(evaluation: dict[str, Any]) -> str:
             "table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccd3dc;padding:.6rem;text-align:left}"
             "article{border:1px solid #d8dee7;border-radius:8px;padding:1rem;min-width:0}section{margin:2rem 0}"
             "pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f5f8;padding:.8rem;border-radius:6px}"
+            ".case-image{display:block;max-width:min(100%,760px);max-height:70vh;object-fit:contain;border:1px solid #d8dee7;border-radius:8px}"
+            "figure{margin:1rem 0}figcaption{color:#687167;font-size:.85rem}.question{white-space:pre-wrap;overflow-wrap:anywhere}"
             ".comparison{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:1rem}"
             ".comparison>div{min-width:0}.pass{color:#087443}.fail{color:#b42318}li{margin:.3rem 0}summary{cursor:pointer}"
             "@media print{body{font-size:11px}article{break-inside:avoid}}</style></head>"
@@ -247,7 +264,8 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                 provider = config["provider"]
                 single_turn_count = sum(case.get("case_type") != "multiturn" for case in runner.cases)
                 self._json(200, {"model": provider.get("model", ""), "provider": provider.get("type", "openai-compatible"),
-                                 "case_count": single_turn_count, "templates": prompt_revisions.templates_with_default(load_templates(config["templates_path"]))})
+                                 "case_count": single_turn_count, "vision_models": resolve_vision_models(provider),
+                                 "templates": prompt_revisions.templates_with_default(load_templates(config["templates_path"]))})
             elif path == "/api/cases":
                 self._json(200, [case for case in runner.cases if case.get("case_type") != "multiturn"])
             elif path == "/api/multiturn-cases":

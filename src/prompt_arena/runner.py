@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from prompt_eval_arena.regression_baselines import BaselineStore, compare_evaluations
+from prompt_eval_arena.vision_cases import supports_vision, user_message, validate_image
 
 from .providers import Provider, ProviderError
 from .scoring import score_response
@@ -43,6 +44,7 @@ def load_cases(path: Path) -> list[dict[str, Any]]:
                 raise ValueError(f"Case {case['id']!r} tags must be a list of nonempty strings")
             if not isinstance(case.get("checks"), list) or not case["checks"]:
                 raise ValueError(f"Case {case['id']!r} needs at least one check")
+            validate_image(case.get("image"))
             try:
                 score_response("", case["checks"])
             except (ValueError, KeyError, TypeError, AttributeError, re.error) as error:
@@ -80,7 +82,10 @@ class EvaluationRunner:
         baseline = self.baselines.get(baseline_id_or_name)
         if baseline is None:
             raise ValueError(f"Baseline not found: {baseline_id_or_name}")
-        return self.run([variant], case_snapshots=baseline["cases"], model=model,
+        source_variant = baseline.get("evaluation", {}).get("variants", [{}])[0]
+        selected_model = model or source_variant.get("model") or baseline.get("model")
+        rerun_variant = dict(variant) | {"model": selected_model}
+        return self.run([rerun_variant], case_snapshots=baseline["cases"], model=selected_model,
                         baseline_id=baseline["id"], baseline_name=baseline["name"])
 
     def compare_baseline(self, baseline_id_or_name: str, evaluation_id: str,
@@ -191,6 +196,8 @@ class EvaluationRunner:
         if any(not isinstance(item, dict) or any(not isinstance(item.get(key), str) or not item[key].strip()
                                                for key in ("name", "template")) for item in variants):
             raise ValueError("Each prompt variant needs a name and template")
+        if any(item.get("model") is not None and not isinstance(item.get("model"), str) for item in variants):
+            raise ValueError("模型名称必须是文本")
         if len({item["name"].strip() for item in variants}) != len(variants):
             raise ValueError("Give each prompt variant a different name")
         if case_snapshots is None:
@@ -209,22 +216,41 @@ class EvaluationRunner:
             raise ValueError("Multi-turn cases must be run from the multi-turn evaluation workspace")
         if not cases:
             raise ValueError("Select at least one case")
+        for case in cases:
+            validate_image(case.get("image"))
 
         settings = dict(provider_settings or {})
         if model:
             settings["model"] = model
-        provider = Provider(self.config["provider"] | settings) if settings else self.provider
+        provider_config = self.config["provider"] | settings
+        providers = []
+        for variant in variants:
+            variant_model = variant.get("model")
+            variant_model = variant_model.strip() if isinstance(variant_model, str) else ""
+            variant_model = variant_model or provider_config.get("model")
+            selected_config = provider_config | {"model": variant_model}
+            if any(case.get("image") for case in cases) and not supports_vision(provider_config, variant_model):
+                raise ValueError(f"模型“{variant_model}”不支持图片输入，请改选视觉模型后再启动评测。")
+            providers.append(Provider(selected_config) if variant_model != provider_config.get("model") or settings else self.provider)
 
         # Resolve every placeholder before spending time or tokens on generation.
         prompts = [[render_template(variant["template"], case) for case in cases] for variant in variants]
         results = []
-        for variant, rendered in zip(variants, prompts):
+        for variant, rendered, provider in zip(variants, prompts, providers):
+            selected_model = provider.model
             rows = []
             for case, prompt in zip(cases, rendered):
+                message_prompt = prompt
+                question = case.get("input", {}).get("text") if isinstance(case.get("input"), dict) else None
+                if case.get("image") and isinstance(question, str) and question and question not in prompt:
+                    message_prompt = f"{prompt}\n\n问题：{question}"
                 row = {"case_id": case["id"], "input": case.get("input"), "expected": case.get("expected"),
-                       "tags": list(case.get("tags", [])), "case": case, "prompt": prompt}
+                       "tags": list(case.get("tags", [])), "case": case, "prompt": message_prompt,
+                       "model": selected_model}
                 try:
-                    response, latency_ms, usage = provider.generate_messages([{"role": "user", "content": prompt}])
+                    response, latency_ms, usage = provider.generate_messages([
+                        user_message(message_prompt, case.get("image"), provider.kind)
+                    ])
                 except ProviderError as error:
                     rows.append(row | {"response": "", "latency_ms": None, "input_tokens": None, "output_tokens": None,
                                        "checks": [], "passed": False, "error": str(error)})
@@ -237,19 +263,23 @@ class EvaluationRunner:
             passing = sum(row["passed"] for row in rows)
             all_checks = [check for row in rows for check in row["checks"]]
             results.append({
-                "name": variant["name"], "template": variant["template"], "rows": rows,
+                "name": variant["name"], "template": variant["template"], "model": selected_model,
+                "generation_settings": {"provider": provider.kind, "model": selected_model,
+                                        "temperature": provider.temperature}, "rows": rows,
                 "passed_cases": passing, "case_count": len(rows), "pass_rate": round(passing / len(rows), 4),
                 "check_pass_rate": round(sum(c["passed"] for c in all_checks) / sum(len(case["checks"]) for case in cases), 4),
                 "avg_latency_ms": round(sum(row["latency_ms"] for row in successful) / len(successful), 1) if successful else None,
             })
         leaderboard = sorted(
-            ({key: variant[key] for key in ("name", "passed_cases", "case_count", "pass_rate", "check_pass_rate", "avg_latency_ms")} for variant in results),
+            ({key: variant[key] for key in ("name", "model", "passed_cases", "case_count", "pass_rate", "check_pass_rate", "avg_latency_ms")} for variant in results),
             key=lambda item: (-item["pass_rate"], item["avg_latency_ms"] if item["avg_latency_ms"] is not None else float("inf")),
         )
-        evaluation = {"id": str(uuid.uuid4()), "created_at": datetime.now(timezone.utc).isoformat(), "model": provider.model,
-                      "provider": provider.kind, "temperature": provider.temperature,
-                      "generation_settings": {"provider": provider.kind, "model": provider.model,
-                                              "temperature": provider.temperature},
+        default_provider = providers[0]
+        evaluation = {"id": str(uuid.uuid4()), "created_at": datetime.now(timezone.utc).isoformat(), "model": default_provider.model,
+                      "models": list(dict.fromkeys(item["model"] for item in results)),
+                      "provider": default_provider.kind, "temperature": default_provider.temperature,
+                      "generation_settings": {"provider": default_provider.kind, "model": default_provider.model,
+                                              "temperature": default_provider.temperature},
                       "case_count": len(cases), "selected_case_ids": [case["id"] for case in cases],
                       "selected_tags": sorted({tag.strip() for tag in tags}) if tags else [], "tag_match": tag_match,
                       "score_metric": "case_pass_rate", "score_scale": "0_to_1",

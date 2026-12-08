@@ -100,8 +100,8 @@ def compare_evaluations(
     base_rate = old_passed / total if total else 0.0
     candidate_rate = new_passed / total if total else 0.0
     summary = {
-        "baseline": {"id": base_eval.get("id"), "model": base_eval.get("model", ""), "variant": base.get("name", "")},
-        "candidate": {"id": candidate_eval.get("id"), "model": candidate_eval.get("model", ""), "variant": candidate.get("name", "")},
+        "baseline": {"id": base_eval.get("id"), "model": base.get("model", base_eval.get("model", "")), "variant": base.get("name", "")},
+        "candidate": {"id": candidate_eval.get("id"), "model": candidate.get("model", candidate_eval.get("model", "")), "variant": candidate.get("name", "")},
         "total_cases": total,
         "counts": {"total": total, "regressions": counts["regression"], "improvements": counts["improvement"], "unchanged": counts["unchanged"]},
         "baseline_passed_cases": old_passed,
@@ -231,13 +231,13 @@ class BaselineStore:
             "archived_at": None,
             "source_evaluation_id": evaluation.get("id"),
             "source_variant_name": variant.get("name", ""),
-            "model": evaluation.get("model", ""),
+            "model": variant.get("model", evaluation.get("model", "")),
             "case_count": len(snapshots),
             "cases": snapshots,
             "evaluation": {
                 "id": evaluation.get("id"),
                 "created_at": evaluation.get("created_at"),
-                "model": evaluation.get("model", ""),
+                "model": variant.get("model", evaluation.get("model", "")),
                 "provider": evaluation.get("provider", ""),
                 "selected_case_ids": [case["id"] for case in snapshots],
                 "case_count": len(snapshots),

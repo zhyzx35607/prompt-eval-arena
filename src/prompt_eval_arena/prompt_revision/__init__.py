@@ -85,11 +85,12 @@ class PromptRevisionStore:
             "model": evaluation.get("model"),
             "temperature": evaluation.get("temperature", 0),
         }
+        source_generation = source.get("generation_settings") or generation
         settings = {
             key: value for key, value in {
-                "type": generation.get("provider", evaluation.get("provider")),
-                "model": generation.get("model", evaluation.get("model")),
-                "temperature": generation.get("temperature", evaluation.get("temperature", 0)),
+                "type": source_generation.get("provider", evaluation.get("provider")),
+                "model": source_generation.get("model", evaluation.get("model")),
+                "temperature": source_generation.get("temperature", evaluation.get("temperature", 0)),
             }.items() if value is not None
         }
         result = runner.run(
@@ -105,6 +106,7 @@ class PromptRevisionStore:
             new = rerun_by_id[old["case_id"]]
             comparisons.append({
                 "case_id": old["case_id"],
+                "case": new.get("case", old.get("case")),
                 "prompt": new["prompt"],
                 "response": new["response"],
                 "checks": new["checks"],

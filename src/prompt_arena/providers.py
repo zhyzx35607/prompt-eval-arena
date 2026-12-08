@@ -28,7 +28,7 @@ class Provider:
         content, latency_ms, _ = self.generate_messages([{"role": "user", "content": prompt}])
         return content, latency_ms
 
-    def generate_messages(self, messages: list[dict[str, str]], model: str | None = None) -> tuple[str, float, dict[str, int | None]]:
+    def generate_messages(self, messages: list[dict[str, Any]], model: str | None = None) -> tuple[str, float, dict[str, int | None]]:
         """Send a chat history and return its answer, measured latency, and reported token counts."""
         started = time.perf_counter()
         selected_model = model or self.model

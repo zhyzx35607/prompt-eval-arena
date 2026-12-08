@@ -59,7 +59,7 @@
       </div>
       <div class="setup-grid">
         <div class="case-column">
-          <div class="field-head"><label>评测案例</label><button class="text-button" id="toggle-cases" type="button">全选</button></div>
+          <div class="field-head"><label>评测案例</label><div class="field-actions"><button class="text-button" id="new-case" type="button">＋ 新建案例</button><button class="text-button" id="toggle-cases" type="button">全选</button></div></div>
           <div class="tag-filter-wrap"><span class="filter-label">按标签筛选</span><div id="tag-filter" class="tag-filter" aria-label="按标签筛选案例"></div></div>
           <div class="case-list" id="case-list" aria-live="polite"><div class="loading-line">正在加载案例…</div></div>
           <p class="field-hint" id="case-selection-hint">选择要纳入本次评测的案例。</p>
@@ -67,6 +67,7 @@
         <div class="prompt-column">
           <div class="field-head"><label>提示词版本</label><button class="text-button" id="add-variant" type="button">＋ 添加版本</button></div>
           <div id="variants" class="variants"></div>
+          <p class="field-hint" id="vision-model-help">每个版本可指定模型。图片题只会发送给支持图片输入的视觉模型。</p>
           <div class="run-row"><span class="run-note">所有提示词版本都会使用相同的已选案例进行评测。</span><button class="primary-button" id="run-button" type="button"><span class="button-icon">▶</span> 开始对比评测</button></div>
         </div>
       </div>
@@ -192,13 +193,21 @@
       <div class="editor-grid">
         <label>案例名称<input id="editor-name" maxlength="120" placeholder="为这个案例命名"></label>
         <label>标签<input id="editor-tags" placeholder="例如：回归、发票（用逗号分隔）"></label>
-        <label class="wide">输入预览与编辑<textarea id="editor-input" rows="6" spellcheck="false"></textarea></label>
+        <label class="wide">问题<textarea id="editor-question" rows="3" placeholder="例如：图表中哪个季度的销售额最高？" spellcheck="false"></textarea></label>
+        <details class="wide editor-raw-input"><summary>编辑完整输入数据</summary><textarea id="editor-input" rows="6" spellcheck="false"></textarea></details>
+        <div class="wide editor-image-field">
+          <label for="editor-image">图片（PNG、JPEG 或 WebP，最大 8 MiB）</label>
+          <input id="editor-image" type="file" accept="image/png,image/jpeg,image/webp">
+          <div id="editor-image-preview-wrap" class="editor-image-preview-wrap" hidden><img id="editor-image-preview" alt="评测题图片预览"><button id="remove-editor-image" class="text-button" type="button">移除图片</button></div>
+        </div>
         <label class="wide">预期答案<textarea id="editor-expected" rows="6" spellcheck="false"></textarea></label>
         <label>评分检查项<select id="editor-check-type"><option value="exact">完全匹配</option><option value="contains">包含文本</option><option value="regex">正则表达式</option><option value="json_parse">有效 JSON</option></select></label>
         <label id="editor-check-value-wrap">检查值<input id="editor-check-value" placeholder="预期文本或正则表达式"></label>
       </div>
       <div class="editor-footer"><span class="editor-message" id="editor-message"></span><button class="primary-button" id="save-case" type="button">保存案例</button></div>
     </section>
+
+    <dialog id="image-viewer" class="image-viewer"><form method="dialog"><button class="text-button" aria-label="关闭图片预览">关闭</button></form><img id="image-viewer-content" alt="评测题原图"></dialog>
 
     <section class="results-section" id="results-section" hidden>
       <div class="section-head results-heading">

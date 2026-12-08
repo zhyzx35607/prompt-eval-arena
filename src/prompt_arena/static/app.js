@@ -30,7 +30,7 @@ function caseLabel(item) {
 }
 
 function casePreview(item) {
-  const text = typeof item.input === 'string' ? item.input : JSON.stringify(item.input ?? {});
+  const text = typeof item.input === 'string' ? item.input : typeof item.input?.text === 'string' ? item.input.text : JSON.stringify(item.input ?? {});
   return text.replace(/\s+/g, ' ').slice(0, 76);
 }
 
@@ -103,6 +103,7 @@ function saveDraft() {
     name: card.querySelector('.variant-name').value.trim(),
     template: card.querySelector('.variant-prompt').value,
     templateName: card.querySelector('.template-select').value,
+    model: card.querySelector('.variant-model').value.trim(),
   }));
   localStorage.setItem(draftKey, JSON.stringify(state.variants));
   refreshBaselineControls();
@@ -150,7 +151,7 @@ function renderCases() {
   list.innerHTML = visible.map((item) => `
     <div class="case-option">
       <input id="case-${escapeHTML(item.id)}" type="checkbox" value="${escapeHTML(item.id)}" ${state.selected.has(item.id) ? 'checked' : ''}>
-      <label for="case-${escapeHTML(item.id)}" class="case-option-copy"><strong>${escapeHTML(caseLabel(item))}</strong><small>${escapeHTML(casePreview(item))}</small>${item.tags?.length ? `<span class="case-tags">${item.tags.map((tag) => `<span class="tag-chip">${escapeHTML(tag)}</span>`).join('')}</span>` : ''}</label>
+      <label for="case-${escapeHTML(item.id)}" class="case-option-copy"><strong>${escapeHTML(caseLabel(item))}${item.image ? ' · 图片题' : ''}</strong><small>${escapeHTML(casePreview(item))}</small>${item.tags?.length ? `<span class="case-tags">${item.tags.map((tag) => `<span class="tag-chip">${escapeHTML(tag)}</span>`).join('')}</span>` : ''}</label>
       <button class="edit-case text-button" type="button" data-case-id="${escapeHTML(item.id)}">编辑</button>
     </div>`).join('');
   list.querySelectorAll('input[type="checkbox"]').forEach((input) => input.addEventListener('change', () => {
@@ -391,6 +392,7 @@ function renderVariants(variants = state.variants) {
     const choices = ['<option value="">自定义提示词</option>', ...state.templates.map((item) => `<option value="${escapeHTML(item.name)}" ${variant.templateName === item.name ? 'selected' : ''}>${escapeHTML(item.name)}</option>`)].join('');
     return `<article class="variant-card">
       <div class="variant-top"><span class="variant-index">${String(index + 1).padStart(2, '0')}</span><input class="variant-name" aria-label="版本 ${index + 1} 名称" maxlength="80" value="${escapeHTML(variant.name || `版本 ${index + 1}`)}"><button class="remove-variant" type="button" aria-label="移除版本" title="移除版本">×</button></div>
+      <label class="variant-model-label">模型 <input class="variant-model" aria-label="版本 ${index + 1} 使用的模型" value="${escapeHTML(variant.model || '')}" placeholder="默认：${escapeHTML(state.config.model || '配置模型')}"></label>
       <label class="template-label">可复用模板 <select class="template-select" aria-label="选择可复用模板">${choices}</select></label>
       <textarea class="variant-prompt" aria-label="提示词模板" spellcheck="false">${escapeHTML(variant.template || '')}</textarea>
       <p class="prompt-hint">使用 <code>{{input.text}}</code> 插入案例内容。</p>
@@ -747,10 +749,10 @@ function renderLeaderboard(result) {
     const latencyB = b.avg_latency_ms == null ? Infinity : Number(b.avg_latency_ms);
     return passB - passA || latencyA - latencyB;
   });
-  $('#leaderboard').innerHTML = `<div class="leaderboard-head"><span>提示词</span><span>通过率</span><span class="latency">平均耗时</span></div>${leaderboard.map((item, index) => {
+  $('#leaderboard').innerHTML = `<div class="leaderboard-head"><span>提示词 / 模型</span><span>通过率</span><span class="latency">平均耗时</span></div>${leaderboard.map((item, index) => {
     const rate = Number(item.pass_rate ?? (item.case_count ? item.passed_cases / item.case_count : 0));
     const percent = rate <= 1 ? rate * 100 : rate;
-    return `<div class="leader-row ${index === 0 ? 'winner' : ''}"><div class="leader-name"><span class="rank">${index === 0 ? '★' : index + 1}</span><strong title="${escapeHTML(item.name)}">${escapeHTML(item.name)}</strong></div><div class="score-wrap"><div class="score-track"><div class="score-fill" style="width:${Math.max(0, Math.min(100, percent))}%"></div></div><span class="score">${displayRate(rate)}</span></div><span class="latency">${displayLatency(item.avg_latency_ms)}</span></div>`;
+    return `<div class="leader-row ${index === 0 ? 'winner' : ''}"><div class="leader-name"><span class="rank">${index === 0 ? '★' : index + 1}</span><span><strong title="${escapeHTML(item.name)}">${escapeHTML(item.name)}</strong><small class="leader-model">${escapeHTML(item.model || result.model || state.config.model || '已配置模型')}</small></span></div><div class="score-wrap"><div class="score-track"><div class="score-fill" style="width:${Math.max(0, Math.min(100, percent))}%"></div></div><span class="score">${displayRate(rate)}</span></div><span class="latency">${displayLatency(item.avg_latency_ms)}</span></div>`;
   }).join('')}`;
 }
 
@@ -938,8 +940,10 @@ function renderAnswers() {
   const caseData = findCase($('#inspect-case').value);
   const caseRow = rowsByVariant.find(({ row }) => row)?.row;
   const caseInput = caseRow?.input ?? caseData?.input;
+  const image = caseRow?.case?.image || caseRow?.image || caseData?.image;
+  const question = typeof caseInput === 'string' ? caseInput : caseInput?.text;
   const expected = caseRow?.expected ?? caseData?.expected;
-  $('#inspect-context').innerHTML = (caseInput !== undefined || expected !== undefined) ? `
+  $('#inspect-context').innerHTML = (image || question || caseInput !== undefined || expected !== undefined) ? `${image ? `<section class="visual-question-context"><strong>题目图片</strong><button class="case-image-open" type="button" aria-label="放大查看原图"><img class="case-image" src="${escapeHTML(image.data_url)}" alt="${escapeHTML(image.name || '评测题原图')}"><span>点击放大查看原图</span></button>${question ? `<p class="visual-question"><strong>问题</strong>${escapeHTML(question)}</p>` : ''}</section>` : question ? `<p class="visual-question"><strong>问题</strong>${escapeHTML(question)}</p>` : ''}
     <details class="case-context">
       <summary>显示完整案例输入和预期输出</summary>
       <div class="context-grid">
@@ -953,7 +957,7 @@ function renderAnswers() {
     const checks = (row.checks || []).map((check) => `<div class="check-line ${check.passed ? 'pass' : 'fail'}"><span class="check-mark">${check.passed ? '✓' : '×'}</span><span>${escapeHTML(checkTypeLabel(check.type))}${check.detail ? `<span class="check-detail"> — ${escapeHTML(check.detail)}</span>` : ''}</span></div>`).join('');
     return `<article class="answer-card ${passed ? 'pass' : 'fail'}">
       <div class="answer-head"><strong title="${escapeHTML(variant.name)}">${escapeHTML(variant.name)}</strong><div class="answer-actions"><span class="status-pill ${passed ? 'pass' : 'fail'}">${passed ? '✓ 通过' : '× 未通过'}</span><button class="add-case-button" type="button" data-variant="${escapeHTML(variant.name)}" data-case-id="${escapeHTML(row.case_id)}" ${row.error || !row.response ? 'disabled title="没有可保存的模型回答"' : ''}>＋ 加入数据集</button></div></div>
-      <div class="answer-meta"><span>模型回答</span><span>${displayLatency(row.latency_ms)}</span></div>
+      <div class="answer-meta"><span>模型：${escapeHTML(row.model || variant.model || state.result.model || state.config.model || '已配置模型')}</span><span>${displayLatency(row.latency_ms)}</span></div>
       <pre class="response">${escapeHTML(row.response || row.error || '（空回答）')}</pre>
       <div class="checks">${checks}</div>
       ${row.prompt !== undefined ? `<details class="case-context"><summary>实际发送的提示词</summary><pre class="response">${escapeHTML(row.prompt)}</pre></details>` : ''}
@@ -963,6 +967,12 @@ function renderAnswers() {
     const variant = button.dataset.variant;
     const row = (state.result.variants || []).find((item) => item.name === variant)?.rows.find((item) => item.case_id === button.dataset.caseId);
     if (row) createCaseFromResult(variant, row);
+  }));
+  $('#inspect-context').querySelectorAll('.case-image-open').forEach((button) => button.addEventListener('click', () => {
+    const source = button.querySelector('img')?.src;
+    if (!source) return;
+    $('#image-viewer-content').src = source;
+    $('#image-viewer').showModal();
   }));
 }
 
@@ -984,21 +994,60 @@ function openCaseEditor(item, isNew) {
   const check = checks[0] || { type: 'exact', value: typeof item.expected === 'string' ? item.expected : JSON.stringify(item.expected ?? '') };
   const kind = String(check.type || 'exact').toLowerCase().replace('-', '_');
   const kindForUI = ['json', 'valid_json', 'json_parse'].includes(kind) ? 'json_parse' : ['regex'].includes(kind) ? 'regex' : kind === 'contains' ? 'contains' : 'exact';
-  $('#editor-title').textContent = isNew ? '将回答加入数据集' : '编辑评测案例';
-  $('#editor-name').value = item.name || item.title || (isNew ? `${item.source?.case_id || '回答'} — ${item.source?.variant || '已保存答案'}` : item.id);
+  $('#editor-title').textContent = isNew ? '新建评测案例' : '编辑评测案例';
+  $('#editor-name').value = item.name || item.title || (isNew ? item.source ? `${item.source.case_id || '回答'} — ${item.source.variant || '已保存答案'}` : '图片题' : item.id);
   $('#editor-tags').value = (item.tags || []).join(', ');
   $('#editor-input').value = textOf(item.input);
+  $('#editor-question').value = typeof item.input === 'string' ? item.input : typeof item.input?.text === 'string' ? item.input.text : '';
+  $('#editor-image').value = '';
+  renderEditorImage();
   $('#editor-expected').value = textOf(item.expected);
   $('#editor-check-type').value = kindForUI;
   const checkValue = kindForUI === 'regex' ? (check.pattern || '') : (check.expected ?? check.value ?? (typeof item.expected === 'string' ? item.expected : JSON.stringify(item.expected ?? '')));
   $('#editor-check-value').value = typeof checkValue === 'string' ? checkValue : JSON.stringify(checkValue);
   $('#editor-check-value-wrap').hidden = kindForUI === 'json_parse';
   const source = item.source;
-  $('#editor-source').innerHTML = source ? `来源于原始已保存评测中的 <a href="/#evaluation=${encodeURIComponent(source.evaluation_id)}&case_id=${encodeURIComponent(source.case_id)}">${escapeHTML(source.variant)} · ${escapeHTML(source.case_id)}</a>。原回答不会更改。` : '保存前可编辑输入、预期答案和评分检查项。';
+  $('#editor-source').innerHTML = source ? `来源于原始已保存评测中的 <a href="/#evaluation=${encodeURIComponent(source.evaluation_id)}&case_id=${encodeURIComponent(source.case_id)}">${escapeHTML(source.variant)} · ${escapeHTML(source.case_id)}</a>。原回答不会更改。` : '编辑问题、参考答案和评分检查项，也可以附上图片。';
   $('#editor-message').textContent = '';
   $('#save-case').textContent = isNew ? '保存案例' : '更新案例';
   $('#case-editor').hidden = false;
   $('#case-editor').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function renderEditorImage() {
+  const image = state.editingCase?.image;
+  const wrap = $('#editor-image-preview-wrap');
+  wrap.hidden = !image?.data_url;
+  if (image?.data_url) {
+    $('#editor-image-preview').src = image.data_url;
+    $('#editor-image-preview').alt = image.name || '评测题图片预览';
+  } else {
+    $('#editor-image-preview').removeAttribute('src');
+  }
+}
+
+async function chooseEditorImage(file) {
+  if (!file) return;
+  const allowedTypes = new Set(['image/png', 'image/jpeg', 'image/webp']);
+  if (!allowedTypes.has(file.type)) {
+    $('#editor-message').textContent = '请选择 PNG、JPEG 或 WebP 图片。';
+    $('#editor-image').value = '';
+    return;
+  }
+  if (file.size > 8 * 1024 * 1024) {
+    $('#editor-message').textContent = '图片大小不能超过 8 MiB。';
+    $('#editor-image').value = '';
+    return;
+  }
+  const dataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.addEventListener('load', () => resolve(reader.result));
+    reader.addEventListener('error', () => reject(new Error('无法读取所选图片。')));
+    reader.readAsDataURL(file);
+  });
+  state.editingCase.image = { name: file.name, mime_type: file.type, data_url: dataUrl };
+  $('#editor-message').textContent = '';
+  renderEditorImage();
 }
 
 async function createCaseFromResult(variantName, row) {
@@ -1021,7 +1070,16 @@ async function saveCase() {
     ...item,
     name: $('#editor-name').value.trim() || item.id,
     tags: [...new Set($('#editor-tags').value.split(',').map((tag) => tag.trim()).filter(Boolean))],
-    input: parseEditorValue($('#editor-input').value, item.input),
+    input: (() => {
+      const input = parseEditorValue($('#editor-input').value, item.input);
+      const question = $('#editor-question').value;
+      if (input && typeof input === 'object' && !Array.isArray(input)) {
+        return Object.hasOwn(item.input || {}, 'text') || question || state.editorIsNew
+          ? { ...input, text: question }
+          : input;
+      }
+      return typeof item.input === 'string' || question || state.editorIsNew ? question : input;
+    })(),
     expected: parseEditorValue($('#editor-expected').value, item.expected),
     checks,
   };
@@ -1912,6 +1970,10 @@ async function load() {
     $('#provider-label').textContent = providerName || '评测服务已连接';
     const datasetBadge = state.datasetId ? ' · 已载入复盘数据集' : '';
     $('#config-summary').innerHTML = `<span class="config-badge">${escapeHTML(config.provider || '服务提供方')} / ${escapeHTML(config.model || '模型')}${escapeHTML(datasetBadge)}</span>`;
+    $('#vision-model-help').textContent = Array.isArray(config.vision_models) && config.vision_models.length
+      ? `图片题支持以下视觉模型：${config.vision_models.join('、')}。可在各提示词版本中指定模型。`
+      : '可为每个版本指定模型。图片题需要配置支持图片输入的视觉模型。';
+    $('#new-case').hidden = Boolean(state.datasetId);
     renderCases();
     renderSavedEvaluations();
     renderSweepSavedEvaluations();
@@ -2138,7 +2200,28 @@ $('#add-conversation-turn').addEventListener('click', () => {
 $('#run-conversation')?.addEventListener('click', runConversation);
 
 $('#close-editor').addEventListener('click', () => { $('#case-editor').hidden = true; });
+$('#new-case').addEventListener('click', () => {
+  const id = `vision-${crypto.randomUUID()}`;
+  openCaseEditor({
+    id,
+    name: '',
+    input: { text: '' },
+    expected: '',
+    checks: [{ type: 'exact', value: '' }],
+    tags: [],
+  }, true);
+});
 $('#save-case').addEventListener('click', saveCase);
+$('#editor-image').addEventListener('change', (event) => {
+  chooseEditorImage(event.target.files?.[0]).catch((error) => {
+    $('#editor-message').textContent = error.message;
+  });
+});
+$('#remove-editor-image').addEventListener('click', () => {
+  if (state.editingCase) delete state.editingCase.image;
+  $('#editor-image').value = '';
+  renderEditorImage();
+});
 $('#editor-check-type').addEventListener('change', () => {
   $('#editor-check-value-wrap').hidden = $('#editor-check-type').value === 'json_parse';
 });
@@ -2169,16 +2252,31 @@ $('#run-button').addEventListener('click', async () => {
   $('#setup-error').hidden = true;
   const cards = [...document.querySelectorAll('.variant-card')];
   const variants = cards.map((card) => ({ name: card.querySelector('.variant-name').value.trim(), template: card.querySelector('.variant-prompt').value.trim() }));
+  variants.forEach((variant, index) => {
+    variant.model = cards[index].querySelector('.variant-model').value.trim();
+  });
   const selectedIds = state.cases.filter((item) => state.selected.has(item.id) && matchesTagFilter(item)).map((item) => item.id);
   if (selectedIds.length === 0) return showError('请在当前标签筛选结果中至少选择一个案例，再开始评测。');
   if (variants.length < 2) return showError('请至少添加两个提示词版本进行比较。');
   if (variants.some((item) => !item.name || !item.template)) return showError('每个版本都需要填写名称和提示词模板。');
+  const selectedImages = state.cases.filter((item) => selectedIds.includes(item.id) && item.image);
+  if (selectedImages.length) {
+    const allowedModels = new Set((state.config.vision_models || []).map((model) => String(model).trim()));
+    const unsupported = variants.map((variant) => variant.model || state.config.model).filter((model) => !allowedModels.has(String(model || '').trim()));
+    if (unsupported.length) {
+      const unique = [...new Set(unsupported)];
+      return showError(`所选图片题需要视觉模型。以下模型不支持图片输入：${unique.join('、') || '未配置模型'}。请修改对应版本的模型，或联系管理员配置视觉模型。`);
+    }
+  }
   saveDraft();
   $('#run-button').disabled = true;
   $('#progress-wrap').hidden = false;
   $('#progress-label').textContent = `正在运行 ${variants.length} 个提示词版本，共 ${selectedIds.length} 个案例。正在等待模型实际回答…`;
   try {
     const request = { variants, case_ids: selectedIds };
+    variants.forEach((variant, index) => {
+      if (!variant.model) delete variant.model;
+    });
     if (state.datasetId) request.dataset_id = state.datasetId;
     if (state.tagFilter.size && !state.datasetId) request.tags = [...state.tagFilter];
     const result = await api('/api/evaluations', { method: 'POST', body: JSON.stringify(request) });

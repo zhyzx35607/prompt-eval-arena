@@ -92,6 +92,8 @@ def clone_result_case(evaluation: dict[str, Any], evaluation_id: str, variant_na
     return {
         "id": f"response-{uuid.uuid4().hex[:12]}",
         "input": copy.deepcopy(row.get("input")),
+        **({"image": copy.deepcopy(row["case"]["image"])}
+           if isinstance(row.get("case"), dict) and row["case"].get("image") else {}),
         "expected": response,
         "checks": [{"type": "exact", "expected": response}],
         "tags": tags,

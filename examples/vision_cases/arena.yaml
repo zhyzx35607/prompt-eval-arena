@@ -1,0 +1,18 @@
+cases: examples/vision_cases/cases.jsonl
+templates_dir: examples/vision_cases/templates
+storage_dir: .prompt-arena/vision-cases
+
+provider:
+  type: openai-compatible
+  base_url: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+  model: ${OPENAI_MODEL:-gpt-6.2-sol}
+  api_key: ${OPENAI_API_KEY}
+  vision_models:
+    - gpt-6.2-sol
+    - gpt-6.2-astra
+  temperature: 0
+  timeout: 120
+
+server:
+  host: 127.0.0.1
+  port: 8000

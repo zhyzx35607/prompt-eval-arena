@@ -82,6 +82,32 @@ Ollama 示例支持 `PROMPT_ARENA_PROVIDER`、`PROMPT_ARENA_BASE_URL`、`PROMPT_
 
 使用其他数据集时，复制 `examples/ollama.yaml`，将 `cases` 指向 JSONL 文件，并将 `templates_dir` 指向模板目录。相对路径以启动 Prompt Arena 时所在目录为基准。默认结果以 JSON 保存到 `.prompt-arena/results`，HTML 报告为自包含文件。
 
+## 图片题与视觉模型对比
+
+在“提示词评测”页点击“新建案例”，填写问题、预期答案和评分检查项，并选择 PNG、JPEG 或 WebP 图片。图片会预览并与案例一起写入 JSONL 数据集，编辑时可以更换或移除；每题最多一张图片，文件上限为 8 MiB。问题写入案例的 `input.text`，可在提示词中通过 `{{input.text}}` 引用。
+
+图片题会附带原图和提示词一起发送给模型。OpenAI 兼容服务通过 `image_url` 传图，Ollama 通过 `images` 传图。部署使用自定义模型名时，在配置文件的 `provider` 下设置图片模型白名单，模型名需要与服务中的名称完全一致：
+
+```yaml
+provider:
+  type: openai-compatible
+  base_url: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+  api_key: ${OPENAI_API_KEY}
+  model: ${OPENAI_MODEL:-gpt-4o}
+  vision_models:
+    - gpt-4o
+    - gpt-4.1
+```
+
+标准模型名和 Prompt Arena 内置的获准模型可直接识别。自定义部署则应列出真实支持图片输入的模型；未列出的模型无法对图片题启动评测。为每个提示词版本填写模型名称，即可在一次实验中比较多个视觉模型。评测会保留各版本的模型、题目图片和回答，重新打开结果仍可查看原图；导出的独立 HTML 报告也包含图片和问题。
+
+要验证本地图片上传和真实视觉模型请求，可设置 `OPENAI_API_KEY`，按服务需要设置 `OPENAI_BASE_URL`，并运行仓库附带的视觉题冒烟脚本。脚本通过工作台上传图片、比较配置的视觉模型并检查实际请求携带原图，最终重新打开保存的题目及答案：
+
+```sh
+PLAYWRIGHT_BROWSERS_PATH=.prompt-arena/playwright-browsers UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run --with playwright python -m playwright install chromium --only-shell
+PLAYWRIGHT_BROWSERS_PATH=.prompt-arena/playwright-browsers UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run --with playwright python scripts/smoke_vision_cases.py --config examples/vision_cases/arena.yaml
+```
+
 ## 跨轮对话评测
 
 对话评测让多个候选提示词共享相同的用户轮次，同时为每个候选保留独立的系统提示词和助手历史。JSON 文件包含 `turns` 和 `candidates`，每一轮可以使用与常规案例相同的 `exact`、`contains`、`regex` 或 `json_parse` 检查。内置的[偏好与更正示例](examples/conversation_runs/preference_correction.json)会检查提示词能否记住“喜欢安静的早晨”，并遵循用户之后对时间的更正。

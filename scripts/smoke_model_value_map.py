@@ -1,6 +1,5 @@
 """用真实 OpenAI 兼容模型验证模型选型页面和费用估算。"""
 
-import argparse
 import csv
 import json
 import math
@@ -23,6 +22,9 @@ ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE_DIR = ROOT / "examples" / "model_value_map"
 INPUT_PRICE = 0.25
 OUTPUT_PRICE = 1.25
+sys.path.insert(0, str(ROOT / "src"))
+
+from prompt_arena.cli import ChineseArgumentParser
 
 
 def free_port() -> int:
@@ -233,7 +235,10 @@ def check_browser(app_url: str, evaluation_id: str, candidates: list[dict[str, o
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="用真实模型服务验证模型选型页面、费用估算、筛选和 CSV 导出。")
+    parser = ChineseArgumentParser(
+        prog="smoke_model_value_map",
+        description="用真实模型服务验证模型选型页面、费用估算、筛选和 CSV 导出。",
+    )
     parser.add_argument("--model-a", help="第一个真实模型，默认使用服务模型列表中的首个模型。")
     parser.add_argument("--model-b", help="第二个真实模型，默认使用服务模型列表中的另一个模型。")
     parser.add_argument("--timeout", type=int, default=180, help="单次模型调用的最长等待秒数。")
@@ -256,7 +261,9 @@ def main() -> None:
     case_inputs = {case["id"]: case["input"]["text"] for case in cases}
     template = (EXAMPLE_DIR / "extract_fields_zh.txt").read_text(encoding="utf-8").strip()
 
-    with TemporaryDirectory(prefix="model-value-map-", dir=ROOT / ".prompt-arena") as temporary:
+    temporary_root = ROOT / ".prompt-arena"
+    temporary_root.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix="model-value-map-", dir=temporary_root) as temporary:
         work = Path(temporary)
         proxy = RecordingProxy(api_base_url(), case_inputs)
         proxy_thread = Thread(target=proxy.serve_forever, daemon=True)

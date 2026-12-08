@@ -64,3 +64,29 @@ def test_blind_review_smoke_invalid_argument_is_simplified_chinese():
     assert "错误：" in result.stderr
     assert "整数值无效" in result.stderr
     assert "usage:" not in result.stderr
+
+
+def test_model_value_map_smoke_help_and_argument_errors_are_simplified_chinese():
+    script = Path(__file__).resolve().parents[1] / "scripts" / "smoke_model_value_map.py"
+    help_result = subprocess.run(
+        [sys.executable, str(script), "--help"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "用法：" in help_result.stdout
+    assert "选项：" in help_result.stdout
+    assert "显示此帮助信息并退出" in help_result.stdout
+    assert "真实模型服务" in help_result.stdout
+    assert "usage:" not in help_result.stdout
+
+    error_result = subprocess.run(
+        [sys.executable, str(script), "--timeout", "非数字"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert error_result.returncode == 2
+    assert "用法：" in error_result.stderr
+    assert "整数值无效" in error_result.stderr
+    assert "usage:" not in error_result.stderr

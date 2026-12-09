@@ -225,7 +225,7 @@
     const button = byId('run-import-button');
     button.disabled = true;
     byId('import-progress').hidden = false;
-    byId('import-result').hidden = true;
+    byId('import-results').hidden = true;
     try {
       const response = await api('/api/dataset-import', { method: 'POST', body: JSON.stringify(request) });
       const evaluation = response.evaluation || response;

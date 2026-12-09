@@ -10,5 +10,6 @@ dist/
 examples/blind_judging/.blind-judging/
 .worktrees/
 .verification-*/
+.tmp/
 artifacts/budget-picker-runs/
 node_modules/

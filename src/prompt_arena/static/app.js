@@ -2336,4 +2336,10 @@ $('#run-button').addEventListener('click', async () => {
   }
 });
 
+window.addEventListener('hashchange', () => {
+  const params = new URLSearchParams(location.hash.replace(/^#/, ''));
+  const evaluationId = params.get('evaluation');
+  if (evaluationId) openEvaluation(evaluationId, params.get('case_id') || '');
+});
+
 load();

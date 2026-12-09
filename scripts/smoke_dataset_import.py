@@ -142,7 +142,7 @@ def main() -> int:
                 case_id = row["case_id"]
                 page.locator("#inspect-case").select_option(case_id)
                 expect(page.locator("#answer-grid .answer-card")).to_have_count(1)
-                expect(page.locator("#answer-grid .response")).to_have_text(row["response"])
+                expect(page.locator("#answer-grid .answer-card > pre.response")).to_have_text(row["response"])
                 expect(page.locator("#inspect-context .visual-question")).to_contain_text(row["input"]["text"])
                 page.locator("#inspect-context summary").click()
                 context = page.locator("#inspect-context .context-grid").inner_text()

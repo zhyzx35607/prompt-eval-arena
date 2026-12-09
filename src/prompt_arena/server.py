@@ -32,6 +32,8 @@ from prompt_eval_arena.answer_variation import (
     export_csv as export_answer_variation_csv,
     export_json as export_answer_variation_json,
 )
+from prompt_eval_arena.regression_report import build_report as build_regression_report
+from prompt_eval_arena.regression_report import render_csv as render_regression_csv
 
 from .conversation import ConversationRunner as ScenarioConversationRunner
 from .conversation import load_scenario
@@ -364,6 +366,58 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     self._json(404, {"error": "找不到提示词改写结果"})
             elif path == "/api/evaluations":
                 self._json(200, runner.list_evaluations())
+            elif path == "/api/regression-report/evaluations":
+                summaries = []
+                for evaluation in runner.list_saved_evaluations():
+                    variants = evaluation.get("variants", [])
+                    if not isinstance(variants, list) or not variants:
+                        continue
+                    summaries.append({
+                        "id": evaluation.get("id"),
+                        "created_at": evaluation.get("created_at", ""),
+                        "model": evaluation.get("model", ""),
+                        "case_count": evaluation.get("case_count", 0),
+                        "variants": [
+                            {
+                                "name": variant.get("name", ""),
+                                "model": variant.get("model", evaluation.get("model", "")),
+                                "case_count": variant.get("case_count", len(variant.get("rows", []))),
+                                "pass_rate": variant.get("pass_rate", 0),
+                            }
+                            for variant in variants if isinstance(variant, dict)
+                        ],
+                    })
+                self._json(200, summaries)
+            elif path.startswith("/api/regression-report/"):
+                route = path.removeprefix("/api/regression-report/").strip("/")
+                is_export = route.endswith("/export.csv")
+                if is_export:
+                    route = route.removesuffix("/export.csv").strip("/")
+                evaluation_ids = route.split("/")
+                if len(evaluation_ids) != 2 or any(not item for item in evaluation_ids):
+                    self._json(404, {"error": "请提供基线和候选评测编号"})
+                    return
+                baseline = runner.get_evaluation(evaluation_ids[0])
+                candidate = runner.get_evaluation(evaluation_ids[1])
+                if baseline is None or candidate is None:
+                    self._json(404, {"error": "找不到基线或候选评测"})
+                    return
+                query = parse_qs(parsed.query, keep_blank_values=True)
+                baseline_variant = query.get("baseline_variant", [None])[-1] or None
+                candidate_variant = query.get("candidate_variant", [None])[-1] or None
+                try:
+                    report = build_regression_report(baseline, candidate, baseline_variant, candidate_variant)
+                    if is_export:
+                        regressions_value = query.get("regressions_only", ["false"])[-1]
+                        if regressions_value not in {"true", "false"}:
+                            raise ValueError("退步样本筛选参数无效")
+                        body = render_regression_csv(report, regressions_only=regressions_value == "true").encode("utf-8-sig")
+                        filename = f"regression-report-{evaluation_ids[0]}-{evaluation_ids[1]}.csv"
+                        self._send(200, body, "text/csv; charset=utf-8", filename)
+                    else:
+                        self._json(200, report)
+                except (ValueError, StopIteration) as error:
+                    self._json(400, {"error": str(error) or "请选择有效的提示词版本"})
             elif path.startswith("/api/review-board/evaluations/"):
                 route = path.removeprefix("/api/review-board/evaluations/").strip("/")
                 is_export = route.endswith("/export.csv")

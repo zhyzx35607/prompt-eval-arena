@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>版本对比 — Prompt Arena</title>
+  <link rel="stylesheet" href="/regression-report.css">
+  <script src="/regression-report.js" defer></script>
+</head>
+<body>
+  <header class="report-topbar">
+    <a href="/" class="brand"><span class="brand-mark">P</span><span>prompt arena</span></a>
+    <nav aria-label="主导航"><a href="/">提示词评测</a><a href="/review-board.html">并排审阅</a></nav>
+  </header>
+  <main class="page">
+    <section class="intro">
+      <p class="eyebrow">提示词版本评估</p>
+      <h1>对比两次评测，定位退步样本</h1>
+      <p>选择已保存的基线和候选评测，查看总体评分变化，并逐条检查回答差异。</p>
+    </section>
+
+    <section class="panel selection" aria-labelledby="selection-title">
+      <div class="section-title"><div><p class="eyebrow">01 / 选择实验</p><h2 id="selection-title">基线与候选版本</h2></div><span id="evaluation-count" class="subtle"></span></div>
+      <div class="run-grid">
+        <fieldset>
+          <legend>基线评测</legend>
+          <label for="baseline-evaluation">实验</label>
+          <select id="baseline-evaluation" aria-label="选择基线评测"><option value="">正在加载已保存的评测…</option></select>
+          <label for="baseline-variant">提示词版本</label>
+          <select id="baseline-variant" aria-label="选择基线提示词版本" disabled></select>
+        </fieldset>
+        <fieldset>
+          <legend>候选评测</legend>
+          <label for="candidate-evaluation">实验</label>
+          <select id="candidate-evaluation" aria-label="选择候选评测"><option value="">正在加载已保存的评测…</option></select>
+          <label for="candidate-variant">提示词版本</label>
+          <select id="candidate-variant" aria-label="选择候选提示词版本" disabled></select>
+        </fieldset>
+      </div>
+      <div class="selection-actions">
+        <p id="page-status" class="status" role="status" aria-live="polite">正在读取已保存的评测…</p>
+        <button id="compare-button" class="primary" type="button" disabled>开始对比</button>
+      </div>
+      <div id="page-error" class="error" role="alert" hidden></div>
+    </section>
+
+    <section id="comparison-result" hidden>
+      <div class="section-title result-heading"><div><p class="eyebrow">02 / 对比结果</p><h2>总体表现</h2><p id="comparison-meta" class="subtle"></p></div></div>
+      <div id="comparison-summary" class="metrics" aria-live="polite"></div>
+
+      <section class="panel cases-panel" aria-labelledby="cases-title">
+        <div class="cases-heading">
+          <div><p class="eyebrow">03 / 样本明细</p><h2 id="cases-title">逐条回答与评分</h2><p id="case-count-label" class="subtle"></p></div>
+          <div class="case-actions">
+            <label class="regression-filter"><input id="regressions-only" type="checkbox"> 仅看退步样本</label>
+            <a id="export-csv" class="secondary" href="#" download>导出 CSV</a>
+          </div>
+        </div>
+        <div id="comparison-cases" class="cases"></div>
+      </section>
+    </section>
+  </main>
+</body>
+</html>

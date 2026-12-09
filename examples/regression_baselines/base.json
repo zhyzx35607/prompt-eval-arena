@@ -6,15 +6,15 @@
   "case_count": 3,
   "selected_case_ids": ["invoice-number", "total-due", "currency"],
   "leaderboard": [
-    {"name": "Release baseline", "passed_cases": 1, "case_count": 3, "pass_rate": 0.3333}
+    {"name": "Release baseline", "passed_cases": 2, "case_count": 3, "pass_rate": 0.6667}
   ],
   "variants": [
     {
       "name": "Release baseline",
       "template": "Extract the requested invoice fields as JSON.",
-      "passed_cases": 1,
+      "passed_cases": 2,
       "case_count": 3,
-      "pass_rate": 0.3333,
+      "pass_rate": 0.6667,
       "rows": [
         {
           "case_id": "invoice-number",

@@ -279,7 +279,11 @@ def build_parser() -> argparse.ArgumentParser:
     compare_parser.add_argument("--candidate-variant", help="候选提示词版本名称")
     compare_parser.add_argument("--export", type=Path, help="根据扩展名导出 JSON 或 Markdown 摘要")
 
-    value_map_parser = commands.add_parser("value-map", help="按质量、耗时和已确认单价比较已保存评测")
+    value_map_parser = commands.add_parser(
+        "value-map",
+        help="按质量、耗时和已确认单价比较已保存评测",
+        description="根据已保存评测中的真实耗时和 token 用量比较模型，并按已确认单价估算费用",
+    )
     value_map_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"), help="配置文件路径")
     value_map_parser.add_argument("--evaluation-id", required=True, help="已保存评测的编号")
     value_map_parser.add_argument(

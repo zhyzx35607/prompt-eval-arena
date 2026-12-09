@@ -48,16 +48,18 @@
 .value-table td strong, .value-table td small { display: block; }
 .value-table td small { margin-top: 3px; color: #899088; font-size: 9px; }
 .unknown-cost { color: #9a6918; }
+.candidate-failures { color: #a34f35; font-weight: 700; }
 .candidate-details { display: grid; gap: 7px; margin-top: 11px; }
 .candidate-detail { border: 1px solid #e8ece6; border-radius: 8px; background: #fbfcfa; }
 .candidate-detail > summary { display: flex; justify-content: space-between; gap: 10px; padding: 10px 11px; cursor: pointer; color: #39433a; font-size: 10px; font-weight: 700; }
 .candidate-detail > summary small { color: #7d857b; font-size: 9px; font-weight: 400; }
 .candidate-detail[open] > summary { border-bottom: 1px solid #e8ece6; }
 .candidate-detail-body { padding: 11px; }
-.candidate-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.candidate-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; }
 .candidate-metrics > div { min-width: 0; padding: 9px; border-radius: 7px; background: white; }
 .candidate-metrics dt { color: #7c847a; font-size: 9px; }
 .candidate-metrics dd { overflow-wrap: anywhere; margin: 5px 0 0; color: #374039; font-size: 11px; font-weight: 700; }
+.candidate-metrics .candidate-failures { color: #a34f35; }
 .candidate-price-basis { margin: 10px 0; color: #788075; font-size: 9px; line-height: 1.55; }
 .detail-table-wrap { max-width: 100%; }
 .detail-table { min-width: 680px; }

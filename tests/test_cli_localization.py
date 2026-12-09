@@ -1,4 +1,5 @@
 from pathlib import Path
+import os
 import subprocess
 import sys
 
@@ -90,3 +91,26 @@ def test_model_value_map_smoke_help_and_argument_errors_are_simplified_chinese()
     assert "用法：" in error_result.stderr
     assert "整数值无效" in error_result.stderr
     assert "usage:" not in error_result.stderr
+
+
+def test_model_value_map_cli_help_is_simplified_chinese():
+    project_root = Path(__file__).resolve().parents[1]
+    environment = os.environ.copy()
+    environment["PYTHONPATH"] = str(project_root / "src")
+    result = subprocess.run(
+        [sys.executable, "-m", "prompt_eval_arena", "value-map", "--help"],
+        cwd=project_root,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    assert "用法：" in result.stdout
+    assert "选项：" in result.stdout
+    assert "根据已保存评测中的真实耗时和 token 用量比较模型" in result.stdout
+    assert "已保存评测的编号" in result.stdout
+    assert "费用显示未知" in result.stdout
+    assert "未知费用不符合预算" in result.stdout
+    assert "导出筛选后的 CSV 文件" in result.stdout
+    assert "usage:" not in result.stdout

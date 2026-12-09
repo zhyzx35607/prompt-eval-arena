@@ -176,20 +176,23 @@ function renderCandidateTable(candidates) {
   const rows = $('#candidate-rows');
   const details = $('#candidate-details');
   if (!state.candidates.length) {
-    rows.innerHTML = '<tr><td colspan="5" class="value-empty">这份评测没有候选模型。</td></tr>';
+    rows.innerHTML = '<tr><td colspan="6" class="value-empty">这份评测没有候选模型。</td></tr>';
     details.innerHTML = '';
     return;
   }
   if (!candidates.length) {
-    rows.innerHTML = '<tr><td colspan="5" class="value-empty">没有候选模型符合当前筛选条件。</td></tr>';
+    rows.innerHTML = '<tr><td colspan="6" class="value-empty">没有候选模型符合当前筛选条件。</td></tr>';
     details.innerHTML = '';
     return;
   }
   rows.innerHTML = candidates.map((candidate, index) => {
     const quality = candidateQuality(candidate);
     const count = `${displayTokens(candidate.successful_count)} / ${displayTokens(candidate.case_count)}`;
+    const failures = candidateFailureCount(candidate);
+    const failureLabel = failures === null ? '未知' : `${displayTokens(failures)} / ${displayTokens(candidate.case_count)}`;
     return `<tr><td><strong>${escapeHTML(candidateLabel(candidate))}</strong><small>${escapeHTML(candidate.model || '未知模型')}</small></td>
-      <td>${count}</td><td>${quality === null ? '未知' : `${displayNumber(quality * 100)}%`}</td>
+      <td>${count}</td><td class="${failures > 0 ? 'candidate-failures' : ''}" title="${escapeHTML(candidate.failure_basis || '评分未通过或缺失，或调用记录含错误')}">${failureLabel}</td>
+      <td>${quality === null ? '未知' : `${displayNumber(quality * 100)}%`}</td>
       <td>${candidate.avg_latency_ms == null ? '未知' : `${displayNumber(candidate.avg_latency_ms)} 毫秒`}</td>
       <td class="${costIsKnown(candidate) ? '' : 'unknown-cost'}">${displayCost(candidate)}</td></tr>`;
   }).join('');
@@ -214,10 +217,14 @@ function renderCandidateDetails(candidate, index) {
   const emptyRows = '<tr><td colspan="6" class="value-empty">接口未返回逐题明细。</td></tr>';
   const qualityText = quality === null ? '未知' : `${displayNumber(quality * 100)}%`;
   const latencyText = candidate.avg_latency_ms == null ? '未知' : `${displayNumber(candidate.avg_latency_ms)} 毫秒`;
+  const failureCount = candidateFailureCount(candidate);
+  const failureText = failureCount === null ? '未知' : `${displayTokens(failureCount)} / ${displayTokens(candidate.case_count)}`;
   return `<details class="candidate-detail">
     <summary><span>${escapeHTML(candidateLabel(candidate))}</span><small>${escapeHTML(candidate.model || '未知模型')}</small></summary>
     <div class="candidate-detail-body">
       <dl class="candidate-metrics"><div><dt>成功调用数</dt><dd>${displayTokens(candidate.successful_count)} / ${displayTokens(candidate.case_count)}</dd></div>
+        <div><dt>通过题数</dt><dd>${displayTokens(candidate.passed_count)} / ${displayTokens(candidate.case_count)}</dd></div>
+        <div><dt>失败 / 未通过题数</dt><dd class="${failureCount > 0 ? 'candidate-failures' : ''}">${failureText}</dd></div>
         <div><dt>平均得分</dt><dd>${qualityText}</dd></div><div><dt>平均耗时</dt><dd>${latencyText}</dd></div>
         <div><dt>估算费用</dt><dd class="${costIsKnown(candidate) ? '' : 'unknown-cost'}">${displayCost(candidate)}</dd></div></dl>
       <p class="candidate-price-basis">${escapeHTML(priceDescription(candidate))} · 汇总用量 ${displayTokens(candidate.total_input_tokens)} 输入 / ${displayTokens(candidate.total_output_tokens)} 输出 tokens</p>
@@ -244,7 +251,7 @@ function renderChart(candidates) {
   const omitted = candidates.length - plotted.length;
   $('#chart-count').textContent = `${plotted.length} 个模型`;
   const omittedNote = omitted ? `${omitted} 个候选模型没有成功调用耗时，未显示在散点图中。` : '';
-  $('#chart-note').textContent = `${omittedNote} 圆点面积按估算费用变化，空心点表示费用未知；悬停查看费用金额。`;
+  $('#chart-note').textContent = `${omittedNote} 圆点面积按估算费用变化，空心点表示费用未知，虚线边框标记含失败或未通过题目的配置；悬停查看失败数和费用。`;
   if (!plotted.length) {
     host.innerHTML = '<div class="chart-empty">暂无同时具备得分和成功调用耗时的候选模型。</div>';
     return;
@@ -282,14 +289,17 @@ function renderChart(candidates) {
     const labelOffset = index % 2 ? 15 : -10;
     const costKnown = costIsKnown(candidate);
     const cost = costKnown ? numberOrNull(candidate.estimated_cost_usd) : null;
+    const failureCount = candidateFailureCount(candidate);
     const radius = costKnown && maxCost > 0
       ? Math.sqrt(25 + (cost / maxCost) * (196 - 25))
       : 6;
     const costText = costKnown ? displayMoney(cost) : `未知（${reasonText(candidate.cost_unknown_reasons)}）`;
-    const summary = `${label} · ${candidate.model || '未知模型'} · 得分 ${displayNumber(quality * 100)}% · ${displayNumber(latency)} 毫秒 · 估算费用 ${costText}`;
+    const failureText = failureCount === null ? '未知' : `${displayTokens(failureCount)} / ${displayTokens(candidate.case_count)}`;
+    const summary = `${label} · ${candidate.model || '未知模型'} · 得分 ${displayNumber(quality * 100)}% · 成功调用平均耗时 ${displayNumber(latency)} 毫秒 · 失败 / 未通过 ${failureText} · 估算费用 ${costText}`;
+    const failureOutline = failureCount > 0 ? ' stroke-dasharray="3 2"' : '';
     const marker = costKnown
-      ? `<circle cx="${x}" cy="${y}" r="${radius}" fill="${color}" fill-opacity=".82" stroke="${color}" stroke-width="1.5"/>`
-      : `<circle cx="${x}" cy="${y}" r="${radius}" fill="white" stroke="${color}" stroke-width="2.5"/>`;
+      ? `<circle cx="${x}" cy="${y}" r="${radius}" fill="${color}" fill-opacity=".82" stroke="${color}" stroke-width="1.5"${failureOutline}/>`
+      : `<circle cx="${x}" cy="${y}" r="${radius}" fill="white" stroke="${color}" stroke-width="2.5"${failureOutline}/>`;
     return `<g class="chart-point"><title>${escapeHTML(summary)}</title>${marker}<text x="${x + 9}" y="${y + labelOffset}" class="chart-label" fill="${color}">${escapeHTML(label.slice(0, 18))}</text></g>`;
   }).join('');
   host.innerHTML = `<svg viewBox="0 0 ${width} ${height}" class="value-chart-svg" role="img" aria-labelledby="chart-title chart-description">
@@ -362,7 +372,7 @@ async function loadEvaluation(evaluationId) {
     if (state.evaluationId !== evaluationId) return;
     $('#value-message').textContent = '无法读取这份评测。';
     setError(`加载失败：${apiErrorMessage(error)}`);
-    $('#candidate-rows').innerHTML = '<tr><td colspan="5" class="value-empty">评测数据暂不可用。</td></tr>';
+    $('#candidate-rows').innerHTML = '<tr><td colspan="6" class="value-empty">评测数据暂不可用。</td></tr>';
     $('#candidate-details').innerHTML = '';
   }
 }
@@ -377,17 +387,19 @@ async function saveModelPrice(editor) {
   const evaluationId = state.evaluationId;
   const model = editor.dataset.model;
   const values = editorValues(editor);
-  const updatedPrices = { ...state.prices, [model]: {
-    input_price_per_million: values.input,
-    output_price_per_million: values.output,
-  } };
   const button = editor.querySelector('.save-price');
   button.disabled = true;
   setError();
   $('#value-message').textContent = `正在保存 ${model} 的单价…`;
   try {
     const data = await api(`/api/evaluations/${encodeURIComponent(evaluationId)}/model-value-map/prices`, {
-      method: 'PUT', body: JSON.stringify({ prices: updatedPrices }),
+      method: 'PATCH', body: JSON.stringify({
+        model,
+        price: {
+          input_price_per_million: values.input,
+          output_price_per_million: values.output,
+        },
+      }),
     });
     if (state.evaluationId !== evaluationId) return;
     applyModelMap(data);
@@ -452,7 +464,7 @@ async function initialize() {
     if (defaultId) await loadEvaluation(defaultId);
     else {
       $('#value-message').textContent = '还没有已保存评测。请先在评测工作台运行并保存一份评测。';
-      $('#candidate-rows').innerHTML = '<tr><td colspan="5" class="value-empty">没有已保存评测。</td></tr>';
+      $('#candidate-rows').innerHTML = '<tr><td colspan="6" class="value-empty">没有已保存评测。</td></tr>';
     }
   } catch (error) {
     renderEvaluationOptions();

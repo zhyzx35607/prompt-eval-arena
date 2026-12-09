@@ -52,15 +52,25 @@ def _successful_call(row: Mapping[str, Any]) -> bool:
     return not row.get("error") and _number(row.get("latency_ms")) is not None
 
 
-def _row_usage(row: Mapping[str, Any]) -> tuple[float | None, float | None]:
-    input_tokens = _number(row.get("input_tokens"))
-    output_tokens = _number(row.get("output_tokens"))
+def _token_count(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value >= 0 else None
+    if isinstance(value, float) and math.isfinite(value) and value >= 0 and value.is_integer():
+        return int(value)
+    return None
+
+
+def _row_usage(row: Mapping[str, Any]) -> tuple[int | None, int | None]:
+    input_tokens = _token_count(row.get("input_tokens"))
+    output_tokens = _token_count(row.get("output_tokens"))
     usage = row.get("usage")
     if isinstance(usage, Mapping):
         if input_tokens is None:
-            input_tokens = _number(usage.get("input_tokens", usage.get("prompt_tokens", usage.get("prompt_eval_count"))))
+            input_tokens = _token_count(usage.get("input_tokens", usage.get("prompt_tokens", usage.get("prompt_eval_count"))))
         if output_tokens is None:
-            output_tokens = _number(usage.get("output_tokens", usage.get("completion_tokens", usage.get("eval_count"))))
+            output_tokens = _token_count(usage.get("output_tokens", usage.get("completion_tokens", usage.get("eval_count"))))
     return input_tokens, output_tokens
 
 

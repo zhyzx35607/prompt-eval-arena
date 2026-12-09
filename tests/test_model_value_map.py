@@ -71,6 +71,24 @@ def test_missing_price_or_successful_usage_is_unknown_and_budget_excludes_unknow
     assert filter_candidates([unknown_usage], max_cost=1) == []
 
 
+def test_usage_accepts_provider_token_aliases_and_rejects_fractional_counts():
+    evaluation = _evaluation([
+        {"case_id": "完整用量", "passed": True, "latency_ms": 100,
+         "usage": {"prompt_tokens": 12, "completion_tokens": 3}},
+        _row("非整数用量", passed=True, latency_ms=100, input_tokens=1.5, output_tokens=3),
+    ])
+
+    [candidate] = aggregate_evaluation(evaluation, {
+        "示例模型": {"input_price_per_million": 2, "output_price_per_million": 10},
+    })
+
+    assert candidate["rows"][0]["input_tokens"] == 12
+    assert candidate["rows"][0]["output_tokens"] == 3
+    assert candidate["rows"][1]["input_tokens"] is None
+    assert candidate["estimated_cost_usd"] is None
+    assert candidate["missing_usage_count"] == 1
+
+
 def test_filters_apply_score_latency_and_known_cost_thresholds_and_csv_explains_basis():
     evaluation = _evaluation([
         _row("发票一", passed=True, latency_ms=100, input_tokens=1000, output_tokens=2000),

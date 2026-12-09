@@ -924,6 +924,36 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
 
         def do_PATCH(self) -> None:
             path = unquote(urlparse(self.path).path)
+            price_suffix = "/model-value-map/prices"
+            if path.startswith("/api/evaluations/") and path.endswith(price_suffix):
+                evaluation_id = path[len("/api/evaluations/"):-len(price_suffix)].strip("/")
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if (not isinstance(payload, dict)
+                            or not isinstance(payload.get("model"), str)
+                            or not payload["model"].strip()
+                            or "price" not in payload):
+                        raise ValueError("请提供模型名称和输入、输出单价")
+                    model = payload["model"]
+                    updated_price = validate_prices({model: payload["price"]})
+                    with model_value_map_lock:
+                        evaluation = runner.get_evaluation(evaluation_id)
+                        if evaluation is None:
+                            self._json(404, {"error": "找不到这份评测结果"})
+                            return
+                        if model not in evaluation_models(evaluation):
+                            raise ValueError("单价只能填写给本次评测中的模型")
+                        saved = evaluation.get("model_value_map")
+                        saved_prices = saved.get("prices", {}) if isinstance(saved, dict) else {}
+                        prices = dict(saved_prices) if isinstance(saved_prices, dict) else {}
+                        prices.update(updated_price)
+                        save_model_value_prices(evaluation, validate_prices(prices))
+                    self._json(200, model_value_map_data(evaluation))
+                except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+                    self._json(400, {"error": str(error)})
+                except OSError:
+                    self._json(500, {"error": "单价保存失败，请重试"})
+                return
             if not path.startswith("/api/baselines/"):
                 self._json(404, {"error": "Not found"})
                 return

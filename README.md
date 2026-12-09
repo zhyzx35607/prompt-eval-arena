@@ -55,6 +55,16 @@ uv run python scripts/smoke_answer_variation.py --config examples/openai-compati
 
 可用原创的[模型选型小型评测集](examples/model_value_map/README.md)从真实模型服务运行同一组题目，按步骤核对单题与汇总费用、筛选条件及 CSV 导出。
 
+配置真实服务密钥和两个不同的可用模型后，可运行自动浏览器烟测，检查真实调用用量、费用计算、未知费用处理、筛选和 CSV 下载：
+
+```sh
+export OPENAI_API_KEY='你的服务密钥'
+# 兼容服务可设置：export OPENAI_BASE_URL='https://服务地址/v1'
+uv run --with playwright python -m playwright install chromium
+uv run --with playwright python scripts/smoke_model_value_map.py \
+  --model-a '模型名称一' --model-b '模型名称二'
+```
+
 也可在终端读取同一份已保存评测并导出筛选后的 CSV。完整参数说明见 `uv run prompt-arena value-map --help`。`--prices` 接收按模型名称填写的 JSON 文件，单价单位为美元/百万 tokens：
 
 ```sh

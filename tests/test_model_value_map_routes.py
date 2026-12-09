@@ -1,4 +1,5 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
 from http.server import ThreadingHTTPServer
 from threading import Thread
 from urllib.parse import quote
@@ -153,3 +154,35 @@ def test_model_selection_flow_uses_confirmed_prices_and_exports_filtered_costs(m
     with urlopen(csv_url + "?max_cost=1") as response:
         budget_rows = response.read().decode("utf-8-sig")
     assert "待清除单价模型" not in budget_rows
+
+
+def test_concurrent_model_price_updates_merge_without_overwriting_each_other(model_value_url):
+    evaluation_id = "33333333-3333-4333-8333-333333333333"
+    url = f"{model_value_url}/api/evaluations/{evaluation_id}/model-value-map/prices"
+    updates = [
+        {"model": "完整用量模型", "price": {
+            "input_price_per_million": 3, "output_price_per_million": 10,
+        }},
+        {"model": "缺少用量模型", "price": {
+            "input_price_per_million": 5, "output_price_per_million": 12,
+        }},
+    ]
+
+    def update_price(update):
+        request = Request(
+            url,
+            data=json.dumps(update).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="PATCH",
+        )
+        with urlopen(request) as response:
+            return json.loads(response.read())
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(executor.map(update_price, updates))
+
+    assert len(results) == 2
+    with urlopen(url.replace("/prices", "")) as response:
+        saved = json.loads(response.read())
+    assert saved["prices"]["完整用量模型"] == updates[0]["price"]
+    assert saved["prices"]["缺少用量模型"] == updates[1]["price"]

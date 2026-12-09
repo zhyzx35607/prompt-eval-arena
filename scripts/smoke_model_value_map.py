@@ -191,12 +191,20 @@ def check_browser(app_url: str, evaluation_id: str, candidates: list[dict[str, o
         editors = page.locator(".price-editor")
         expect(editors).to_have_count(len(candidates))
         for editor in editors.all():
+            model = editor.get_attribute("data-model")
             editor.locator('[data-price="input"]').fill(str(INPUT_PRICE))
             editor.locator('[data-price="output"]').fill(str(OUTPUT_PRICE))
-            with page.expect_response(lambda response: response.request.method == "PUT"
+            with page.expect_response(lambda response: response.request.method == "PATCH"
                                       and response.url.endswith("/model-value-map/prices")) as saved:
                 editor.locator(".save-price").click()
             assert saved.value.status == 200, saved.value.text()
+            assert json.loads(saved.value.request.post_data or "{}") == {
+                "model": model,
+                "price": {
+                    "input_price_per_million": INPUT_PRICE,
+                    "output_price_per_million": OUTPUT_PRICE,
+                },
+            }
 
         api_data = request_json(f"{app_url}/api/evaluations/{evaluation_id}/model-value-map")
         by_model = {candidate["model"]: candidate for candidate in api_data["candidates"]}
@@ -234,6 +242,38 @@ def check_browser(app_url: str, evaluation_id: str, candidates: list[dict[str, o
         expect(page.locator("#candidate-details .candidate-detail")).to_have_count(len(candidates))
         visible = page.locator("#candidate-rows tr")
         assert len(candidates) == visible.count()
+        assert page.locator(".candidate-metrics").first.evaluate(
+            "element => getComputedStyle(element).gridTemplateColumns.split(' ').length"
+        ) == 3
+
+        expected_metric_labels = ["成功调用数", "通过题数", "失败 / 未通过题数", "平均得分", "平均耗时", "估算费用"]
+        for candidate in by_model.values():
+            detail = page.locator("#candidate-details .candidate-detail").filter(has_text=str(candidate["model"]))
+            detail.evaluate("element => { element.open = true; }")
+            metrics = detail.locator(".candidate-metrics")
+            assert metrics.locator("dt").all_text_contents() == expected_metric_labels
+            expected_values = page.evaluate("""candidate => {
+              const tokens = value => value == null ? '未知'
+                : new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0 }).format(value);
+              const number = value => value == null ? '未知'
+                : new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 }).format(value);
+              const money = value => new Intl.NumberFormat('en-US', {
+                style: 'currency', currency: 'USD', minimumFractionDigits: 6, maximumFractionDigits: 6,
+              }).format(value);
+              const reasons = candidate.cost_unknown_reasons || [];
+              const cost = candidate.estimated_cost_usd == null || candidate.cost_status !== '已估算'
+                ? `未知（${reasons.length ? reasons.join('、') : '单价或成功调用用量不完整'}）`
+                : money(candidate.estimated_cost_usd);
+              return [
+                `${tokens(candidate.successful_count)} / ${tokens(candidate.case_count)}`,
+                `${tokens(candidate.passed_count)} / ${tokens(candidate.case_count)}`,
+                `${tokens(candidate.failure_count)} / ${tokens(candidate.case_count)}`,
+                candidate.average_score == null ? '未知' : `${number(candidate.average_score * 100)}%`,
+                candidate.avg_latency_ms == null ? '未知' : `${number(candidate.avg_latency_ms)} 毫秒`,
+                cost,
+              ];
+            }""", candidate)
+            assert metrics.locator("dd").all_text_contents() == expected_values, candidate
 
         def visible_models() -> set[str]:
             return {
@@ -298,6 +338,7 @@ def check_browser(app_url: str, evaluation_id: str, candidates: list[dict[str, o
         assert visible_models() == expected_models, visible_models()
         if not expected_models:
             expect(page.locator("#candidate-rows")).to_contain_text("没有候选模型符合当前筛选条件")
+            expect(page.locator("#candidate-rows td.value-empty")).to_have_attribute("colspan", "6")
 
         # The minimum-score filter remains active; no candidate can fit a zero budget.
         page.locator("#maximum-budget").fill("0")

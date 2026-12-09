@@ -18,6 +18,20 @@ uv run prompt-arena serve --config examples/model_value_map/openai-compatible.ya
 
 评测完成后点击结果区的“质量、耗时与费用”，或从顶部“模型选型”入口打开页面并选择刚保存的评测。散点图使用通过题数除以题目总数作为平均得分，横轴为得分，纵轴为成功调用的平均实际耗时。详情表列出成功调用数、评分、每题耗时以及服务返回的输入和输出令牌用量。失败回答不能作为成功的快速调用参与耗时平均。
 
+## 自动网页烟测
+
+脚本会启动隔离的本地工作台，使用三道示例题向两个不同的真实模型发送六次请求，再通过 Chromium 检查模型选型页、筛选、费用和 CSV。需要安装项目依赖、配置真实服务密钥、服务中有两个可用模型，并安装 Playwright 的 Chromium 浏览器：
+
+```sh
+export OPENAI_API_KEY='你的服务密钥'
+# 兼容服务可设置：export OPENAI_BASE_URL='https://服务地址/v1'
+uv run --with playwright python -m playwright install chromium
+uv run --with playwright python scripts/smoke_model_value_map.py \
+  --model-a '模型名称一' --model-b '模型名称二'
+```
+
+烟测会用示例单价输入 `$0.25` 和输出 `$1.25`（美元/百万 tokens）核对真实用量对应的单题及汇总费用。它会从一次真实回答中移除用量字段，以验证缺少用量时费用显示未知；完成检查后会清除一个模型的单价，再确认预算筛选和 CSV 如实保留费用未知状态。该脚本会产生真实模型调用费用。
+
 ## 手工核对价格
 
 费用按每条调用记录中实际返回的输入、输出 token 数计算；失败调用若返回了用量也会计入：

@@ -144,7 +144,7 @@ function statusLabel(status) {
   }[status] || status;
 }
 
-function answerColumn(label, response, score, passed, checks) {
+function answerColumn(label, response, score, passed, checks, missing = false) {
   const column = document.createElement("section");
   column.className = "answer-column";
   const heading = document.createElement("h4");
@@ -152,7 +152,7 @@ function answerColumn(label, response, score, passed, checks) {
   version.textContent = label;
   const scoreText = document.createElement("span");
   scoreText.className = "score-label";
-  scoreText.textContent = `${percent(score)} · ${passed ? "通过" : "未通过"}`;
+  scoreText.textContent = missing ? "未评分" : `${percent(score)} · ${passed ? "通过" : "未通过"}`;
   heading.append(version, scoreText);
   const answer = document.createElement("pre");
   answer.textContent = displayValue(response);
@@ -162,7 +162,7 @@ function answerColumn(label, response, score, passed, checks) {
 
 function renderCase(item) {
   const card = document.createElement("article");
-  card.className = `comparison-case ${item.status === "regression" ? "regression" : ""}`.trim();
+  card.className = `comparison-case ${item.is_regression ? "regression" : ""}`.trim();
   const header = document.createElement("header");
   header.className = "case-header";
   const title = document.createElement("h3");
@@ -189,8 +189,8 @@ function renderCase(item) {
   const answers = document.createElement("div");
   answers.className = "answers";
   answers.append(
-    answerColumn("基线回答", item.base_response, item.base_score, item.base_passed, item.base_checks),
-    answerColumn("候选回答", item.candidate_response, item.candidate_score, item.candidate_passed, item.candidate_checks),
+    answerColumn("基线回答", item.base_response, item.base_score, item.base_passed, item.base_checks, item.status === "candidate_only"),
+    answerColumn("候选回答", item.candidate_response, item.candidate_score, item.candidate_passed, item.candidate_checks, item.status === "missing_candidate"),
   );
   card.append(header, context, answers);
   return card;
@@ -213,7 +213,7 @@ function renderReport(report) {
 
 function renderCases() {
   if (!currentReport) return;
-  const cases = currentReport.cases.filter((item) => !elements.regressionsOnly.checked || item.status === "regression");
+  const cases = currentReport.cases.filter((item) => !elements.regressionsOnly.checked || item.is_regression);
   elements.cases.replaceChildren();
   elements.caseCount.textContent = `显示 ${cases.length} / ${currentReport.cases.length} 条样本`;
   if (!cases.length) {

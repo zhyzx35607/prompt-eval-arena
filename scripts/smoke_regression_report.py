@@ -11,7 +11,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import uuid
 from urllib.error import URLError
 from urllib.request import urlopen
 
@@ -70,6 +69,19 @@ def main() -> None:
     evaluations = []
     for name in ("base", "candidate"):
         evaluation = json.loads((EXAMPLES / f"{name}.json").read_text(encoding="utf-8"))
+        if name == "base":
+            # 验证新版漏跑原本通过的样本也会列入退步，不修改共享示例。
+            case = {"id": "baseline-only", "input": "仅基线覆盖的问题", "expected": "应保留的回答"}
+            evaluation["variants"][0]["rows"].append({
+                "case_id": case["id"], "case": case, "response": case["expected"],
+                "passed": True, "checks": [{"type": "exact", "passed": True}],
+            })
+            evaluation["case_count"] += 1
+            evaluation["selected_case_ids"].append(case["id"])
+            for summary in (evaluation["variants"][0], evaluation["leaderboard"][0]):
+                summary["case_count"] += 1
+                summary["passed_cases"] += 1
+                summary["pass_rate"] = summary["passed_cases"] / summary["case_count"]
         evaluations.append(evaluation)
         (storage / f"{evaluation['id']}.json").write_text(
             json.dumps(evaluation, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -122,16 +134,22 @@ def main() -> None:
 
             expect(page.locator("#comparison-result")).to_be_visible()
             cases = page.locator("#comparison-cases .comparison-case")
-            expect(cases).to_have_count(3)
+            expect(cases).to_have_count(4)
             all_cases_text = page.locator("#comparison-cases").inner_text()
             assert "invoice-number" in all_cases_text and "退步" in all_cases_text, all_cases_text
             assert "total-due" in all_cases_text and "提升" in all_cases_text, all_cases_text
             assert "currency" in all_cases_text and "不变" in all_cases_text, all_cases_text
+            missing = cases.filter(has=page.get_by_text("baseline-only", exact=True))
+            expect(missing).to_contain_text("新版未覆盖")
+            expect(missing).to_contain_text("未评分")
+            expect(missing).not_to_contain_text("0.0%")
+            expect(page.locator("#comparison-summary")).to_contain_text("75.0% → 66.7%")
 
             page.locator("#regressions-only").check()
-            expect(cases).to_have_count(1)
-            regression_text = cases.first.inner_text()
+            expect(cases).to_have_count(2)
+            regression_text = page.locator("#comparison-cases").inner_text()
             assert "invoice-number" in regression_text and "退步" in regression_text, regression_text
+            assert "baseline-only" in regression_text and "新版未覆盖" in regression_text, regression_text
             assert "total-due" not in regression_text and "currency" not in regression_text, regression_text
 
             with page.expect_download() as download_info:
@@ -141,18 +159,23 @@ def main() -> None:
             download.save_as(str(csv_path))
             csv_text = csv_path.read_text(encoding="utf-8-sig")
             rows = list(csv.DictReader(csv_text.splitlines()))
-            assert len(rows) == 1, f"退步 CSV 应只含一条记录，实际为 {len(rows)}"
-            assert rows[0]["案例 ID"] == "invoice-number", rows[0]
-            assert rows[0]["变化"] == "退步", rows[0]
-            assert rows[0]["旧版回答"] == "A-17" and rows[0]["新版回答"] == "Invoice number A-17", rows[0]
+            assert len(rows) == 2, f"退步 CSV 应含两条记录，实际为 {len(rows)}"
+            by_id = {row["案例 ID"]: row for row in rows}
+            assert set(by_id) == {"invoice-number", "baseline-only"}, by_id
+            assert by_id["invoice-number"]["变化"] == "退步", by_id
+            assert by_id["invoice-number"]["旧版回答"] == "A-17", by_id
+            assert by_id["invoice-number"]["新版回答"] == "Invoice number A-17", by_id
+            assert by_id["baseline-only"]["变化"] == "新版缺失", by_id
+            assert by_id["baseline-only"]["旧版回答"] == "应保留的回答", by_id
+            assert by_id["baseline-only"]["新版回答"] == "", by_id
             assert not page_errors, page_errors
             summary = {
                 "入口": "首页版本对比",
                 "基线评测": baseline_id,
                 "候选评测": candidate_id,
-                "对比样本数": 3,
-                "退步筛选样本数": 1,
-                "退步样本": "invoice-number",
+                "对比样本数": 4,
+                "退步筛选样本数": 2,
+                "退步样本": ["invoice-number", "baseline-only"],
                 "CSV 导出行数": len(rows),
             }
             browser.close()

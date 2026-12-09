@@ -232,14 +232,14 @@ def _model_value_map(args: argparse.Namespace) -> None:
         min_score=args.min_score,
         max_latency_ms=args.max_latency_ms,
         max_cost=args.max_cost,
-        exclude_failures=args.exclude_failures,
+        exclude_failures=not args.include_failures,
     )
     if args.export:
-        args.export.write_text(export_csv(candidates, exclude_failures=args.exclude_failures), encoding="utf-8-sig")
+        args.export.write_text(export_csv(candidates, exclude_failures=not args.include_failures), encoding="utf-8-sig")
     print(json.dumps({
         "evaluation_id": args.evaluation_id,
         "price_basis": "USD / 1,000,000 tokens",
-        "exclude_failures": args.exclude_failures,
+        "exclude_failures": not args.include_failures,
         "candidates": candidates,
     }, ensure_ascii=False, indent=2))
 
@@ -294,8 +294,8 @@ def build_parser() -> argparse.ArgumentParser:
     value_map_parser.add_argument("--max-latency-ms", type=float, help="最高成功调用平均耗时，单位为毫秒")
     value_map_parser.add_argument("--max-cost", type=float, help="最高模型汇总估算费用，单位为美元；未知费用不符合预算")
     value_map_parser.add_argument(
-        "--exclude-failures", action="store_true",
-        help="排除含未通过或缺失评分、或报错调用的配置；得分分母仍为全部题数",
+        "--include-failures", action="store_true",
+        help="将含未通过或缺失评分、或报错调用的配置加入筛选；得分分母仍为全部题数",
     )
     value_map_parser.add_argument("--export", type=Path, help="导出筛选后的 CSV 文件")
 

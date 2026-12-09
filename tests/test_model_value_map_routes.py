@@ -126,12 +126,13 @@ def test_model_selection_flow_uses_confirmed_prices_and_exports_filtered_costs(m
     assert "缺少用量模型" in all_rows
     assert "未知" in all_rows
     assert "费用估算口径" in all_rows
+    assert "含失败回答模型" not in all_rows
 
-    with urlopen(csv_url + "?exclude_failures=true") as response:
-        failures_excluded_csv = response.read().decode("utf-8-sig")
-    assert "完整用量模型" in failures_excluded_csv
-    assert "含失败回答模型" not in failures_excluded_csv
-    assert "已启用" in failures_excluded_csv
+    with urlopen(csv_url + "?exclude_failures=false") as response:
+        failures_included_csv = response.read().decode("utf-8-sig")
+    assert "完整用量模型" in failures_included_csv
+    assert "含失败回答模型" in failures_included_csv
+    assert "未启用" in failures_included_csv
 
     with urlopen(csv_url + "?min_score=1&max_latency_ms=100&max_cost=0.013") as response:
         filtered_rows = response.read().decode("utf-8-sig")

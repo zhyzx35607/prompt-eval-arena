@@ -518,7 +518,7 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                             key: float(query[key][-1]) if key in query else None
                             for key in ("min_score", "max_latency_ms", "max_cost")
                         }
-                        exclude_values = query.get("exclude_failures", ["false"])
+                        exclude_values = query.get("exclude_failures", ["true"])
                         if exclude_values[-1] not in {"true", "false"}:
                             raise ValueError("exclude_failures must be true or false")
                         exclude_failures = exclude_values[-1] == "true"

@@ -103,9 +103,10 @@ def test_filters_apply_score_latency_and_known_cost_thresholds_and_csv_explains_
     assert filter_candidates([candidate], min_score=0.6) == []
     assert filter_candidates([candidate], max_latency_ms=199) == []
     assert filter_candidates([candidate], max_cost=0.035) == []
-    assert filter_candidates([candidate], min_score=0.5, max_latency_ms=200, max_cost=0.036) == [candidate]
+    assert filter_candidates([candidate], min_score=0.5, max_latency_ms=200, max_cost=0.036,
+                             exclude_failures=False) == [candidate]
 
-    csv_text = export_csv([candidate])
+    csv_text = export_csv([candidate], exclude_failures=False)
     assert "发票一" in csv_text and "发票二" in csv_text
     assert "美元 / 百万 token" in csv_text
     assert "输入 token" in csv_text and "输出 token" in csv_text
@@ -113,7 +114,7 @@ def test_filters_apply_score_latency_and_known_cost_thresholds_and_csv_explains_
     assert "通过题数 / 全部题数，调用失败计为未通过" in csv_text
 
     [unpriced] = aggregate_evaluation(evaluation)
-    csv_text = export_csv([unpriced])
+    csv_text = export_csv([unpriced], exclude_failures=False)
     assert "未知" in csv_text
     csv_row = next(csv.DictReader(io.StringIO(csv_text)))
     assert csv_row["汇总估算费用（美元）"] == ""
@@ -185,7 +186,8 @@ def test_failure_filter_infers_legacy_rows_and_excludes_unknown_failure_state():
     }
     unknown = {"successful_count": 1}
 
-    assert filter_candidates([passed, failed, unknown]) == [passed, failed, unknown]
+    assert filter_candidates([passed, failed, unknown]) == [passed]
+    assert filter_candidates([passed, failed, unknown], exclude_failures=False) == [passed, failed, unknown]
     assert filter_candidates([passed, failed, unknown], exclude_failures=True) == [passed]
 
 
@@ -201,6 +203,6 @@ def test_error_call_does_not_count_as_pass_and_csv_records_cost_formula():
     assert candidate["passed_count"] == 0
     assert candidate["average_score"] == 0
     assert candidate["failure_count"] == 1
-    csv_row = next(csv.DictReader(io.StringIO(export_csv([candidate]))))
+    csv_row = next(csv.DictReader(io.StringIO(export_csv([candidate], exclude_failures=False))))
     assert csv_row["费用估算口径"] == "（输入 token × 输入单价 + 输出 token × 输出单价）/ 1,000,000；按已记录的实际 token 用量估算"
     assert csv_row["费用缺失项"] == ""

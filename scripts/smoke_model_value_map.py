@@ -185,8 +185,24 @@ def check_browser(app_url: str, evaluation_id: str, candidates: list[dict[str, o
         page = browser.new_page(accept_downloads=True)
         page.on("pageerror", lambda error: page_errors.append(str(error)))
         page.goto(f"{app_url}/model-value-map.html?evaluation_id={quote(evaluation_id)}")
-        expect(page.locator("#candidate-rows tr")).to_have_count(len(candidates), timeout=20_000)
+        recommended = [candidate for candidate in candidates if candidate["failure_count"] == 0]
+        expect(page.locator("#candidate-rows tr")).to_have_count(len(recommended), timeout=20_000)
+        expect(page.locator("#value-chart .chart-point")).to_have_count(len(recommended))
+        assert page.locator("#exclude-failures").is_checked()
+
+        def visible_models() -> set[str]:
+            return {
+                row.locator("td").first.locator("small").inner_text()
+                for row in page.locator("#candidate-rows tr").all()
+                if row.locator("td").first.locator("small").count()
+            }
+
+        expected_recommended = {str(candidate["model"]) for candidate in recommended}
+        assert visible_models() == expected_recommended, visible_models()
+        page.locator("#exclude-failures").uncheck()
+        expect(page.locator("#candidate-rows tr")).to_have_count(len(candidates))
         expect(page.locator("#value-chart .chart-point")).to_have_count(len(candidates))
+        assert "exclude_failures=false" in page.locator("#csv-export").get_attribute("href")
 
         editors = page.locator(".price-editor")
         expect(editors).to_have_count(len(candidates))
@@ -275,13 +291,6 @@ def check_browser(app_url: str, evaluation_id: str, candidates: list[dict[str, o
             }""", candidate)
             assert metrics.locator("dd").all_text_contents() == expected_values, candidate
 
-        def visible_models() -> set[str]:
-            return {
-                row.locator("td").first.locator("small").inner_text()
-                for row in page.locator("#candidate-rows tr").all()
-                if row.locator("td").first.locator("small").count()
-            }
-
         missing_row = page.locator("#candidate-rows tr").filter(has_text=missing_model)
         expect(missing_row).to_contain_text("未知")
         missing_detail = page.locator("#candidate-details .candidate-detail").filter(has_text=missing_model)
@@ -345,6 +354,10 @@ def check_browser(app_url: str, evaluation_id: str, candidates: list[dict[str, o
         expect(page.locator("#candidate-rows tr")).to_have_count(1)
         expect(page.locator("#candidate-rows")).to_contain_text("没有候选模型")
         page.locator("#clear-filters").click()
+        assert page.locator("#exclude-failures").is_checked()
+        assert "exclude_failures=true" in page.locator("#csv-export").get_attribute("href")
+        expect(page.locator("#candidate-rows tr")).to_have_count(len(recommended))
+        page.locator("#exclude-failures").uncheck()
         expect(page.locator("#candidate-rows tr")).to_have_count(len(candidates))
 
         with page.expect_download() as download:
@@ -381,6 +394,8 @@ def check_browser(app_url: str, evaluation_id: str, candidates: list[dict[str, o
         expect(page.locator("#candidate-rows tr")).to_have_count(1)
         assert cleared_model not in page.locator("#candidate-rows").inner_text()
         page.locator("#clear-filters").click()
+        expect(page.locator("#candidate-rows tr")).to_have_count(len(recommended))
+        page.locator("#exclude-failures").uncheck()
         expect(page.locator("#candidate-rows tr")).to_have_count(len(candidates))
         assert missing_model in page.locator("#candidate-rows").inner_text()
         with page.expect_download() as unknown_price_download:
@@ -494,6 +509,11 @@ def main() -> None:
             for candidate in map_data["candidates"]:
                 assert candidate["successful_count"] == len(case_ids), candidate
                 assert candidate["avg_latency_ms"] is not None, candidate
+                successful_rows = [row for row in candidate["rows"] if row["call_status"] == "成功"]
+                observed_latencies = [row["latency_ms"] for row in successful_rows]
+                assert all(latency is not None for latency in observed_latencies), candidate
+                expected_avg_latency = sum(observed_latencies) / len(observed_latencies)
+                assert math.isclose(candidate["avg_latency_ms"], expected_avg_latency, rel_tol=1e-10), candidate
                 for call_row in candidate["rows"]:
                     assert call_row["call_status"] == "成功" and call_row["latency_ms"] is not None, call_row
                 if candidate["model"] == model_a:

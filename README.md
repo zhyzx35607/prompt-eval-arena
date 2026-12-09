@@ -51,7 +51,7 @@ uv run python scripts/smoke_answer_variation.py --config examples/openai-compati
 
 ## 模型选型
 
-打开已有评测，在结果页点击“模型选型”，或直接访问 `http://127.0.0.1:8000/model-value-map.html?evaluation_id=<评测编号>`。模型选型页并列显示各版本的成功调用数、平均得分、成功调用平均耗时和估算费用，可按最低得分、最高耗时与预算筛选，并下载包含评分、价格口径和费用缺失项的 CSV。每个版本可填写经确认的输入、输出单价，单位为 USD/百万 tokens。单条费用按“（输入 token × 输入单价 + 输出 token × 输出单价）÷ 1,000,000”计算，使用服务返回的实际用量；缺少任一单价或调用用量时，费用显示为未知。失败调用不计入平均耗时，若失败调用返回了 token 用量，其用量仍计入费用。
+打开已有评测，在结果页点击“模型选型”，或直接访问 `http://127.0.0.1:8000/model-value-map.html?evaluation_id=<评测编号>`。模型选型页并列显示各版本的成功调用数、平均得分、成功调用平均耗时和估算费用，可按最低得分、最高耗时与预算筛选，并下载包含评分、价格口径和费用缺失项的 CSV。默认排除含未通过、缺失评分或调用报错的配置；网页取消勾选“排除含未通过 / 缺失评分或报错调用的配置”后可纳入，CLI 则需显式添加 `--include-failures`。此筛选不改变得分分母：平均得分始终按通过题数除以全部评测题数计算。每个版本可填写经确认的输入、输出单价，单位为 USD/百万 tokens。单条费用按“（输入 token × 输入单价 + 输出 token × 输出单价）÷ 1,000,000”计算，使用服务返回的实际用量；缺少任一单价或调用用量时，费用显示为未知。失败调用不计入平均耗时，若失败调用返回了 token 用量，其用量仍计入费用。
 
 可用原创的[模型选型小型评测集](examples/model_value_map/README.md)从真实模型服务运行同一组题目，按步骤核对单题与汇总费用、筛选条件及 CSV 导出。
 
@@ -72,11 +72,10 @@ EVALUATION_ID='实际评测编号'
 uv run prompt-arena value-map --config examples/ollama.yaml \
   --evaluation-id "$EVALUATION_ID" --prices /path/to/model-prices.json \
   --min-score 0.8 --max-latency-ms 1500 --max-cost 0.05 \
-  --exclude-failures \
   --export /tmp/model-value-map.csv
 ```
 
-将 `EVALUATION_ID` 设为工作台中真实已保存评测的编号。`--exclude-failures` 会排除含未通过或缺失评分、或报错调用的配置，得分分母仍为全部评测题目。
+将 `EVALUATION_ID` 设为工作台中真实已保存评测的编号。命令默认排除含未通过或缺失评分、或报错调用的配置；如需纳入这些配置，在命令中添加 `--include-failures`。无论是否纳入，得分分母始终为全部评测题目。
 
 不提供价格文件时，费用和预算筛选所需费用会标记为未知。
 

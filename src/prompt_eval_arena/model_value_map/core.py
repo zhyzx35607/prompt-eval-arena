@@ -207,8 +207,8 @@ def _threshold(value: Any, name: str, maximum: float | None = None) -> float | N
 def filter_candidates(candidates: list[dict[str, Any]], *, min_score: float | None = None,
                       max_latency_ms: float | None = None,
                       max_cost: float | None = None,
-                      exclude_failures: bool = False) -> list[dict[str, Any]]:
-    """Return candidates meeting thresholds, excluding runs with no successful calls."""
+                      exclude_failures: bool = True) -> list[dict[str, Any]]:
+    """Return eligible candidates, excluding failed or unscored runs by default."""
     if not isinstance(candidates, list):
         raise ValueError("candidates must be a list")
     if not isinstance(exclude_failures, bool):
@@ -259,10 +259,13 @@ CSV_COLUMNS = (
 )
 
 
-def export_csv(candidates: list[dict[str, Any]], *, exclude_failures: bool = False) -> str:
+def export_csv(candidates: list[dict[str, Any]], *, exclude_failures: bool = True) -> str:
     """Export variant summaries and row-level evidence with unknowns left blank."""
     if not isinstance(exclude_failures, bool):
         raise ValueError("exclude_failures must be a boolean")
+    if exclude_failures:
+        candidates = [candidate for candidate in candidates
+                      if _candidate_failure_count(candidate) == 0]
     output = io.StringIO(newline="")
     writer = csv.DictWriter(output, fieldnames=CSV_COLUMNS, extrasaction="ignore")
     writer.writeheader()

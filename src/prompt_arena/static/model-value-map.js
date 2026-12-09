@@ -322,7 +322,7 @@ function renderData() {
     if (minimumScore !== null) url.searchParams.set('min_score', String(minimumScore / 100));
     if (maximumLatency !== null) url.searchParams.set('max_latency_ms', String(maximumLatency));
     if (maximumBudget !== null) url.searchParams.set('max_cost', String(maximumBudget));
-    if (excludeFailures) url.searchParams.set('exclude_failures', 'true');
+    url.searchParams.set('exclude_failures', String(excludeFailures));
     $('#csv-export').href = `${url.pathname}${url.search}`;
   }
 }
@@ -445,7 +445,7 @@ async function initialize() {
     $('#minimum-score').value = '';
     $('#maximum-latency').value = '';
     $('#maximum-budget').value = '';
-    $('#exclude-failures').checked = false;
+    $('#exclude-failures').checked = true;
     renderData();
   });
   $('#evaluation-select').addEventListener('change', () => loadEvaluation($('#evaluation-select').value));

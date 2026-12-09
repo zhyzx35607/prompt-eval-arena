@@ -30,9 +30,10 @@
         <label><span>最低得分（%）</span><input id="minimum-score" type="number" min="0" max="100" step="0.1" placeholder="不限"></label>
         <label><span>最高平均耗时（毫秒）</span><input id="maximum-latency" type="number" min="0" step="1" placeholder="不限"></label>
         <label><span>预算上限（USD）</span><input id="maximum-budget" type="number" min="0" step="0.000001" placeholder="不限"></label>
-        <label class="value-failure-filter"><input id="exclude-failures" type="checkbox"><span>排除含未通过 / 缺失评分或报错调用的配置</span></label>
+        <label class="value-failure-filter"><input id="exclude-failures" type="checkbox" checked><span>排除含未通过 / 缺失评分或报错调用的配置</span></label>
         <button class="text-button" id="clear-filters" type="button">清除筛选</button>
       </div>
+      <p class="value-default-recommendation">默认推荐口径：仅保留全部题目评分通过且调用无报错的配置。取消勾选可查看未通过、评分缺失或调用报错的结果。</p>
       <p class="value-provenance">得分按通过题数 / 全部题数计算，失败调用计为未通过。平均耗时只统计成功调用。费用按实际输入、输出令牌数与单价估算，单价单位为 USD/百万 tokens。失败回答筛选只排除候选，不改变得分分母。</p>
     </section>
 

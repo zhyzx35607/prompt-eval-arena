@@ -95,7 +95,7 @@ def main() -> None:
     if args.model.strip():
         env["OPENAI_MODEL"] = args.model.strip()
     env["PYTHONPATH"] = str(ROOT / "src") + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
-    cli_python = str(args.cli_python.resolve())
+    cli_python = str(args.cli_python.absolute())
     command = [cli_python, "-m", "prompt_arena.cli", "run", "--config", str(config_path)]
     for template in ("Extract Careful", "Extract Concise"):
         command.extend(("--template", template))

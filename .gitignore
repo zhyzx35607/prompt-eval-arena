@@ -11,5 +11,7 @@ examples/blind_judging/.blind-judging/
 .worktrees/
 .verification-*/
 .tmp/
+.tmp-review-board/
+.playwright-browsers/
 artifacts/budget-picker-runs/
 node_modules/

@@ -30,20 +30,9 @@ class ReviewBoardStore:
         with self._lock:
             if not path.is_file():
                 return []
-            try:
-                saved = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                return []
-            reviews = saved.get("reviews") if isinstance(saved, dict) else None
-            if not isinstance(reviews, dict):
-                return []
-            return [
-                {"case_id": case_id, **review}
-                for case_id, review in sorted(reviews.items())
-                if isinstance(case_id, str) and isinstance(review, dict)
-                and review.get("status") in REVIEW_STATUSES
-                and isinstance(review.get("notes"), str)
-            ]
+            saved = self._read(path, evaluation_id)
+            reviews = saved["reviews"]
+            return [{"case_id": case_id, **review} for case_id, review in sorted(reviews.items())]
 
     def save_review(self, evaluation_id: str, case_id: str, status: str, notes: str) -> dict[str, Any]:
         """Create or update a case review and persist it atomically."""
@@ -58,14 +47,7 @@ class ReviewBoardStore:
         with self._lock:
             saved = {"evaluation_id": evaluation_id, "reviews": {}}
             if path.exists():
-                try:
-                    existing = json.loads(path.read_text(encoding="utf-8"))
-                except (OSError, json.JSONDecodeError) as error:
-                    raise ValueError("复核记录无法读取，未覆盖现有数据") from error
-                if (not isinstance(existing, dict) or existing.get("evaluation_id") != evaluation_id
-                        or not isinstance(existing.get("reviews"), dict)):
-                    raise ValueError("复核记录格式无效，未覆盖现有数据")
-                saved = existing
+                saved = self._read(path, evaluation_id)
             review = {
                 "status": status,
                 "notes": notes,
@@ -74,6 +56,24 @@ class ReviewBoardStore:
             saved["reviews"][case_id] = review
             self._write(path, saved)
             return {"case_id": case_id, **review}
+
+    @staticmethod
+    def _read(path: Path, evaluation_id: str) -> dict[str, Any]:
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            raise ValueError("复核记录无法读取，未覆盖现有数据；请先恢复文件后重试") from error
+        reviews = saved.get("reviews") if isinstance(saved, dict) else None
+        if (not isinstance(saved, dict) or saved.get("evaluation_id") != evaluation_id
+                or not isinstance(reviews, dict)):
+            raise ValueError("复核记录格式无效，未覆盖现有数据；请先恢复文件后重试")
+        for case_id, review in reviews.items():
+            if (not isinstance(case_id, str) or not case_id.strip() or not isinstance(review, dict)
+                    or not isinstance(review.get("status"), str)
+                    or review.get("status") not in REVIEW_STATUSES
+                    or not isinstance(review.get("notes"), str)):
+                raise ValueError("复核记录格式无效，未覆盖现有数据；请先恢复文件后重试")
+        return saved
 
     def _path(self, evaluation_id: str) -> Path:
         if not isinstance(evaluation_id, str) or not _EVALUATION_ID.fullmatch(evaluation_id):

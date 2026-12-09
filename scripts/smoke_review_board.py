@@ -136,6 +136,18 @@ def main() -> None:
                     expect(page.locator("#review-evaluation")).to_have_value(evaluation_id)
                     expect(page.locator("#review-case-list [data-case-id]")).to_have_count(len(cases))
 
+                    different_ids = page.locator("#review-case-list [data-case-id]").evaluate_all(
+                        "nodes => nodes.filter(node => node.querySelector('.review-case-score-gap')?.dataset.different === 'true').map(node => node.dataset.caseId)"
+                    )
+                    page.locator("#review-score-filter").select_option("different")
+                    filtered_ids = page.locator("#review-case-list [data-case-id]").evaluate_all(
+                        "nodes => nodes.map(node => node.dataset.caseId)"
+                    )
+                    if set(filtered_ids) != set(different_ids):
+                        raise AssertionError("评分差异筛选结果与样本列表中的分差标识不一致")
+                    page.locator("#review-score-filter").select_option("all")
+                    expect(page.locator("#review-case-list [data-case-id]")).to_have_count(len(cases))
+
                     reviewed_case = cases[0]["id"]
                     page.locator(f'#review-case-list [data-case-id="{reviewed_case}"]').click()
                     note = "复核发票日期与应付金额。"

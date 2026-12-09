@@ -51,6 +51,12 @@ function rowScore(row) {
   return null;
 }
 
+function scoreSpread(item) {
+  const scores = item.variants.map(({ row }) => rowScore(row)).filter((score) => score != null);
+  if (scores.length < 2) return null;
+  return Math.max(...scores) - Math.min(...scores);
+}
+
 function scoreLabel(score) {
   return score == null ? '未评分' : `${(score * 100).toFixed(0)}%`;
 }
@@ -74,18 +80,28 @@ function buildCases(evaluation) {
 
 function renderCaseList() {
   const filter = $('#review-filter').value;
-  const visible = reviewState.cases.filter((item) => reviewFor(item.caseId).status === filter || filter === 'all');
+  const scoreFilter = $('#review-score-filter').value;
+  const visible = reviewState.cases.filter((item) => {
+    const matchesStatus = reviewFor(item.caseId).status === filter || filter === 'all';
+    const spread = scoreSpread(item);
+    const matchesScore = scoreFilter !== 'different' || (spread != null && spread > 0);
+    return matchesStatus && matchesScore;
+  });
   $('#review-case-count').textContent = `${visible.length} / ${reviewState.cases.length}`;
   if (!visible.length) {
-    $('#review-case-list').innerHTML = '<p class="subtle">没有符合此状态的样本。</p>';
+    $('#review-case-list').innerHTML = '<p class="subtle">没有符合筛选条件的样本。</p>';
     return;
   }
   $('#review-case-list').innerHTML = visible.map((item) => {
     const review = reviewFor(item.caseId);
     const preview = item.variants.find(({ row }) => row.input != null)?.row.input;
+    const spread = scoreSpread(item);
+    const points = spread == null ? null : Math.round(spread * 100);
+    const scoreSummary = spread == null ? '可评分版本不足' : spread ? `版本分差 ${points || '<1'} 分` : '版本评分一致';
     return `<button class="review-case-option" type="button" data-case-id="${escapeHTML(item.caseId)}" aria-current="${item.caseId === reviewState.selectedCaseId}">
       <span class="review-case-option-head"><strong>${escapeHTML(item.caseId)}</strong><span class="review-status-badge" data-status="${review.status}">${statusLabels[review.status]}</span></span>
       <small>${escapeHTML(casePreview(preview))}</small>
+      <span class="review-case-score-gap" data-different="${spread > 0}">${scoreSummary}</span>
     </button>`;
   }).join('');
 }
@@ -204,14 +220,17 @@ $('#review-evaluation').addEventListener('change', async (event) => {
   catch (error) { setMessage(`无法载入评测：${error.message}`, 'error'); }
 });
 
-$('#review-filter').addEventListener('change', () => {
+function updateCaseFilters() {
   renderCaseList();
   if (!document.querySelector(`#review-case-list [data-case-id="${CSS.escape(reviewState.selectedCaseId)}"]`)) {
     const firstVisible = $('#review-case-list [data-case-id]');
     reviewState.selectedCaseId = firstVisible?.dataset.caseId || '';
     render();
   }
-});
+}
+
+$('#review-filter').addEventListener('change', updateCaseFilters);
+$('#review-score-filter').addEventListener('change', updateCaseFilters);
 
 $('#review-case-list').addEventListener('click', (event) => {
   const card = event.target.closest('[data-case-id]');

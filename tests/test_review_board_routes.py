@@ -145,9 +145,32 @@ def test_corrupt_review_record_is_not_overwritten(tmp_path):
     record_path.write_text("{damaged", encoding="utf-8")
 
     try:
+        store.list_reviews(evaluation_id)
+    except ValueError as error:
+        assert "无法读取" in str(error)
+    else:
+        raise AssertionError("损坏的复核记录不应显示为空记录")
+
+    try:
         store.save_review(evaluation_id, "case-1", "done", "新的备注")
     except ValueError as error:
         assert "未覆盖现有数据" in str(error)
     else:
         raise AssertionError("损坏的复核记录不应被静默覆盖")
     assert record_path.read_text(encoding="utf-8") == "{damaged"
+
+    malformed = {"evaluation_id": evaluation_id, "reviews": {"case-1": {"status": [], "notes": ""}}}
+    record_path.write_text(json.dumps(malformed), encoding="utf-8")
+    try:
+        store.list_reviews(evaluation_id)
+    except ValueError as error:
+        assert "格式无效" in str(error)
+    else:
+        raise AssertionError("无效状态类型不应导致读取接口异常")
+    try:
+        store.save_review(evaluation_id, "case-1", "done", "新的备注")
+    except ValueError as error:
+        assert "未覆盖现有数据" in str(error)
+    else:
+        raise AssertionError("无效状态类型的复核记录不应被覆盖")
+    assert json.loads(record_path.read_text(encoding="utf-8")) == malformed

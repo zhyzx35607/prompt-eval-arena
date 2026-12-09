@@ -1,0 +1,13 @@
+cases: "/data/factory-workspaces/auto-20270705-prompt-arena-review-board/examples/cases/extraction.jsonl"
+templates_dir: "/data/factory-workspaces/auto-20270705-prompt-arena-review-board/examples/templates"
+storage_dir: "/data/factory-workspaces/auto-20270705-prompt-arena-review-board/.tmp-review-board/smoke/fdbf7d49-d776-4b93-b700-989b722ae4fe/results"
+provider:
+  type: openai-compatible
+  base_url: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+  model: ${OPENAI_MODEL:-gpt-4o-mini}
+  api_key: ${OPENAI_API_KEY}
+  temperature: 0
+  timeout: 120
+server:
+  host: 127.0.0.1
+  port: 40645

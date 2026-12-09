@@ -216,7 +216,20 @@
           <a class="secondary-button" id="model-value-map-link" href="/model-value-map.html">质量、耗时与费用</a>
           <a class="secondary-button" id="blind-review-button" href="/blind-review" hidden>从本次评测发起盲评</a>
           <button class="secondary-button" id="blind-judge-button" type="button" hidden>盲审答案</button>
-          <a class="secondary-button export-button" id="export-link" href="#" target="_blank" rel="noopener">↧ 导出 HTML 报告</a>
+        </div>
+      </div>
+      <div class="report-tools">
+        <details class="report-picker" id="report-picker">
+          <summary id="report-variant-summary">报告内容：全部模型</summary>
+          <fieldset>
+            <legend>选择要纳入报告的模型 / 提示词版本</legend>
+            <div class="report-variant-options" id="report-variant-options"></div>
+          </fieldset>
+          <p>默认包含本次评测中的全部模型和提示词版本。</p>
+        </details>
+        <div class="report-links">
+          <a class="secondary-button" id="view-report-link" href="#" target="_blank" rel="noopener">查看离线报告</a>
+          <a class="secondary-button export-button" id="download-report-link" href="#" download>↧ 下载 HTML 报告</a>
         </div>
       </div>
       <div class="results-grid">

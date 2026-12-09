@@ -1146,7 +1146,7 @@ function renderResult(result) {
   const caseCount = Number(result.case_count || 0);
   const date = result.created_at ? new Date(result.created_at).toLocaleString('zh-CN') : '刚刚';
   $('#run-meta').textContent = `${result.model || state.config.model || '已配置模型'} · ${caseCount} 个案例 · ${date}`;
-  $('#export-link').href = `/api/evaluations/${encodeURIComponent(result.id)}/report.html`;
+  renderReportVariants(result);
   const sourceSelect = $('#revision-source-variant');
   const variants = result.variants || [];
   sourceSelect.innerHTML = variants.map((variant) => `<option value="${escapeHTML(variant.name)}">${escapeHTML(variant.name)}</option>`).join('');
@@ -1171,6 +1171,45 @@ function renderResult(result) {
   $('#results-section').hidden = false;
   $('#empty-results').hidden = true;
   refreshBlindAction(result.id);
+}
+
+function updateReportLinks() {
+  const selected = [...$('#report-variant-options').querySelectorAll('input:checked')]
+    .map((input) => state.result?.variants?.[Number(input.value)]?.name)
+    .filter(Boolean);
+  const summary = $('#report-variant-summary');
+  const viewLink = $('#view-report-link');
+  const downloadLink = $('#download-report-link');
+  summary.textContent = selected.length === (state.result?.variants || []).length
+    ? `报告内容：全部 ${selected.length} 个模型 / 版本`
+    : `报告内容：已选 ${selected.length} 个模型 / 版本`;
+  const disabled = selected.length === 0;
+  const base = `/api/evaluations/${encodeURIComponent(state.result?.id || '')}/report.html`;
+  const query = new URLSearchParams();
+  selected.forEach((name) => query.append('variant', name));
+  const downloadQuery = new URLSearchParams(query);
+  downloadQuery.append('download', '1');
+  viewLink.href = disabled ? '#' : `${base}?${query}`;
+  downloadLink.href = disabled ? '#' : `${base}?${downloadQuery}`;
+  for (const link of [viewLink, downloadLink]) link.setAttribute('aria-disabled', String(disabled));
+}
+
+function renderReportVariants(result) {
+  const variants = result.variants || [];
+  $('#report-picker').hidden = variants.length < 2;
+  $('#report-variant-options').innerHTML = variants.map((variant, index) => {
+    const name = variant.name || `版本 ${index + 1}`;
+    const model = variant.model || result.model || state.config.model || '模型未注明';
+    return `<label><input type="checkbox" value="${index}" checked><span>${escapeHTML(name)} · ${escapeHTML(model)}</span></label>`;
+  }).join('');
+  updateReportLinks();
+}
+
+$('#report-variant-options').addEventListener('change', updateReportLinks);
+for (const link of [$('#view-report-link'), $('#download-report-link')]) {
+  link.addEventListener('click', (event) => {
+    if (link.getAttribute('aria-disabled') === 'true') event.preventDefault();
+  });
 }
 
 async function refreshBlindAction(evaluationId) {

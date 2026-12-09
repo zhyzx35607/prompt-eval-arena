@@ -23,6 +23,7 @@ from prompt_eval_arena.multiturn_cases import (
 )
 from prompt_eval_arena.model_value_map import aggregate_evaluation, export_csv, filter_candidates, validate_prices
 from prompt_eval_arena.prompt_revision import PromptRevisionStore
+from prompt_eval_arena.shareable_reports import render_report as render_shareable_report
 from prompt_eval_arena.vision_cases import resolve_vision_models
 
 from .conversation import ConversationRunner as ScenarioConversationRunner
@@ -470,7 +471,7 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     self._json(404, {"error": "找不到这份评测结果"})
                 else:
                     data = model_value_map_data(evaluation)
-                    query = parse_qs(parsed.query)
+                    query = parse_qs(parsed.query, keep_blank_values=True)
                     try:
                         thresholds = {
                             key: float(query[key][-1]) if key in query else None
@@ -500,9 +501,18 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                 evaluation_id = path[len("/api/evaluations/"):-len("/report.html")].strip("/")
                 evaluation = runner.get_evaluation(evaluation_id)
                 if evaluation is None:
-                    self._json(404, {"error": "Evaluation not found"})
+                    self._json(404, {"error": "找不到这份评测结果"})
                 else:
-                    self._send(200, export_report(evaluation).encode("utf-8"), "text/html; charset=utf-8", f"prompt-arena-{evaluation_id}.html")
+                    query = parse_qs(parsed.query)
+                    variants = query.get("variant")
+                    try:
+                        report = render_shareable_report(evaluation, variants)
+                    except ValueError as error:
+                        self._json(400, {"error": str(error)})
+                    else:
+                        download = query.get("download", ["0"])[-1] == "1"
+                        filename = f"prompt-arena-{evaluation_id}-report.html" if download else None
+                        self._send(200, report.encode("utf-8"), "text/html; charset=utf-8", filename)
             elif path.startswith("/api/evaluations/"):
                 evaluation = runner.get_evaluation(path.rsplit("/", 1)[-1])
                 self._json(200, evaluation) if evaluation else self._json(404, {"error": "Evaluation not found"})

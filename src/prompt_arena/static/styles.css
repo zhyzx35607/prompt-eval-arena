@@ -191,6 +191,18 @@ h1 { font: 600 clamp(32px, 4vw, 45px)/1.07 'Space Grotesk', sans-serif; letter-s
 .results-heading h2 { margin-bottom: 5px; }
 .results-heading .subtle { margin: 0; }
 .export-button { white-space: nowrap; }
+.report-tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: -3px 2px 16px; }
+.report-picker { position: relative; color: var(--muted); font-size: 10px; }
+.report-picker summary { cursor: pointer; color: #50594e; font-weight: 700; }
+.report-picker[hidden] { display: none; }
+.report-picker fieldset { display: grid; gap: 8px; min-width: 260px; max-width: min(520px, calc(100vw - 36px)); margin: 8px 0 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: white; }
+.report-picker legend { padding: 0 4px; color: #3c453c; font-weight: 700; }
+.report-variant-options { display: grid; gap: 7px; max-height: 220px; overflow: auto; }
+.report-variant-options label { display: flex; align-items: start; gap: 7px; color: #40483f; }
+.report-variant-options input { margin: 1px 0 0; accent-color: #456b50; }
+.report-picker p { margin: 6px 0 0; font-size: 9px; }
+.report-links { display: flex; flex-wrap: wrap; gap: 7px; }
+.report-links [aria-disabled="true"] { opacity: .5; pointer-events: none; }
 .results-grid { display: grid; grid-template-columns: minmax(300px, .82fr) minmax(0, 1.45fr); gap: 16px; align-items: start; }
 .baseline-comparison { margin-top: 16px; padding: 20px; }
 .comparison-heading { display: flex; align-items: start; justify-content: space-between; gap: 16px; margin-bottom: 17px; }
@@ -398,6 +410,7 @@ footer { display: flex; justify-content: space-between; color: #969c94; font-siz
 .conversation-review-actions .text-button { padding: 3px 0; }
 .conversation-review-save-status { color: #747c73; font-size: 9px; }
 @media (max-width: 620px) { .conversation-manual-review { grid-template-columns: 1fr; } }
+@media (max-width: 650px) { .report-tools { align-items: stretch; flex-direction: column; } .report-links .secondary-button { flex: 1; } }
 .blind-section { padding-top: 46px; }
 .blind-heading { align-items: end; margin: 0 2px 17px; }
 .blind-heading h2 { margin-bottom: 5px; }

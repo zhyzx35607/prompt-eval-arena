@@ -34,13 +34,13 @@
       <div class="dataset-import-steps">
         <section class="import-step" aria-labelledby="import-file-title">
           <div class="import-step-title"><span>01</span><div><h3 id="import-file-title">选择 CSV 和字段</h3><p>保留原始样本标识，结果中可按题目核对回答与评分。</p></div></div>
-          <label class="import-field import-file-field" for="csv-file">CSV 文件<input id="csv-file" type="file" accept=".csv,text/csv"></label>
+          <label class="import-field import-file-field" for="csv-file">CSV 文件<input id="csv-file" type="file" accept=".csv,text/csv" aria-describedby="import-file-summary"></label>
           <div class="import-mapping-grid">
             <label class="import-field" for="id-column">原始样本标识<select id="id-column" disabled><option value="">先选择 CSV 文件</option></select></label>
             <label class="import-field" for="question-column">问题<select id="question-column" disabled><option value="">先选择 CSV 文件</option></select></label>
             <label class="import-field" for="expected-column">参考答案<select id="expected-column" disabled><option value="">先选择 CSV 文件</option></select></label>
           </div>
-          <div class="import-actions"><button class="secondary-button" id="preview-import-button" type="button" disabled>预览字段映射</button><span class="run-note" id="import-file-summary">CSV 文件中的列名会在此处显示。</span></div>
+          <div class="import-actions"><button class="secondary-button" id="preview-import-button" type="button" disabled>预览字段映射</button><span class="run-note" id="import-file-summary" role="status" aria-live="polite">CSV 文件中的列名会在此处显示。</span></div>
           <div class="import-preview" id="import-preview" hidden>
             <div class="import-preview-heading"><strong>样本映射预览</strong><span id="import-preview-summary"></span></div>
             <div class="import-table-scroll"><table class="import-preview-table"><thead><tr><th>行</th><th>原始标识</th><th>问题</th><th>参考答案</th></tr></thead><tbody id="import-preview-table"></tbody></table></div>
@@ -59,7 +59,7 @@
 {{input.text}}</textarea></label>
           <p class="field-hint">使用 <code>{{input.text}}</code> 插入 CSV 中的问题。</p>
           <div class="import-actions"><button class="primary-button" id="run-import-button" type="button" disabled><span class="button-icon">▶</span> 导入样本并运行</button><span class="run-note">请先预览字段映射。</span></div>
-          <div class="progress-wrap" id="import-progress" hidden><div class="progress-track"><div class="progress-fill"></div></div><span id="import-progress-label">正在导入样本并等待模型回答…</span></div>
+          <div class="progress-wrap" id="import-progress" role="status" aria-live="polite" hidden><div class="progress-track"><div class="progress-fill"></div></div><span id="import-progress-label">正在导入样本并等待模型回答…</span></div>
           <div class="error-banner" id="import-error" role="alert" hidden></div>
           <div class="import-result" id="import-results" hidden>
             <strong id="import-result-title">评测已完成</strong>

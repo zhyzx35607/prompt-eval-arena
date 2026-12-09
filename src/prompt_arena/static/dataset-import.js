@@ -1,6 +1,9 @@
 (() => {
   const $ = (selector) => document.querySelector(selector);
-  const state = { csvText: '', headers: [], preview: null, templates: [], model: '', failureUrl: '', failureObjectUrl: '' };
+  const state = {
+    csvText: '', headers: [], preview: null, templates: [], model: '',
+    failureUrl: '', failureObjectUrl: '', fileRequestId: 0, previewRequestId: 0,
+  };
   const byId = (id) => document.getElementById(id);
 
   function escapeHTML(value) {
@@ -156,10 +159,14 @@
   }
 
   byId('csv-file').addEventListener('change', async (event) => {
+    const requestId = ++state.fileRequestId;
+    state.previewRequestId += 1;
     clearError();
     const file = event.target.files?.[0];
     state.csvText = '';
+    state.headers = [];
     state.preview = null;
+    fillColumns([]);
     clearFailureLink();
     clearImportResult();
     byId('import-preview').hidden = true;
@@ -169,26 +176,35 @@
       byId('import-file-summary').textContent = 'CSV 文件中的列名会在此处显示。';
       return;
     }
+    byId('import-file-summary').textContent = '正在读取 CSV 文件…';
     try {
-      state.csvText = await file.text();
+      const csvText = await file.text();
+      if (requestId !== state.fileRequestId) return;
+      state.csvText = csvText;
       const data = await api('/api/dataset-import/preview', {
         method: 'POST', body: JSON.stringify({ csv_text: state.csvText }),
       });
+      if (requestId !== state.fileRequestId) return;
       fillColumns(Array.isArray(data.headers) ? data.headers : []);
       byId('import-file-summary').textContent = `${file.name} · ${(file.size / 1024).toFixed(1)} KB · ${data.row_count ?? data.preview?.length ?? 0} 行`;
       byId('preview-import-button').disabled = !state.headers.length;
       if (!state.headers.length) showError('CSV 中没有可映射的列标题。');
     } catch (error) {
+      if (requestId !== state.fileRequestId) return;
+      byId('import-file-summary').textContent = '无法读取所选 CSV 文件。';
       showError(`读取 CSV 失败：${error.message}`);
     }
   });
 
   for (const id of ['id-column', 'question-column', 'expected-column']) {
     byId(id).addEventListener('change', () => {
+      state.previewRequestId += 1;
       state.preview = null;
+      clearError();
       clearImportResult();
       byId('import-preview').hidden = true;
       clearFailureLink();
+      byId('preview-import-button').disabled = !state.headers.length;
       updateRunButton();
     });
   }
@@ -197,16 +213,21 @@
     clearError();
     const mapping = mappingFromForm();
     if (!mappingIsComplete(mapping)) return showError('请选择不同的列对应问题和参考答案；样本标识列可选。');
+    const requestId = ++state.previewRequestId;
     byId('preview-import-button').disabled = true;
     try {
       const data = await api('/api/dataset-import/preview', {
         method: 'POST', body: JSON.stringify({ csv_text: state.csvText, mapping }),
       });
+      if (requestId !== state.previewRequestId) return;
       renderMappedPreview(data);
     } catch (error) {
+      if (requestId !== state.previewRequestId) return;
       showError(`字段映射预览失败：${error.message}`);
     } finally {
-      byId('preview-import-button').disabled = false;
+      if (requestId === state.previewRequestId) {
+        byId('preview-import-button').disabled = !state.headers.length;
+      }
     }
   });
 

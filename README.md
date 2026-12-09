@@ -172,7 +172,7 @@ Ollama 示例支持 `PROMPT_ARENA_PROVIDER`、`PROMPT_ARENA_BASE_URL`、`PROMPT_
 
 ## 从 CSV 导入并运行评测
 
-启动工作台后，在首页点击“导入 CSV”。CSV 可以使用自己的列名，例如：
+启动工作台后，在首页顶部点击“导入 CSV”。文件需为带表头的 UTF-8 CSV；问题列和参考答案列必填，样本标识列可选，列名可自行命名。标准 CSV 引号规则可用于包含逗号、引号或换行的问题和答案。示例：
 
 ```csv
 sample_id,question,reference_answer
@@ -180,7 +180,19 @@ invoice-01,"请提取发票编号：发票编号 A-17，金额 39 元。",A-17
 math-01,"只返回 12 加 5 的结果。",17
 ```
 
-选择文件后，将 CSV 列映射为问题和参考答案，并可选映射样本标识；未映射标识时，系统会按行号生成。核对预览后，选择提示词模板和模型并导入运行。原始样本标识会保留在评测结果中，可据此回到对应题目查看回答和评分。缺少必要内容或无法导入的行会显示失败原因，并可下载失败行 CSV，修正后重新导入。模型运行错误则会显示在常规评测结果中。
+选择文件后，把 CSV 列映射到“问题”和“参考答案”，也可映射“原始样本标识”。列名相似时页面会自动建议映射，仍可手动调整；未映射标识时会按 CSV 行号生成样本编号。点击“预览字段映射”后，先核对样本内容和可导入数量，再填写提示词版本名称、模型和提示词模板。提示词可用 `{{input.text}}` 插入 CSV 中的问题。确认运行后，页面会显示成功导入数量并保存为常规评测；评测结果会保留来源行号和原始样本标识，之后可在结果页查看回答与评分。
+
+问题、参考答案或已映射的样本标识为空、样本标识重复，以及字段数量与表头不符的行会列为失败项，不会进入本次评测。导入前的预览会显示失败数量和原因；确认导入后也可下载失败行 CSV，修正后重新导入。模型调用错误会按常规方式显示在已保存的评测结果中。
+
+可用仓库中的浏览器烟测在真实工作台页面导入原创 CSV、预览两条有效样本和一条无效样本、调用真实模型运行评测，并检查保存的回答及失败行下载。先设置服务凭据和所用模型，再安装 Chromium 并运行：
+
+```sh
+export OPENAI_API_KEY='你的服务密钥'
+export OPENAI_MODEL='服务支持的模型名称'
+# 兼容服务按需设置：export OPENAI_BASE_URL='https://服务地址/v1'
+PLAYWRIGHT_BROWSERS_PATH=.prompt-arena/playwright-browsers UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run --with playwright python -m playwright install chromium --only-shell
+PLAYWRIGHT_BROWSERS_PATH=.prompt-arena/playwright-browsers UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run --with playwright python scripts/smoke_dataset_import.py --config examples/openai-compatible.yaml --model "$OPENAI_MODEL"
+```
 
 ## 图片题与视觉模型对比
 

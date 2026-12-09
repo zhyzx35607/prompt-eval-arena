@@ -31,6 +31,12 @@
     byId('import-error').hidden = true;
   }
 
+  function clearImportResult() {
+    byId('import-results').hidden = true;
+    byId('import-result-summary').textContent = '';
+    byId('results-link').removeAttribute('href');
+  }
+
   function clearFailureLink() {
     if (state.failureObjectUrl) URL.revokeObjectURL(state.failureObjectUrl);
     state.failureObjectUrl = '';
@@ -155,6 +161,7 @@
     state.csvText = '';
     state.preview = null;
     clearFailureLink();
+    clearImportResult();
     byId('import-preview').hidden = true;
     byId('run-import-button').disabled = true;
     byId('preview-import-button').disabled = true;
@@ -179,6 +186,7 @@
   for (const id of ['id-column', 'question-column', 'expected-column']) {
     byId(id).addEventListener('change', () => {
       state.preview = null;
+      clearImportResult();
       byId('import-preview').hidden = true;
       clearFailureLink();
       updateRunButton();

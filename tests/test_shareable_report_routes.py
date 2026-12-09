@@ -24,10 +24,14 @@ def test_saved_evaluation_report_filters_variants_and_downloads_html(tmp_path):
         "case_count": 1,
         "score_metric": "case_pass_rate",
         "score_scale": "0_to_1",
+        "provider": "openai-compatible",
+        "temperature": 0.2,
+        "generation_settings": {"provider": "openai-compatible", "temperature": 0.2},
         "variants": [
             {
                 "name": "精选回答",
                 "model": "model-alpha",
+                "template": "请抽取发票号码：{{text}}",
                 "passed_cases": 1,
                 "case_count": 1,
                 "pass_rate": 1.0,
@@ -35,6 +39,7 @@ def test_saved_evaluation_report_filters_variants_and_downloads_html(tmp_path):
                 "rows": [{
                     "case_id": "invoice-1",
                     "input": {"text": "抽取发票号码"},
+                    "expected": "A-17",
                     "response": "发票号码：A-17",
                     "passed": True,
                     "latency_ms": 42.5,
@@ -73,10 +78,20 @@ def test_saved_evaluation_report_filters_variants_and_downloads_html(tmp_path):
             assert response.headers.get("Content-Disposition") is None
 
         assert "model-alpha" in report
+        assert evaluation_id in report
+        assert "case_pass_rate" in report and "0_to_1" in report
+        assert "2026-12-09" in report and "案例数：1" in report
+        assert "请抽取发票号码：{{text}}" in report
+        assert "openai-compatible" in report and "0.2" in report
+        assert "参考答案" in report and "A-17" in report
         assert "发票号码：A-17" in report
         assert "通过" in report and "42.5 毫秒" in report
         assert "model-beta" not in report
         assert "内部比较答案" not in report
+        assert "@media print" in report and "break-inside:avoid" in report
+        assert "details:not([open])>:not(summary){display:block!important}" in report
+        assert "<script" not in report.lower()
+        assert not any(f'{attribute}="http' in report for attribute in ("src", "href"))
 
         with urlopen(url + "&download=1") as response:
             downloaded = response.read().decode("utf-8")

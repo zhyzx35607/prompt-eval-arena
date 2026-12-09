@@ -90,6 +90,15 @@ with sync_playwright() as playwright:
             expect(case.locator("ul li")).to_have_count(len(row["checks"]))
             for check in row["checks"]:
                 expect(case.locator("ul li")).to_contain_text(check["detail"])
+    report_page.emulate_media(media="print")
+    expect(report_page.locator(".configuration dl").first).to_be_visible()
+    for case in report_page.locator(".case").all():
+        expect(case.locator(".grid")).to_be_visible()
+        expect(case.locator("ul")).to_be_visible()
+    printable = args.output / "report.pdf"
+    report_page.pdf(path=str(printable), print_background=True)
+    assert printable.read_bytes().startswith(b"%PDF-"), "Chromium did not create a printable report"
+    report_page.emulate_media(media="screen")
     report_page.close()
     page.goto(args.url.rstrip("/") + "/")
     page.locator("#saved-evaluation").select_option(result["id"])
@@ -145,6 +154,7 @@ with sync_playwright() as playwright:
     assert not errors, errors
     summary = {key: result[key] for key in ("id", "created_at", "model", "provider", "case_count", "leaderboard")}
     summary.update(inspected_cases=inspected, saved_run_reopened=True, mobile_width=390, report=str(report),
+                   print_pdf=str(printable),
                    source_case_id=source_case_id, created_case_id=created_case["id"], edited_input=created_case["input"],
                    edited_expected=created_case["expected"], tagged_evaluation_id=tagged_result["id"],
                    tagged_case_ids=tagged_result["selected_case_ids"], tagged_passed=True)

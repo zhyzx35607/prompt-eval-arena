@@ -36,6 +36,25 @@ def _variant_summary(variant: dict[str, Any]) -> str:
     )
 
 
+def _variant_configuration(variant: dict[str, Any], evaluation: dict[str, Any]) -> str:
+    settings = variant.get("generation_settings")
+    if not isinstance(settings, dict):
+        settings = evaluation.get("generation_settings")
+    if not isinstance(settings, dict):
+        settings = {}
+    provider = settings.get("provider", evaluation.get("provider", "未知"))
+    temperature = settings.get("temperature", evaluation.get("temperature", "未知"))
+    details = (
+        f"<dl><dt>服务方</dt><dd>{_e(provider)}</dd>"
+        f"<dt>模型</dt><dd>{_e(settings.get('model', variant.get('model')))}</dd>"
+        f"<dt>温度</dt><dd>{_e(temperature)}</dd></dl>"
+    )
+    template = variant.get("template")
+    if template is not None:
+        details += f"<h4>提示词模板</h4><pre>{_e(template)}</pre>"
+    return f"<details class='configuration'><summary>运行配置</summary>{details}</details>"
+
+
 def _case_details(variant: dict[str, Any]) -> str:
     rows = []
     for row in variant.get("rows", []):
@@ -56,11 +75,16 @@ def _case_details(variant: dict[str, Any]) -> str:
         error = f"<p class='fail'>错误：{_e(row.get('error'))}</p>" if row.get("error") else ""
         case = row.get("case") if isinstance(row.get("case"), dict) else {}
         input_value = row.get("input", case.get("input"))
+        expected = row.get("expected", case.get("expected"))
+        expected_html = (
+            f"<div><h4>参考答案</h4><pre>{_pretty(expected)}</pre></div>"
+            if expected is not None else ""
+        )
         rows.append(
             f"<details class='case'><summary>{_e(row.get('case_id'))} · "
             f"<span class='{outcome_class}'>{outcome}</span> · {latency_text}</summary>"
             f"{error}<div class='grid'><div><h4>输入</h4><pre>{_pretty(input_value)}</pre></div>"
-            f"<div><h4>模型回答</h4><pre>{_e(row.get('response', ''))}</pre></div></div>"
+            f"<div><h4>模型回答</h4><pre>{_e(row.get('response', ''))}</pre></div>{expected_html}</div>"
             f"<ul>{''.join(checks) or '<li>没有评分检查项</li>'}</ul></details>"
         )
     return "".join(rows) or "<p>此变体没有逐题结果。</p>"
@@ -70,7 +94,8 @@ def render_report(evaluation: dict[str, Any], variant_names: Iterable[str] | Non
     """Render a complete, dependency-free HTML report for one saved evaluation.
 
     ``variant_names`` selects prompt variants by their displayed name. The report
-    shows each selected variant's model, case scores, answers, and measured latency.
+    shows each selected variant's run configuration, case scores, expected answers,
+    model responses, and measured latency.
     """
     variants = evaluation.get("variants", [])
     if not isinstance(variants, list):
@@ -93,7 +118,7 @@ def render_report(evaluation: dict[str, Any], variant_names: Iterable[str] | Non
     sections = "".join(
         f"<section><h2>{_e(variant.get('name'))}</h2>"
         f"<p class='model'>模型：{_e(variant.get('model'))} · 提示词变体：{_e(variant.get('name'))}</p>"
-        f"{_case_details(variant)}</section>"
+        f"{_variant_configuration(variant, evaluation)}{_case_details(variant)}</section>"
         for variant in variants
     )
     model_names = list(dict.fromkeys(
@@ -102,6 +127,20 @@ def render_report(evaluation: dict[str, Any], variant_names: Iterable[str] | Non
     experiment_id = evaluation.get("id", "未知")
     created_at = evaluation.get("created_at", "未知")
     case_count = evaluation.get("case_count", "未知")
+    selected_tags = evaluation.get("selected_tags")
+    experiment_config = []
+    if evaluation.get("dataset_id"):
+        experiment_config.append(f"<dt>数据集</dt><dd>{_e(evaluation['dataset_id'])}</dd>")
+    if evaluation.get("baseline_name") or evaluation.get("baseline_id"):
+        experiment_config.append(
+            f"<dt>基线</dt><dd>{_e(evaluation.get('baseline_name', evaluation.get('baseline_id')))}</dd>"
+        )
+    if selected_tags:
+        experiment_config.append(f"<dt>筛选标签</dt><dd>{_e('、'.join(map(str, selected_tags)))}</dd>")
+    if experiment_config:
+        experiment_config_html = f"<dl class='experiment-config'>{''.join(experiment_config)}</dl>"
+    else:
+        experiment_config_html = ""
     return (
         "<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width, initial-scale=1'>"
@@ -114,11 +153,15 @@ def render_report(evaluation: dict[str, Any], variant_names: Iterable[str] | Non
         "pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f2f4f7;padding:.75rem;border-radius:5px;margin:.3rem 0}"
         ".grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:.8rem}"
         ".pass{color:#027a48}.fail{color:#b42318}.unknown{color:#667085}ul{padding-left:1.5rem}"
-        "@media print{body{font-size:11px}details,section{break-inside:avoid}}</style></head><body>"
+        "dl{display:grid;grid-template-columns:max-content 1fr;gap:.3rem .8rem;margin:.6rem 0}dt{font-weight:600}dd{margin:0;overflow-wrap:anywhere}"
+        ".configuration{border:1px solid #d0d5dd;border-radius:6px;padding:.6rem;margin:.8rem 0}"
+        "@media print{body{font-size:11px;margin:0;max-width:none}details:not([open])>:not(summary){display:block!important}"
+        "details,section{break-inside:auto}.case{break-inside:avoid}summary{list-style:none;cursor:default}}</style></head><body>"
         "<header><h1>模型评测对比报告</h1>"
         f"<p class='meta'>实验编号：{_e(experiment_id)} · 运行时间：{_e(created_at)} · 案例数：{_e(case_count)}</p>"
         f"<p>参与模型：{_e('、'.join(str(name) for name in model_names) or '未知')} · "
         f"评分口径：{_e(evaluation.get('score_metric', 'case_pass_rate'))} / {_e(evaluation.get('score_scale', '0_to_1'))}</p></header>"
+        f"{experiment_config_html}"
         "<h2>整体对比</h2><div class='table-wrap'><table><thead><tr><th>提示词变体 / 模型</th>"
         f"<th>通过案例</th><th>平均响应时间</th></tr></thead><tbody>{summary}</tbody></table></div>"
         f"<h2>逐题回答与评分</h2>{sections}</body></html>"

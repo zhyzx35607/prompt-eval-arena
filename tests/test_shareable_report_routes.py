@@ -1,0 +1,88 @@
+import json
+from http.server import ThreadingHTTPServer
+from threading import Thread
+from urllib.request import urlopen
+
+from prompt_arena.runner import EvaluationRunner
+from prompt_arena.server import create_handler
+
+
+def test_saved_evaluation_report_filters_variants_and_downloads_html(tmp_path):
+    storage = tmp_path / "results"
+    storage.mkdir()
+    config = {
+        "provider": {"type": "openai-compatible", "base_url": "http://127.0.0.1:1/v1", "model": "unused"},
+        "storage_path": storage,
+        "conversation_scenarios_path": tmp_path / "scenarios",
+        "templates_path": tmp_path / "templates",
+        "failure_workbench_path": tmp_path / "failure-workbench",
+    }
+    evaluation_id = "33333333-3333-4333-8333-333333333333"
+    evaluation = {
+        "id": evaluation_id,
+        "created_at": "2026-12-09T12:00:00+00:00",
+        "case_count": 1,
+        "score_metric": "case_pass_rate",
+        "score_scale": "0_to_1",
+        "variants": [
+            {
+                "name": "精选回答",
+                "model": "model-alpha",
+                "passed_cases": 1,
+                "case_count": 1,
+                "pass_rate": 1.0,
+                "avg_latency_ms": 42.5,
+                "rows": [{
+                    "case_id": "invoice-1",
+                    "input": {"text": "抽取发票号码"},
+                    "response": "发票号码：A-17",
+                    "passed": True,
+                    "latency_ms": 42.5,
+                    "checks": [{"type": "contains", "detail": "A-17", "passed": True}],
+                }],
+            },
+            {
+                "name": "未选版本",
+                "model": "model-beta",
+                "passed_cases": 0,
+                "case_count": 1,
+                "pass_rate": 0.0,
+                "avg_latency_ms": 88.0,
+                "rows": [{
+                    "case_id": "invoice-1",
+                    "input": {"text": "抽取发票号码"},
+                    "response": "内部比较答案",
+                    "passed": False,
+                    "latency_ms": 88.0,
+                    "checks": [{"type": "contains", "detail": "A-17", "passed": False}],
+                }],
+            },
+        ],
+    }
+    (storage / f"{evaluation_id}.json").write_text(json.dumps(evaluation, ensure_ascii=False), encoding="utf-8")
+    runner = EvaluationRunner(config, [], storage)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), create_handler(config, runner))
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        url = f"http://127.0.0.1:{server.server_port}/api/evaluations/{evaluation_id}/report.html?variant=%E7%B2%BE%E9%80%89%E5%9B%9E%E7%AD%94"
+        with urlopen(url) as response:
+            report = response.read().decode("utf-8")
+            assert response.status == 200
+            assert response.headers["Content-Type"] == "text/html; charset=utf-8"
+            assert response.headers.get("Content-Disposition") is None
+
+        assert "model-alpha" in report
+        assert "发票号码：A-17" in report
+        assert "通过" in report and "42.5 毫秒" in report
+        assert "model-beta" not in report
+        assert "内部比较答案" not in report
+
+        with urlopen(url + "&download=1") as response:
+            downloaded = response.read().decode("utf-8")
+            assert response.headers["Content-Disposition"] == f'attachment; filename="prompt-arena-{evaluation_id}-report.html"'
+        assert downloaded == report
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)

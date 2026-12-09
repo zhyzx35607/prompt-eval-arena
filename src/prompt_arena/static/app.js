@@ -1180,9 +1180,11 @@ function updateReportLinks() {
   const summary = $('#report-variant-summary');
   const viewLink = $('#view-report-link');
   const downloadLink = $('#download-report-link');
-  summary.textContent = selected.length === (state.result?.variants || []).length
-    ? `报告内容：全部 ${selected.length} 个模型 / 版本`
-    : `报告内容：已选 ${selected.length} 个模型 / 版本`;
+  summary.textContent = selected.length === 0
+    ? '分享报告：尚未选择模型'
+    : selected.length === (state.result?.variants || []).length
+      ? `分享报告：全部 ${selected.length} 个模型 / 版本`
+      : `分享报告：已选 ${selected.length} 个模型 / 版本`;
   const disabled = selected.length === 0;
   const base = `/api/evaluations/${encodeURIComponent(state.result?.id || '')}/report.html`;
   const query = new URLSearchParams();
@@ -1191,7 +1193,10 @@ function updateReportLinks() {
   downloadQuery.append('download', '1');
   viewLink.href = disabled ? '#' : `${base}?${query}`;
   downloadLink.href = disabled ? '#' : `${base}?${downloadQuery}`;
-  for (const link of [viewLink, downloadLink]) link.setAttribute('aria-disabled', String(disabled));
+  for (const link of [viewLink, downloadLink]) {
+    link.setAttribute('aria-disabled', String(disabled));
+    link.tabIndex = disabled ? -1 : 0;
+  }
 }
 
 function renderReportVariants(result) {

@@ -60,20 +60,44 @@ with sync_playwright() as playwright:
             expect(card.locator(".check-line")).to_have_count(len(row["checks"]))
             expect(card.locator(".check-line.fail")).to_have_count(sum(not check["passed"] for check in row["checks"]))
         inspected.append(case_id)
+    report_variants = page.locator('#report-variant-options input[type="checkbox"]')
+    expect(report_variants).to_have_count(2)
+    for checkbox in report_variants.all():
+        expect(checkbox).to_be_checked()
+    with page.expect_popup() as viewed:
+        page.locator("#view-report-link").click()
+    preview = viewed.value
+    expect(preview.locator("h1")).to_have_text("模型评测对比报告")
+    preview.close()
     with page.expect_download() as downloaded:
-        page.locator("#export-link").click()
+        page.locator("#download-report-link").click()
     report = args.output / "report.html"
     downloaded.value.save_as(report)
     report_page = page.context.new_page()
     report_page.goto(report.resolve().as_uri())
-    expect(report_page.locator("h1")).to_have_text("Prompt Arena results")
-    expect(report_page.locator("article")).to_have_count(case_count * 2)
+    expect(report_page.locator("h1")).to_have_text("模型评测对比报告")
+    expect(report_page.locator("section")).to_have_count(2)
+    expect(report_page.locator(".case")).to_have_count(case_count * 2)
+    for index, variant in enumerate(result["variants"]):
+        section = report_page.locator("section").nth(index)
+        expect(section.locator("h2")).to_have_text(variant["name"])
+        expect(section).to_contain_text(variant["model"])
+        for case_index, row in enumerate(variant["rows"]):
+            case = section.locator(".case").nth(case_index)
+            expect(case.locator("summary")).to_contain_text("通过" if row["passed"] else "未通过")
+            expect(case).to_contain_text(f"{row['latency_ms']} 毫秒")
+            expect(case.locator("pre").nth(1)).to_have_text(row["response"])
+            expect(case.locator("ul li")).to_have_count(len(row["checks"]))
+            for check in row["checks"]:
+                expect(case.locator("ul li")).to_contain_text(check["detail"])
     report_page.close()
     page.goto(args.url.rstrip("/") + "/")
     page.locator("#saved-evaluation").select_option(result["id"])
     page.locator("#load-evaluation").click()
     expect(page.locator("#results-section")).to_be_visible()
-    expect(page.locator("#export-link")).to_have_attribute("href", f"/api/evaluations/{result['id']}/report.html")
+    expect(page.locator("#download-report-link")).to_have_attribute(
+        "href", f"/api/evaluations/{result['id']}/report.html?variant=Extract+Concise&variant=Extract+Careful&download=1",
+    )
     page.set_viewport_size({"width": 390, "height": 844})
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Mobile layout overflows"
     page.screenshot(path=str(args.output / "mobile.png"), full_page=True)

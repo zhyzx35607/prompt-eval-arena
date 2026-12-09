@@ -31,12 +31,8 @@ from prompt_eval_arena.failure_workbench import (
     load_dataset,
     save_dataset,
 )
-from prompt_eval_arena.model_value_map import (
-    aggregate_evaluation,
-    export_csv,
-    filter_candidates,
-    validate_prices,
-)
+from prompt_eval_arena.cost_report import aggregate_evaluation, validate_prices
+from prompt_eval_arena.model_value_map import export_csv, filter_candidates
 from prompt_eval_arena.multiturn_cases import (
     list_cases as list_multiturn_cases,
 )
@@ -261,6 +257,12 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
             "prices": prices,
             "candidates": aggregate_evaluation(evaluation, prices),
         }
+
+    def evaluation_with_cost_report(evaluation: dict[str, Any]) -> dict[str, Any]:
+        result = dict(evaluation)
+        if isinstance(evaluation.get("variants"), list):
+            result["cost_report"] = model_value_map_data(evaluation)
+        return result
 
     def save_model_value_prices(evaluation: dict[str, Any], prices: dict[str, Any]) -> None:
         evaluation["model_value_map"] = {"prices": prices}
@@ -687,7 +689,7 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     query = parse_qs(parsed.query)
                     variants = query.get("variant")
                     try:
-                        report = render_shareable_report(evaluation, variants)
+                        report = render_shareable_report(evaluation_with_cost_report(evaluation), variants)
                     except ValueError as error:
                         self._json(400, {"error": str(error)})
                     else:
@@ -696,7 +698,10 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                         self._send(200, report.encode("utf-8"), "text/html; charset=utf-8", filename)
             elif path.startswith("/api/evaluations/"):
                 evaluation = runner.get_evaluation(path.rsplit("/", 1)[-1])
-                self._json(200, evaluation) if evaluation else self._json(404, {"error": "Evaluation not found"})
+                if evaluation:
+                    self._json(200, evaluation_with_cost_report(evaluation))
+                else:
+                    self._json(404, {"error": "Evaluation not found"})
             elif path == "/" or path.startswith("/"):
                 asset = "blind-review.html" if path in {"/blind-review", "/blind-review/"} else path.lstrip("/")
                 if not asset:

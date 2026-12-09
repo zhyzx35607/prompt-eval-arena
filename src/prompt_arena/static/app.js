@@ -1,5 +1,5 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { config: {}, cases: [], templates: [], evaluations: [], baselines: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, promptRevision: { evaluationId: '', revisions: [], selectedCaseIds: new Set(), activeRevisionId: '', defaultRevisionId: '' }, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
+const state = { config: {}, cases: [], templates: [], evaluations: [], baselines: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, costReport: null, promptRevision: { evaluationId: '', revisions: [], selectedCaseIds: new Set(), activeRevisionId: '', defaultRevisionId: '' }, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
 const draftKey = 'prompt-arena-variants-v1';
 const conversationDraftKey = 'prompt-arena-conversation-variants-v1';
 const sweepDraftKey = 'prompt-arena-sweep-v1';
@@ -1124,6 +1124,10 @@ function renderResult(result) {
   const isNewRevisionEvaluation = state.promptRevision.evaluationId !== result.id;
   state.sweepResult = null;
   state.result = result;
+  state.costReport = null;
+  $('#cost-report-status').textContent = '';
+  renderCostReport(result.cost_report || null);
+  loadCostReport(result.id, result.cost_report || null);
   if (isNewRevisionEvaluation) {
     state.promptRevision.selectedCaseIds.clear();
     state.promptRevision.revisions = [];
@@ -1172,6 +1176,144 @@ function renderResult(result) {
   $('#results-section').hidden = false;
   $('#empty-results').hidden = true;
   refreshBlindAction(result.id);
+}
+
+function costNumber(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function costTokens(value) {
+  const number = costNumber(value);
+  return number === null ? '未知' : new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0 }).format(number);
+}
+
+function costMoney(value) {
+  const number = costNumber(value);
+  return number === null ? '未知' : new Intl.NumberFormat('en-US', {
+    style: 'currency', currency: 'USD', minimumFractionDigits: 6, maximumFractionDigits: 6,
+  }).format(number);
+}
+
+function renderCostReport(report) {
+  const rows = $('#cost-report-rows');
+  const editors = $('#cost-price-editors');
+  const candidates = Array.isArray(report?.candidates) ? report.candidates : [];
+  const prices = report?.prices && typeof report.prices === 'object' ? report.prices : {};
+  if (!report) {
+    rows.innerHTML = '<tr><td colspan="5" class="cost-report-empty">正在读取令牌用量…</td></tr>';
+    editors.innerHTML = '<p class="cost-report-empty">选择评测后可填写单价。</p>';
+    return;
+  }
+  if (!candidates.length) {
+    rows.innerHTML = '<tr><td colspan="5" class="cost-report-empty">这份评测没有模型用量记录。</td></tr>';
+    editors.innerHTML = '<p class="cost-report-empty">这份评测没有可配置价格的模型。</p>';
+    return;
+  }
+  rows.innerHTML = candidates.map((candidate) => {
+    const reasons = Array.isArray(candidate.cost_unknown_reasons) ? candidate.cost_unknown_reasons.join('；') : '';
+    return `<tr>
+      <td><strong>${escapeHTML(candidate.variant || '未命名版本')}</strong></td>
+      <td>${escapeHTML(candidate.model || '未知模型')}</td>
+      <td>${costTokens(candidate.total_input_tokens)}</td>
+      <td>${costTokens(candidate.total_output_tokens)}</td>
+      <td title="${escapeHTML(reasons)}"><strong>${costMoney(candidate.estimated_cost_usd)}</strong>${candidate.cost_status !== '已估算' && reasons ? `<small>${escapeHTML(reasons)}</small>` : ''}</td>
+    </tr>`;
+  }).join('');
+  const models = [...new Set(candidates.map((candidate) => candidate.model).filter(Boolean))];
+  editors.innerHTML = models.map((model) => {
+    const price = prices[model] || {};
+    const inputPrice = costNumber(price.input_price_per_million);
+    const outputPrice = costNumber(price.output_price_per_million);
+    return `<div class="cost-price-editor" data-model="${escapeHTML(model)}">
+      <div class="cost-price-model"><strong>${escapeHTML(model)}</strong><span>USD / 百万 tokens</span></div>
+      <label><span>输入单价</span><div class="cost-price-input"><span>$</span><input data-price="input" type="number" min="0" step="any" placeholder="未填写" value="${inputPrice === null ? '' : escapeHTML(inputPrice)}" aria-label="${escapeHTML(model)} 输入单价"></div></label>
+      <label><span>输出单价</span><div class="cost-price-input"><span>$</span><input data-price="output" type="number" min="0" step="any" placeholder="未填写" value="${outputPrice === null ? '' : escapeHTML(outputPrice)}" aria-label="${escapeHTML(model)} 输出单价"></div></label>
+      <div class="cost-price-actions"><button class="text-button save-cost-price" type="button">保存单价</button><button class="text-button clear-cost-price" type="button">清除单价</button></div>
+    </div>`;
+  }).join('');
+  editors.querySelectorAll('.save-cost-price').forEach((button) => button.addEventListener('click', () => saveCostPrice(button.closest('.cost-price-editor'))));
+  editors.querySelectorAll('.clear-cost-price').forEach((button) => button.addEventListener('click', () => clearCostPrice(button.closest('.cost-price-editor'))));
+}
+
+function applyCostReport(data) {
+  const report = data?.cost_report || data;
+  if (!report || !Array.isArray(report.candidates)) throw new Error('费用报告格式无效');
+  state.costReport = report;
+  renderCostReport(report);
+}
+
+async function loadCostReport(evaluationId, report = null) {
+  if (report && Array.isArray(report.candidates)) {
+    applyCostReport(report);
+    return;
+  }
+  $('#cost-report-status').textContent = '正在读取用量与单价…';
+  try {
+    const result = await api(`/api/evaluations/${encodeURIComponent(evaluationId)}`);
+    if (state.result?.id !== evaluationId) return;
+    applyCostReport(result.cost_report);
+    $('#cost-report-status').textContent = '';
+  } catch (error) {
+    if (state.result?.id !== evaluationId) return;
+    $('#cost-report-rows').innerHTML = '<tr><td colspan="5" class="cost-report-empty">用量报告暂不可用。</td></tr>';
+    $('#cost-report-status').textContent = `读取用量失败：${error.message}`;
+  }
+}
+
+function costEditorValues(editor) {
+  return Object.fromEntries([...editor.querySelectorAll('[data-price]')].map((input) => [input.dataset.price, costNumber(input.value)]));
+}
+
+async function saveCostPrice(editor) {
+  if (!editor || !state.result) return;
+  const evaluationId = state.result.id;
+  const model = editor.dataset.model;
+  const values = costEditorValues(editor);
+  if ([...editor.querySelectorAll('[data-price]')].some((input) => input.value !== '' && (costNumber(input.value) === null || costNumber(input.value) < 0))) {
+    $('#cost-report-status').textContent = '请输入有效的非负单价。';
+    return;
+  }
+  const button = editor.querySelector('.save-cost-price');
+  button.disabled = true;
+  $('#cost-report-status').textContent = `正在保存 ${model} 的单价…`;
+  try {
+    const data = await api(`/api/evaluations/${encodeURIComponent(evaluationId)}/model-value-map/prices`, {
+      method: 'PATCH',
+      body: JSON.stringify({ model, price: { input_price_per_million: values.input, output_price_per_million: values.output } }),
+    });
+    if (state.result?.id !== evaluationId) return;
+    applyCostReport(data);
+    $('#cost-report-status').textContent = `${model} 的单价已保存，费用估算已更新。`;
+  } catch (error) {
+    if (state.result?.id !== evaluationId) return;
+    $('#cost-report-status').textContent = `保存单价失败：${error.message}`;
+  } finally {
+    if (state.result?.id === evaluationId) {
+      const activeEditor = [...$('#cost-price-editors').querySelectorAll('.cost-price-editor')].find((item) => item.dataset.model === model);
+      if (activeEditor) activeEditor.querySelector('.save-cost-price').disabled = false;
+    }
+  }
+}
+
+async function clearCostPrice(editor) {
+  if (!editor || !state.result) return;
+  const evaluationId = state.result.id;
+  const model = editor.dataset.model;
+  const button = editor.querySelector('.clear-cost-price');
+  button.disabled = true;
+  $('#cost-report-status').textContent = `正在清除 ${model} 的单价…`;
+  try {
+    const data = await api(`/api/evaluations/${encodeURIComponent(evaluationId)}/model-value-map/prices/${encodeURIComponent(model)}`, { method: 'DELETE' });
+    if (state.result?.id !== evaluationId) return;
+    applyCostReport(data);
+    $('#cost-report-status').textContent = `${model} 的单价已清除，相关费用显示为未知。`;
+  } catch (error) {
+    if (state.result?.id !== evaluationId) return;
+    $('#cost-report-status').textContent = `清除单价失败：${error.message}`;
+    button.disabled = false;
+  }
 }
 
 function updateReportLinks() {

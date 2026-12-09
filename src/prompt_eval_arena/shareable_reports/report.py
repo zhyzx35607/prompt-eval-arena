@@ -2,6 +2,7 @@
 
 import html
 import json
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -22,17 +23,41 @@ def _outcome(row: dict[str, Any]) -> tuple[str, str]:
     return "未知", "unknown"
 
 
-def _variant_summary(variant: dict[str, Any]) -> str:
+def _money(value: Any) -> str:
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return "未知"
+    # Keep the existing ten-significant-digit precision without exposing
+    # scientific notation for the small estimates common in token pricing.
+    amount = Decimal(format(value, ".10g"))
+    return f"${format(amount, 'f')}"
+
+
+def _token_count(value: Any) -> str:
+    return f"{value:,}" if isinstance(value, int) and not isinstance(value, bool) else "未知"
+
+
+def _variant_summary(variant: dict[str, Any], cost: dict[str, Any] | None = None) -> str:
     passed = variant.get("passed_cases", 0)
     count = variant.get("case_count", 0)
     rate = variant.get("pass_rate")
     rate_text = f"{rate:.1%}" if isinstance(rate, (int, float)) else "未知"
     latency = variant.get("avg_latency_ms")
     latency_text = f"{latency:.1f} 毫秒" if isinstance(latency, (int, float)) else "未知"
+    cost_cells = ""
+    if cost is not None:
+        input_tokens = _token_count(cost.get("total_input_tokens"))
+        output_tokens = _token_count(cost.get("total_output_tokens"))
+        input_price = _money(cost.get("input_price_per_million"))
+        output_price = _money(cost.get("output_price_per_million"))
+        estimated = _money(cost.get("estimated_cost_usd"))
+        cost_cells = (
+            f"<td>{input_tokens} / {output_tokens}</td>"
+            f"<td>{input_price} / {output_price}</td><td>{estimated}</td>"
+        )
     return (
         f"<tr><th>{_e(variant.get('name'))}<small>模型：{_e(variant.get('model'))}</small></th>"
         f"<td>{_e(passed)} / {_e(count)}（{rate_text}）</td>"
-        f"<td>{latency_text}</td></tr>"
+        f"<td>{latency_text}</td>{cost_cells}</tr>"
     )
 
 
@@ -55,7 +80,11 @@ def _variant_configuration(variant: dict[str, Any], evaluation: dict[str, Any]) 
     return f"<details class='configuration'><summary>运行配置</summary>{details}</details>"
 
 
-def _case_details(variant: dict[str, Any]) -> str:
+def _case_details(variant: dict[str, Any], cost: dict[str, Any] | None = None) -> str:
+    cost_rows = {
+        row.get("case_id"): row for row in cost.get("rows", [])
+        if isinstance(row, dict)
+    } if cost is not None and isinstance(cost.get("rows"), list) else {}
     rows = []
     for row in variant.get("rows", []):
         if not isinstance(row, dict):
@@ -80,10 +109,18 @@ def _case_details(variant: dict[str, Any]) -> str:
             f"<div><h4>参考答案</h4><pre>{_pretty(expected)}</pre></div>"
             if expected is not None else ""
         )
+        usage_html = ""
+        if cost is not None:
+            usage = cost_rows.get(row.get("case_id"), {})
+            estimated = _money(usage.get("estimated_cost_usd"))
+            usage_html = (
+                f"<p class='usage'>令牌用量：输入 {_token_count(usage.get('input_tokens'))} / "
+                f"输出 {_token_count(usage.get('output_tokens'))} · 费用估算：{estimated}</p>"
+            )
         rows.append(
             f"<details class='case'><summary>{_e(row.get('case_id'))} · "
             f"<span class='{outcome_class}'>{outcome}</span> · {latency_text}</summary>"
-            f"{error}<div class='grid'><div><h4>输入</h4><pre>{_pretty(input_value)}</pre></div>"
+            f"{error}{usage_html}<div class='grid'><div><h4>输入</h4><pre>{_pretty(input_value)}</pre></div>"
             f"<div><h4>模型回答</h4><pre>{_e(row.get('response', ''))}</pre></div>{expected_html}</div>"
             f"<ul>{''.join(checks) or '<li>没有评分检查项</li>'}</ul></details>"
         )
@@ -114,11 +151,22 @@ def render_report(evaluation: dict[str, Any], variant_names: Iterable[str] | Non
     if not variants:
         raise ValueError("请选择至少一个可报告的模型变体")
 
-    summary = "".join(_variant_summary(variant) for variant in variants)
+    cost_report = evaluation.get("cost_report")
+    cost_candidates = cost_report.get("candidates", []) if isinstance(cost_report, dict) else []
+    candidates_by_variant = {
+        (item.get("variant"), item.get("model")): item
+        for item in cost_candidates if isinstance(item, dict)
+    } if isinstance(cost_candidates, list) else {}
+    show_cost = isinstance(cost_report, dict)
+
+    def variant_cost(variant: dict[str, Any]) -> dict[str, Any] | None:
+        return candidates_by_variant.get((variant.get("name"), variant.get("model")))
+
+    summary = "".join(_variant_summary(variant, variant_cost(variant) if show_cost else None) for variant in variants)
     sections = "".join(
         f"<section><h2>{_e(variant.get('name'))}</h2>"
         f"<p class='model'>模型：{_e(variant.get('model'))} · 提示词变体：{_e(variant.get('name'))}</p>"
-        f"{_variant_configuration(variant, evaluation)}{_case_details(variant)}</section>"
+        f"{_variant_configuration(variant, evaluation)}{_case_details(variant, variant_cost(variant) if show_cost else None)}</section>"
         for variant in variants
     )
     model_names = list(dict.fromkeys(
@@ -141,6 +189,15 @@ def render_report(evaluation: dict[str, Any], variant_names: Iterable[str] | Non
         experiment_config_html = f"<dl class='experiment-config'>{''.join(experiment_config)}</dl>"
     else:
         experiment_config_html = ""
+    cost_table_headers = (
+        "<th>输入 / 输出令牌</th><th>输入 / 输出单价（美元 / 百万令牌）</th><th>估算费用（美元）</th>"
+        if show_cost else ""
+    )
+    cost_basis = (
+        "<p>令牌数来自模型服务返回的实测用量；费用按（输入令牌 × 输入单价 + 输出令牌 × 输出单价）÷ 1,000,000 估算。"
+        "单价单位为美元 / 百万令牌。缺少任一方向的单价或用量时，费用显示为未知；估算不等同于服务账单。</p>"
+        if show_cost else ""
+    )
     return (
         "<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width, initial-scale=1'>"
@@ -163,7 +220,8 @@ def render_report(evaluation: dict[str, Any], variant_names: Iterable[str] | Non
         f"评分口径：{_e(evaluation.get('score_metric', 'case_pass_rate'))} / {_e(evaluation.get('score_scale', '0_to_1'))}</p></header>"
         f"{experiment_config_html}"
         "<h2>整体对比</h2><div class='table-wrap'><table><thead><tr><th>提示词变体 / 模型</th>"
-        f"<th>通过案例</th><th>平均响应时间</th></tr></thead><tbody>{summary}</tbody></table></div>"
+        f"<th>通过案例</th><th>平均响应时间</th>{cost_table_headers}</tr></thead><tbody>{summary}</tbody></table></div>"
+        f"{cost_basis}"
         f"<h2>逐题回答与评分</h2>{sections}</body></html>"
     )
 

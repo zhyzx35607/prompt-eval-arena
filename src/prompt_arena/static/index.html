@@ -278,6 +278,24 @@
           <a class="secondary-button export-button" id="download-report-link" href="#" download>↧ 下载离线 HTML</a>
         </div>
       </div>
+      <section class="panel cost-report-panel" aria-labelledby="cost-report-title">
+        <div class="panel-title-row cost-report-heading">
+          <div><h3 id="cost-report-title">令牌用量与费用估算</h3><p>按提示词版本汇总实际记录的令牌用量，并使用下方模型单价计算估算费用。</p></div>
+          <span class="table-label">USD / 百万 tokens</span>
+        </div>
+        <div class="cost-report-table-wrap">
+          <table class="cost-report-table">
+            <thead><tr><th>提示词版本</th><th>模型</th><th>输入 token</th><th>输出 token</th><th>估算费用</th></tr></thead>
+            <tbody id="cost-report-rows"><tr><td colspan="5" class="cost-report-empty">正在读取令牌用量…</td></tr></tbody>
+          </table>
+        </div>
+        <details class="cost-price-settings">
+          <summary>维护模型输入和输出单价</summary>
+          <p class="cost-price-note">单价单位为美元 / 百万 tokens。价格保存在本次评测中；缺少单价或用量时，费用显示为未知。</p>
+          <div class="cost-price-editors" id="cost-price-editors"><p class="cost-report-empty">选择评测后可填写单价。</p></div>
+        </details>
+        <p class="cost-report-status" id="cost-report-status" role="status" aria-live="polite"></p>
+      </section>
       <div class="results-grid">
         <div class="panel leaderboard-panel">
           <div class="panel-title-row"><div><h3>排行榜</h3><p>按通过率排序，通过率相同时按平均延迟排序</p></div><span class="table-label">本次评测</span></div>

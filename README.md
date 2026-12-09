@@ -170,6 +170,18 @@ Ollama 示例支持 `PROMPT_ARENA_PROVIDER`、`PROMPT_ARENA_BASE_URL`、`PROMPT_
 
 使用其他数据集时，复制 `examples/ollama.yaml`，将 `cases` 指向 JSONL 文件，并将 `templates_dir` 指向模板目录。相对路径以启动 Prompt Arena 时所在目录为基准。默认结果以 JSON 保存到 `.prompt-arena/results`，HTML 报告为自包含文件。
 
+## 从 CSV 导入并运行评测
+
+启动工作台后，在首页点击“导入 CSV”。CSV 可以使用自己的列名，例如：
+
+```csv
+sample_id,question,reference_answer
+invoice-01,"请提取发票编号：发票编号 A-17，金额 39 元。",A-17
+math-01,"只返回 12 加 5 的结果。",17
+```
+
+选择文件后，将 CSV 列映射为问题和参考答案，并可选映射样本标识；未映射标识时，系统会按行号生成。核对预览后，选择提示词模板和模型并导入运行。原始样本标识会保留在评测结果中，可据此回到对应题目查看回答和评分。缺少必要内容或无法导入的行会显示失败原因，并可下载失败行 CSV，修正后重新导入。模型运行错误则会显示在常规评测结果中。
+
 ## 图片题与视觉模型对比
 
 在“提示词评测”页点击“新建案例”，填写问题、预期答案和评分检查项，并选择 PNG、JPEG 或 WebP 图片。图片会预览并与案例一起写入 JSONL 数据集，编辑时可以更换或移除；每题最多一张图片，文件上限为 8 MiB。问题写入案例的 `input.text`，可在提示词中通过 `{{input.text}}` 引用。

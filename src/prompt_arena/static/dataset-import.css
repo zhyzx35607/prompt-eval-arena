@@ -1,0 +1,41 @@
+.dataset-import-panel { padding: 24px; margin: 0 0 24px; scroll-margin-top: 82px; }
+.dataset-import-panel .section-head { margin-bottom: 20px; }
+.dataset-import-panel .section-head h2 { margin-bottom: 6px; }
+.dataset-import-panel .section-head .subtle { max-width: 680px; margin: 0; }
+.dataset-import-steps { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); gap: 18px; }
+.import-step { min-width: 0; padding: 18px; border: 1px solid var(--line); border-radius: 10px; background: #fcfdfb; }
+.import-step-title { display: flex; align-items: flex-start; gap: 11px; margin-bottom: 17px; }
+.import-step-title > span { display: grid; flex: 0 0 26px; width: 26px; height: 26px; place-items: center; border-radius: 8px; color: var(--green); background: var(--green-pale); font: 600 10px 'DM Mono', monospace; }
+.import-step-title h3 { margin: 1px 0 4px; font-size: 13px; }
+.import-step-title p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.import-field { display: grid; gap: 6px; margin: 0 0 13px; color: #4d554c; font-size: 11px; font-weight: 700; }
+.import-field input, .import-field select, .import-field textarea { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 7px; padding: 9px 10px; color: var(--ink); background: white; font-weight: 400; outline: none; }
+.import-field input:focus, .import-field select:focus, .import-field textarea:focus { border-color: #99baa4; box-shadow: 0 0 0 3px rgba(30, 111, 76, .06); }
+.import-field input[type="file"] { padding: 8px; }
+.import-field textarea { resize: vertical; min-height: 120px; font: 11px/1.55 'DM Mono', monospace; }
+.import-mapping-grid, .import-run-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+.import-run-grid { grid-template-columns: 1fr 1fr; }
+.import-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 4px; }
+.import-actions .run-note { line-height: 1.5; }
+.import-preview { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.import-preview-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 9px; font-size: 11px; }
+.import-preview-heading span { color: var(--muted); text-align: right; }
+.import-table-scroll { overflow: auto; border: 1px solid var(--line); border-radius: 7px; background: white; }
+.import-preview-table { width: 100%; border-collapse: collapse; font-size: 10px; }
+.import-preview-table th, .import-preview-table td { max-width: 260px; padding: 8px; border-bottom: 1px solid #edf0eb; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.import-preview-table th { color: #657064; background: #f8faf7; font-weight: 700; white-space: nowrap; }
+.import-preview-table tr:last-child td { border-bottom: 0; }
+.import-download { display: inline-flex; margin-top: 10px; }
+.import-run-step .field-hint { margin: -5px 0 13px; }
+.import-result { display: grid; justify-items: start; gap: 7px; margin-top: 15px; padding: 13px; border: 1px solid #dceadf; border-radius: 8px; background: #f4faf5; }
+.import-result strong { color: var(--green); }
+.import-result p { margin: 0 0 3px; color: #596259; font-size: 11px; line-height: 1.5; }
+@media (max-width: 850px) {
+  .dataset-import-steps { grid-template-columns: 1fr; }
+}
+@media (max-width: 560px) {
+  .dataset-import-panel { padding: 16px; }
+  .import-step { padding: 14px; }
+  .import-mapping-grid { grid-template-columns: 1fr; gap: 0; }
+  .import-run-grid { grid-template-columns: 1fr; gap: 0; }
+}

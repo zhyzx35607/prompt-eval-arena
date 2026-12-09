@@ -3,37 +3,56 @@
 import html
 import json
 import threading
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
+from prompt_eval_arena.answer_variation import (
+    AnswerVariationStore,
+    AnswerVariationWorker,
+)
+from prompt_eval_arena.answer_variation import (
+    export_csv as export_answer_variation_csv,
+)
+from prompt_eval_arena.answer_variation import (
+    export_json as export_answer_variation_json,
+)
 from prompt_eval_arena.blind_judging import BlindJudgingStore, render_blind_report
 from prompt_eval_arena.blind_review import BlindReviewStore, render_report
+from prompt_eval_arena.dataset_import import (
+    failures_csv as export_dataset_import_failures,
+)
+from prompt_eval_arena.dataset_import import inspect_csv, map_csv
 from prompt_eval_arena.failure_workbench import (
     build_repair_cases,
     list_datasets,
     load_dataset,
     save_dataset,
 )
+from prompt_eval_arena.model_value_map import (
+    aggregate_evaluation,
+    export_csv,
+    filter_candidates,
+    validate_prices,
+)
 from prompt_eval_arena.multiturn_cases import (
     list_cases as list_multiturn_cases,
+)
+from prompt_eval_arena.multiturn_cases import (
     load_examples as load_multiturn_examples,
+)
+from prompt_eval_arena.multiturn_cases import (
     save_case as save_multiturn_case,
 )
-from prompt_eval_arena.model_value_map import aggregate_evaluation, export_csv, filter_candidates, validate_prices
 from prompt_eval_arena.prompt_revision import PromptRevisionStore
-from prompt_eval_arena.review_board import ReviewBoardStore, export_csv as export_review_board_csv
-from prompt_eval_arena.shareable_reports import render_report as render_shareable_report
-from prompt_eval_arena.vision_cases import resolve_vision_models
-from prompt_eval_arena.answer_variation import (
-    AnswerVariationStore,
-    AnswerVariationWorker,
-    export_csv as export_answer_variation_csv,
-    export_json as export_answer_variation_json,
-)
 from prompt_eval_arena.regression_report import build_report as build_regression_report
 from prompt_eval_arena.regression_report import render_csv as render_regression_csv
+from prompt_eval_arena.review_board import ReviewBoardStore
+from prompt_eval_arena.review_board import export_csv as export_review_board_csv
+from prompt_eval_arena.shareable_reports import render_report as render_shareable_report
+from prompt_eval_arena.vision_cases import resolve_vision_models
 
 from .conversation import ConversationRunner as ScenarioConversationRunner
 from .conversation import load_scenario
@@ -229,6 +248,7 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
     review_board = ReviewBoardStore(config["storage_path"])
     answer_variation_store = AnswerVariationStore(config["storage_path"])
     answer_variation_worker = AnswerVariationWorker(answer_variation_store, config["provider"])
+    dataset_import_dir = config["storage_path"] / "dataset-import"
     scenarios = load_conversation_scenarios(config["conversation_scenarios_path"])
     scenarios_by_id = {scenario["id"]: scenario for scenario in scenarios}
     model_value_map_lock = threading.Lock()
@@ -278,6 +298,30 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
         if not cases:
             raise ValueError("Select at least one case")
         return cases, dataset_id
+
+    def dataset_mapping(payload: dict[str, Any]) -> dict[str, str]:
+        mapping = payload.get("mapping")
+        if not isinstance(mapping, dict):
+            raise TypeError("请提供字段映射")
+        selected = dict(mapping)
+        if "expected" not in selected and isinstance(selected.get("answer"), str):
+            selected["expected"] = selected["answer"]
+        return selected
+
+    def save_import_artifacts(dataset_id: str, cases: list[dict[str, Any]], failures: list[dict[str, Any]],
+                              headers: list[str]) -> str | None:
+        dataset_import_dir.mkdir(parents=True, exist_ok=True)
+        dataset_path = dataset_import_dir / f"{dataset_id}.jsonl"
+        pending_path = dataset_path.with_suffix(".tmp")
+        pending_path.write_text("".join(json.dumps(case, ensure_ascii=False) + "\n" for case in cases), encoding="utf-8")
+        pending_path.replace(dataset_path)
+        if not failures:
+            return None
+        failure_path = dataset_import_dir / f"{dataset_id}-failed.csv"
+        failure_pending_path = failure_path.with_suffix(".tmp")
+        failure_pending_path.write_text(export_dataset_import_failures(failures, headers), encoding="utf-8-sig")
+        failure_pending_path.replace(failure_path)
+        return f"/api/dataset-import/failed/{dataset_id}.csv"
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
@@ -338,6 +382,25 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                 self._json(200, {"model": provider.get("model", ""), "provider": provider.get("type", "openai-compatible"),
                                  "case_count": single_turn_count, "vision_models": resolve_vision_models(provider),
                                  "templates": prompt_revisions.templates_with_default(load_templates(config["templates_path"]))})
+            elif path == "/api/dataset-import/config":
+                provider = config["provider"]
+                self._json(200, {
+                    "model": provider.get("model", ""),
+                    "templates": prompt_revisions.templates_with_default(load_templates(config["templates_path"])),
+                })
+            elif path.startswith("/api/dataset-import/failed/") and path.endswith(".csv"):
+                dataset_id = path.removeprefix("/api/dataset-import/failed/").removesuffix(".csv")
+                try:
+                    uuid.UUID(dataset_id)
+                except ValueError:
+                    self._json(404, {"error": "找不到导入失败清单"})
+                    return
+                failure_path = dataset_import_dir / f"{dataset_id}-failed.csv"
+                if not failure_path.is_file():
+                    self._json(404, {"error": "找不到导入失败清单"})
+                else:
+                    self._send(200, failure_path.read_bytes(), "text/csv; charset=utf-8",
+                               f"dataset-import-{dataset_id}-failed.csv")
             elif path == "/api/cases":
                 self._json(200, [case for case in runner.cases if case.get("case_type") != "multiturn"])
             elif path == "/api/multiturn-cases":
@@ -656,6 +719,68 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
 
         def do_POST(self) -> None:
             path = unquote(urlparse(self.path).path)
+            if path == "/api/dataset-import/preview":
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if not isinstance(payload, dict):
+                        raise TypeError("请求内容必须是 JSON 对象")
+                    content = payload.get("csv_text")
+                    inspected = inspect_csv(content)
+                    mapping = payload.get("mapping")
+                    if mapping is not None:
+                        mapped = map_csv(content, dataset_mapping(payload))
+                        case_rows = [
+                            {"id": case["id"], "question": case["input"]["text"],
+                             "expected": case["expected"], "row_number": case["source"]["row_number"]}
+                            for case in mapped["cases"][:8]
+                        ]
+                        inspected.update({
+                            "valid_count": len(mapped["cases"]),
+                            "failure_count": len(mapped["failures"]),
+                            "cases": case_rows,
+                            "failures": mapped["failures"][:8],
+                        })
+                    self._json(200, inspected)
+                except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+                    self._json(400, {"error": str(error)})
+                return
+            if path == "/api/dataset-import":
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if not isinstance(payload, dict):
+                        raise TypeError("请求内容必须是 JSON 对象")
+                    content = payload.get("csv_text")
+                    mapped = map_csv(content, dataset_mapping(payload))
+                    cases, failures = mapped["cases"], mapped["failures"]
+                    if not cases:
+                        dataset_id = str(uuid.uuid4())
+                        failed_csv_url = save_import_artifacts(dataset_id, cases, failures, mapped["headers"])
+                        self._json(422, {
+                            "error": "没有可导入的有效样本",
+                            "dataset_id": dataset_id,
+                            "imported_count": 0,
+                            "failed_rows": failures,
+                            "failed_csv_url": failed_csv_url,
+                        })
+                        return
+                    dataset_id = str(uuid.uuid4())
+                    evaluation = runner.run(
+                        payload.get("variants"),
+                        model=payload.get("model"),
+                        case_snapshots=cases,
+                        dataset_id=dataset_id,
+                    )
+                    failed_csv_url = save_import_artifacts(dataset_id, cases, failures, mapped["headers"])
+                    self._json(201, {
+                        "evaluation": evaluation,
+                        "dataset_id": dataset_id,
+                        "imported_count": len(cases),
+                        "failed_rows": failures,
+                        "failed_csv_url": failed_csv_url,
+                    })
+                except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+                    self._json(400, {"error": str(error)})
+                return
             if path == "/api/answer-variation/experiments":
                 try:
                     payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))

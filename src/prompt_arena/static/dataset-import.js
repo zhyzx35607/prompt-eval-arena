@@ -239,8 +239,15 @@
       const evaluation = response.evaluation || response;
       const failedRows = Array.isArray(response.failed_rows) ? response.failed_rows : [];
       const imported = Number(response.imported_count ?? evaluation.case_count ?? 0);
+      const variantRows = Array.isArray(evaluation.variants)
+        ? evaluation.variants.flatMap((variant) => Array.isArray(variant.rows) ? variant.rows : [])
+        : [];
+      const successfulCalls = variantRows.filter((row) => !row.error).length;
+      const callSummary = variantRows.length
+        ? `；模型调用成功 ${successfulCalls}/${variantRows.length}${successfulCalls < variantRows.length ? `，失败 ${variantRows.length - successfulCalls}` : ''}`
+        : '';
       byId('import-result-title').textContent = 'CSV 评测已完成';
-      byId('import-result-summary').textContent = `已导入 ${imported} 条样本并保存评测${failedRows.length ? `；${failedRows.length} 行未能导入` : ''}。结果保留原始样本标识，可在现有结果页逐题查看回答与评分。`;
+      byId('import-result-summary').textContent = `已导入 ${imported} 条样本并保存评测${callSummary}${failedRows.length ? `；${failedRows.length} 行未能导入` : ''}。结果保留原始样本标识，可在现有结果页逐题查看回答与评分。`;
       byId('results-link').href = `/#evaluation=${encodeURIComponent(evaluation.id)}`;
       byId('import-results').hidden = false;
       setFailureDownload(failedRows, response.failed_csv_url || '');

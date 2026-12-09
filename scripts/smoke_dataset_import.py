@@ -124,6 +124,7 @@ def main() -> int:
             assert [row["case"]["source"]["original_id"] for row in rows] == ["willow-101", "willow-102"], rows
 
             expect(page.locator("#import-results")).to_be_visible()
+            expect(page.locator("#import-result-summary")).to_contain_text("模型调用成功 2/2")
             failure_link = page.locator("#failed-rows-link")
             expect(failure_link).to_be_visible()
             with page.expect_download() as failed_download:

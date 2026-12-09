@@ -2,13 +2,23 @@
 
 日期：2026-12-09
 
-`tests/test_dataset_import.py` 及提示词实验相关测试通过：
+## 真实模型浏览器烟测
+
+使用 Chromium 通过工作台页面运行 `scripts/smoke_dataset_import.py --config examples/openai-compatible.yaml --model gpt-6.2-sol`，模型配置指向可用的 OpenAI 兼容服务，服务凭据从环境变量读取。原创 CSV 包含 `willow-101`、`willow-102` 两条有效问答，以及一条空问题的 `willow-103`。
+
+烟测通过：页面预览显示 2 条可导入、1 行失败；两条有效样本都收到非空真实模型回答且没有调用错误；前端显示“模型调用成功 2/2”；常规评测与数据集记录已保存，并在结果页重新打开检查了两条回答和上下文；失败行 CSV 下载后保留 `willow-103`。运行摘要位于 `.prompt-arena/dataset-import-smoke-final/summary.json`，评测数据保存在同目录下的 `results` 中。
+
+## 完整测试与构建
 
 ```text
-/tmp/venv/bin/python -m pytest -vv -s --durations=5 tests/test_dataset_import.py tests/test_prompt_sweeps.py tests/test_prompt_revision.py
-5 passed in 6.23s
+UV_PROJECT_ENVIRONMENT=/tmp/venv uv run --with pytest pytest -q
+71 passed in 38.80s
+
+uv build
+Successfully built dist/prompt_arena-1.0.0.tar.gz
+Successfully built dist/prompt_arena-1.0.0-py3-none-any.whl
 ```
 
-Playwright Chromium 通过真实工作台页面执行了 `scripts/smoke_dataset_import.py`。原创 CSV 包含 `willow-101`、`willow-102` 两道有效问答和一条空问题行。页面预览显示 2 条可导入、1 行失败；导入后运行了 2 道题，下载的失败行 CSV 中保留 `willow-103`，结果页重新打开并查看了两道题的回答和上下文。结果摘要保存在 `.prompt-arena/dataset-import-browser-smoke/summary.json`。
+## 密钥与差异检查
 
-本次浏览器流程使用本机确定性 OpenAI 兼容端点 `local-web-smoke` 返回回答，因此验证覆盖了真实网页上传、预览、导入、运行、失败行下载和结果查看，但不代表外部模型推理成功。使用仓库配置访问外部服务时，默认模型请求返回 HTTP 404（该模型不受当前账户组支持），`/models` 返回 HTTP 403；当前环境没有设置 `OPENAI_MODEL`。获得该服务支持的模型名称后，需要用它重跑 `scripts/smoke_dataset_import.py` 才能验证真实模型推理。
+全仓 gitleaks 扫描报告 3 项，均为 `src/prompt_arena/static/app.js` 中浏览器本地草稿存储键名的误报，没有凭据内容。本轮暂存差异通过 `gitleaks protect --staged --redact`，`git diff --check` 也通过。烟测输出位于 git 忽略目录中，没有纳入版本控制。

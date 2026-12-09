@@ -1140,6 +1140,7 @@ function renderResult(result) {
   }
   $('#saved-evaluation').value = result.id;
   $('#model-value-map-link').href = `/model-value-map.html?evaluation_id=${encodeURIComponent(result.id)}`;
+  $('#review-board-link').href = `/review-board.html?evaluation_id=${encodeURIComponent(result.id)}`;
   const reviewButton = $('#blind-review-button');
   reviewButton.hidden = (result.variants || []).length < 2;
   reviewButton.href = `/blind-review?evaluation_id=${encodeURIComponent(result.id)}`;

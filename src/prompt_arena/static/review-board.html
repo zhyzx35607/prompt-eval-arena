@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>样本审阅台 · Prompt Arena</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/review-board.css">
+  <script src="/review-board.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Prompt Arena 首页"><span class="brand-mark">P</span><span>Prompt Arena</span></a>
+    <div class="top-meta"><a href="/">返回评测工作台</a></div>
+  </header>
+  <main class="review-board-main">
+    <section class="review-board-hero">
+      <div>
+        <p class="eyebrow">评测复核</p>
+        <h1>并排审阅评测样本</h1>
+        <p class="intro">查看同一批样本在不同提示词和模型下的回答与评分，记录复核结论并导出团队可用的 CSV。</p>
+      </div>
+    </section>
+
+    <section class="panel review-board-toolbar" aria-label="评测和样本筛选">
+      <label for="review-evaluation">已保存评测</label>
+      <select id="review-evaluation"><option value="">正在读取评测…</option></select>
+      <label for="review-filter">样本状态</label>
+      <select id="review-filter">
+        <option value="all">全部样本</option>
+        <option value="pending">待复核</option>
+        <option value="review">复核中</option>
+        <option value="done">已复核</option>
+      </select>
+      <a class="secondary-button review-export" id="export-review" href="#" aria-disabled="true">导出 CSV</a>
+    </section>
+
+    <p class="review-board-message" id="review-message" role="status" aria-live="polite">正在加载评测样本…</p>
+    <section class="review-board-layout" aria-label="样本和回答审阅">
+      <aside class="panel review-case-panel">
+        <div class="review-panel-heading"><div><p class="eyebrow">样本列表</p><h2>待复核项目</h2></div><span id="review-case-count" class="review-case-count"></span></div>
+        <div id="review-case-list" class="review-cases"><p class="subtle">正在读取样本…</p></div>
+      </aside>
+      <div id="review-detail" class="review-detail">
+        <section class="panel review-empty"><p>选择左侧样本，查看各版本回答并记录复核结论。</p></section>
+      </div>
+    </section>
+    <footer><span>Prompt Arena · 样本审阅台</span><span>复核状态和备注会保存到本地评测数据目录，并随 CSV 一起导出。</span></footer>
+  </main>
+</body>
+</html>

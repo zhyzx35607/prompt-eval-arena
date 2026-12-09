@@ -23,6 +23,7 @@ from prompt_eval_arena.multiturn_cases import (
 )
 from prompt_eval_arena.model_value_map import aggregate_evaluation, export_csv, filter_candidates, validate_prices
 from prompt_eval_arena.prompt_revision import PromptRevisionStore
+from prompt_eval_arena.review_board import ReviewBoardStore, export_csv as export_review_board_csv
 from prompt_eval_arena.shareable_reports import render_report as render_shareable_report
 from prompt_eval_arena.vision_cases import resolve_vision_models
 from prompt_eval_arena.answer_variation import (
@@ -223,6 +224,7 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
     blind_judging = BlindJudgingStore(config["storage_path"])
     blind_review = BlindReviewStore(config["storage_path"])
     prompt_revisions = PromptRevisionStore(config["storage_path"])
+    review_board = ReviewBoardStore(config["storage_path"])
     answer_variation_store = AnswerVariationStore(config["storage_path"])
     answer_variation_worker = AnswerVariationWorker(answer_variation_store, config["provider"])
     scenarios = load_conversation_scenarios(config["conversation_scenarios_path"])
@@ -362,6 +364,27 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     self._json(404, {"error": "找不到提示词改写结果"})
             elif path == "/api/evaluations":
                 self._json(200, runner.list_evaluations())
+            elif path.startswith("/api/review-board/evaluations/"):
+                route = path.removeprefix("/api/review-board/evaluations/").strip("/")
+                is_export = route.endswith("/export.csv")
+                evaluation_id = route.removesuffix("/export.csv") if is_export else route
+                evaluation = runner.get_evaluation(evaluation_id)
+                if evaluation is None:
+                    self._json(404, {"error": "找不到这份评测结果"})
+                elif is_export:
+                    try:
+                        body = export_review_board_csv(evaluation, review_board.list_reviews(evaluation_id)).encode("utf-8-sig")
+                        self._send(200, body, "text/csv; charset=utf-8",
+                                   f"review-board-{evaluation_id}.csv")
+                    except ValueError as error:
+                        self._json(400, {"error": str(error)})
+                else:
+                    try:
+                        reviews = review_board.list_reviews(evaluation_id)
+                    except ValueError as error:
+                        self._json(400, {"error": str(error)})
+                    else:
+                        self._json(200, {"evaluation": evaluation, "reviews": reviews})
             elif path == "/api/prompt-sweeps":
                 summaries = []
                 for evaluation in runner.list_saved_evaluations():
@@ -883,6 +906,38 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     self._json(400, {"error": str(error)})
                 except OSError:
                     self._json(500, {"error": "单价保存失败，请重试"})
+                return
+            review_prefix = "/api/review-board/evaluations/"
+            review_marker = "/reviews/"
+            if path.startswith(review_prefix) and review_marker in path:
+                evaluation_id, case_id = path.removeprefix(review_prefix).split(review_marker, 1)
+                evaluation = runner.get_evaluation(evaluation_id)
+                if evaluation is None:
+                    self._json(404, {"error": "找不到这份评测结果"})
+                    return
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if not isinstance(payload, dict):
+                        raise ValueError("复核内容必须是 JSON 对象")
+                    variants = evaluation.get("variants", [])
+                    known_case_ids = {
+                        row.get("case_id")
+                        for variant in variants if isinstance(variant, dict)
+                        for row in variant.get("rows", [])
+                        if isinstance(row, dict) and isinstance(row.get("case_id"), str)
+                    } if isinstance(variants, list) else set()
+                    if case_id not in known_case_ids:
+                        raise ValueError("找不到这份评测中的样本")
+                    review = review_board.save_review(
+                        evaluation_id, case_id, payload.get("status"), payload.get("notes", ""),
+                    )
+                    self._json(200, review)
+                except json.JSONDecodeError:
+                    self._json(400, {"error": "JSON 格式有误，请检查请求内容"})
+                except (ValueError, KeyError, TypeError) as error:
+                    self._json(400, {"error": str(error)})
+                except OSError:
+                    self._json(500, {"error": "复核结果保存失败，请重试"})
                 return
             if not path.startswith("/api/cases/"):
                 self._json(404, {"error": "Not found"})

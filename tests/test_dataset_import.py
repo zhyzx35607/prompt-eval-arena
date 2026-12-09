@@ -9,6 +9,9 @@ from urllib.request import Request, urlopen
 from prompt_arena.runner import EvaluationRunner
 from prompt_arena.server import create_handler
 
+REQUEST_TIMEOUT = 5
+SERVER_POLL_INTERVAL = 0.01
+
 
 def test_csv_import_runs_mapped_samples_and_downloads_failed_rows(tmp_path):
     class LocalModel(BaseHTTPRequestHandler):
@@ -30,7 +33,11 @@ def test_csv_import_runs_mapped_samples_and_downloads_failed_rows(tmp_path):
             pass
 
     provider = ThreadingHTTPServer(("127.0.0.1", 0), LocalModel)
-    Thread(target=provider.serve_forever, daemon=True).start()
+    Thread(
+        target=provider.serve_forever,
+        kwargs={"poll_interval": SERVER_POLL_INTERVAL},
+        daemon=True,
+    ).start()
     templates = tmp_path / "templates"
     templates.mkdir()
     (templates / "direct.txt").write_text("{{input.text}}", encoding="utf-8")
@@ -39,6 +46,7 @@ def test_csv_import_runs_mapped_samples_and_downloads_failed_rows(tmp_path):
             "type": "openai-compatible",
             "base_url": f"http://127.0.0.1:{provider.server_port}/v1",
             "model": "local-smoke",
+            "timeout": REQUEST_TIMEOUT,
         },
         "cases_path": tmp_path / "cases.jsonl",
         "templates_path": templates,
@@ -49,7 +57,11 @@ def test_csv_import_runs_mapped_samples_and_downloads_failed_rows(tmp_path):
     config["cases_path"].write_text("", encoding="utf-8")
     runner = EvaluationRunner(config, [], config["storage_path"])
     app = ThreadingHTTPServer(("127.0.0.1", 0), create_handler(config, runner))
-    Thread(target=app.serve_forever, daemon=True).start()
+    Thread(
+        target=app.serve_forever,
+        kwargs={"poll_interval": SERVER_POLL_INTERVAL},
+        daemon=True,
+    ).start()
     base_url = f"http://127.0.0.1:{app.server_port}"
     csv_text = (
         "sample_id,question,reference\n"
@@ -66,7 +78,7 @@ def test_csv_import_runs_mapped_samples_and_downloads_failed_rows(tmp_path):
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        with urlopen(request) as response:
+        with urlopen(request, timeout=REQUEST_TIMEOUT) as response:
             return json.loads(response.read())
 
     try:
@@ -80,7 +92,7 @@ def test_csv_import_runs_mapped_samples_and_downloads_failed_rows(tmp_path):
         except HTTPError as error:
             assert error.code == 422
             rejected = json.loads(error.read())
-        with urlopen(base_url + rejected["failed_csv_url"]) as response:
+        with urlopen(base_url + rejected["failed_csv_url"], timeout=REQUEST_TIMEOUT) as response:
             rejected_failures_csv = response.read().decode("utf-8-sig")
 
         preview = post("/api/dataset-import/preview", {"csv_text": csv_text, "mapping": mapping})
@@ -90,7 +102,7 @@ def test_csv_import_runs_mapped_samples_and_downloads_failed_rows(tmp_path):
             "variants": [{"name": "直接回答", "template": "{{input.text}}"}],
             "model": "local-smoke",
         })
-        with urlopen(base_url + imported["failed_csv_url"]) as response:
+        with urlopen(base_url + imported["failed_csv_url"], timeout=REQUEST_TIMEOUT) as response:
             failures_csv = response.read().decode("utf-8-sig")
         saved = runner.get_evaluation(imported["evaluation"]["id"])
     finally:

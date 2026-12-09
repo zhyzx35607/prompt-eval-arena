@@ -17,9 +17,9 @@ from prompt_arena.server import create_handler, load_config
 
 CSV_TEXT = (
     "sample_id,question,reference\n"
-    "math-001,What is 2 + 2?,4\n"
-    "geo-002,What is the capital of France?,Paris\n"
-    "bad-003,,No answer\n"
+    'willow-101,"At the fictional Willow Station, the blue parcel is stored in locker 17. Which locker holds the blue parcel?",Locker 17\n'
+    'willow-102,"At Willow Station, the noon dispatch leaves at 12:40. What time does the noon dispatch leave?",12:40\n'
+    "willow-103,,No answer\n"
 )
 PROMPT = "Answer with only the answer to this question:\n\n{{input.text}}"
 
@@ -102,7 +102,7 @@ def main() -> int:
             expect(page.locator("#import-preview-summary")).to_contain_text("2 条可导入 · 1 行失败")
             expect(page.locator("#import-preview-table tr")).to_have_count(2)
             preview_text = page.locator("#import-preview-table").inner_text()
-            assert "math-001" in preview_text and "geo-002" in preview_text, preview_text
+            assert "willow-101" in preview_text and "willow-102" in preview_text, preview_text
 
             page.locator("#variant-name").fill("原创 CSV 实测")
             page.locator("#model-input").fill(model)
@@ -117,11 +117,11 @@ def main() -> int:
             imported = import_response.value.json()
             evaluation = imported["evaluation"]
             assert imported["imported_count"] == 2 and len(imported["failed_rows"]) == 1, imported
-            assert evaluation["selected_case_ids"] == ["math-001", "geo-002"], evaluation
+            assert evaluation["selected_case_ids"] == ["willow-101", "willow-102"], evaluation
             rows = evaluation["variants"][0]["rows"]
-            assert [row["case_id"] for row in rows] == ["math-001", "geo-002"], rows
+            assert [row["case_id"] for row in rows] == ["willow-101", "willow-102"], rows
             assert all(row.get("response", "").strip() and not row.get("error") for row in rows), rows
-            assert [row["case"]["source"]["original_id"] for row in rows] == ["math-001", "geo-002"], rows
+            assert [row["case"]["source"]["original_id"] for row in rows] == ["willow-101", "willow-102"], rows
 
             expect(page.locator("#import-results")).to_be_visible()
             failure_link = page.locator("#failed-rows-link")
@@ -132,7 +132,7 @@ def main() -> int:
             failed_download.value.save_as(failure_path)
             failure_text = failure_path.read_text(encoding="utf-8-sig")
             failure_rows = list(csv.DictReader(failure_text.splitlines()))
-            assert len(failure_rows) == 1 and failure_rows[0]["sample_id"] == "bad-003", failure_text
+            assert len(failure_rows) == 1 and failure_rows[0]["sample_id"] == "willow-103", failure_text
 
             page.locator("#results-link").click()
             expect(page.locator("#results-section")).to_be_visible()

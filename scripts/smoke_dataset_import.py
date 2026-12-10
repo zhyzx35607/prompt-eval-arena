@@ -15,12 +15,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from prompt_arena.runner import EvaluationRunner
 from prompt_arena.server import create_handler, load_config
 
-CSV_TEXT = (
-    "sample_id,question,reference\n"
-    'willow-101,"At the fictional Willow Station, the blue parcel is stored in locker 17. Which locker holds the blue parcel?",Locker 17\n'
-    'willow-102,"At Willow Station, the noon dispatch leaves at 12:40. What time does the noon dispatch leave?",12:40\n'
-    "willow-103,,No answer\n"
-)
+CSV_PATH = ROOT / "examples/dataset_import/original_samples.csv"
 PROMPT = "Answer with only the answer to this question:\n\n{{input.text}}"
 
 
@@ -57,7 +52,7 @@ def main() -> int:
 
     output.mkdir(parents=True, exist_ok=True)
     csv_path = output / "原创问答样本.csv"
-    csv_path.write_text(CSV_TEXT, encoding="utf-8")
+    csv_path.write_text(CSV_PATH.read_text(encoding="utf-8"), encoding="utf-8")
     cases_path = output / "cases.jsonl"
     cases_path.write_text("", encoding="utf-8")
 

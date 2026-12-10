@@ -1,4 +1,5 @@
 import json
+import re
 from http.server import ThreadingHTTPServer
 from threading import Thread
 from urllib.request import urlopen
@@ -21,21 +22,25 @@ def test_saved_evaluation_report_filters_variants_and_downloads_html(tmp_path):
     evaluation = {
         "id": evaluation_id,
         "created_at": "2026-12-09T12:00:00+00:00",
-        "case_count": 1,
+        "case_count": 2,
         "score_metric": "case_pass_rate",
         "score_scale": "0_to_1",
         "provider": "openai-compatible",
         "temperature": 0.2,
-        "generation_settings": {"provider": "openai-compatible", "temperature": 0.2},
+        "selected_tags": ["财务", "发票"],
+        "tag_match": "all",
+        "generation_settings": {
+            "provider": "openai-compatible", "temperature": 0.2, "api_key": "DO_NOT_EXPORT",
+        },
         "variants": [
             {
                 "name": "精选回答",
                 "model": "model-alpha",
                 "template": "请抽取发票号码：{{text}}",
                 "passed_cases": 1,
-                "case_count": 1,
-                "pass_rate": 1.0,
-                "avg_latency_ms": 42.5,
+                "case_count": 2,
+                "pass_rate": 0.5,
+                "avg_latency_ms": 65.25,
                 "rows": [{
                     "case_id": "invoice-1",
                     "input": {"text": "抽取发票号码"},
@@ -44,6 +49,15 @@ def test_saved_evaluation_report_filters_variants_and_downloads_html(tmp_path):
                     "passed": True,
                     "latency_ms": 42.5,
                     "checks": [{"type": "contains", "detail": "A-17", "passed": True}],
+                }, {
+                    "case_id": "invoice-2",
+                    "input": {"text": "查找第二张发票"},
+                    "expected": "B-18",
+                    "response": "无法识别税号",
+                    "error": "401 Unauthorized: provider rejected DO_NOT_EXPORT",
+                    "passed": False,
+                    "latency_ms": 88.0,
+                    "checks": [{"type": "contains", "detail": "B-18", "passed": False}],
                 }],
             },
             {
@@ -80,12 +94,28 @@ def test_saved_evaluation_report_filters_variants_and_downloads_html(tmp_path):
         assert "model-alpha" in report
         assert evaluation_id in report
         assert "case_pass_rate" in report and "0_to_1" in report
-        assert "2026-12-09" in report and "案例数：1" in report
+        assert "2026-12-09" in report and "案例数：2" in report
+        assert "财务、发票" in report and "全部标签均需匹配" in report
         assert "请抽取发票号码：{{text}}" in report
         assert "openai-compatible" in report and "0.2" in report
+        assert "DO_NOT_EXPORT" not in report
+        assert "401 Unauthorized: provider rejected [已隐藏]" in report
+        assert "1 / 2（50.0%）" in report
         assert "参考答案" in report and "A-17" in report
         assert "发票号码：A-17" in report
-        assert "通过" in report and "42.5 毫秒" in report
+        assert "通过" in report and "未通过" in report and "42.5 毫秒" in report
+        assert "invoice-1" in report and "invoice-2" in report
+        assert "无法识别税号" in report and "B-18" in report
+        assert re.search(r"id=['\"]report-search['\"]", report)
+        assert re.search(r"id=['\"]report-outcome['\"]", report)
+        assert re.search(r"id=['\"]locate-match['\"]", report)
+        assert re.search(r"id=['\"]report-sample-0-0['\"]", report)
+        assert re.search(r"id=['\"]report-sample-0-1['\"]", report)
+        assert re.search(r"data-case-id=['\"]invoice-1['\"]", report)
+        assert re.search(r"data-case-id=['\"]invoice-2['\"]", report)
+        assert re.search(r"data-outcome=['\"]pass['\"]", report)
+        assert re.search(r"data-outcome=['\"]fail['\"]", report)
+        assert "sample.dataset.outcome" in report and "scrollIntoView" in report
         assert "model-beta" not in report
         assert "内部比较答案" not in report
         assert "@media print" in report and "break-inside:avoid" in report

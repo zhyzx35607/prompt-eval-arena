@@ -141,8 +141,7 @@ def main() -> None:
             assert "currency" in all_cases_text and "不变" in all_cases_text, all_cases_text
             missing = cases.filter(has=page.get_by_text("baseline-only", exact=True))
             expect(missing).to_contain_text("新版未覆盖")
-            expect(missing).to_contain_text("未评分")
-            expect(missing).not_to_contain_text("0.0%")
+            expect(missing.locator(".answer-column .score-label").nth(1)).to_have_text("未评分")
             expect(page.locator("#comparison-summary")).to_contain_text("75.0% → 66.7%")
 
             page.locator("#regressions-only").check()

@@ -29,7 +29,9 @@ def test_saved_evaluation_report_filters_variants_and_downloads_html(tmp_path):
         "temperature": 0.2,
         "selected_tags": ["财务", "发票"],
         "tag_match": "all",
-        "generation_settings": {"provider": "openai-compatible", "temperature": 0.2},
+        "generation_settings": {
+            "provider": "openai-compatible", "temperature": 0.2, "api_key": "DO_NOT_EXPORT",
+        },
         "variants": [
             {
                 "name": "精选回答",
@@ -95,6 +97,7 @@ def test_saved_evaluation_report_filters_variants_and_downloads_html(tmp_path):
         assert "财务、发票" in report and "全部标签均需匹配" in report
         assert "请抽取发票号码：{{text}}" in report
         assert "openai-compatible" in report and "0.2" in report
+        assert "DO_NOT_EXPORT" not in report
         assert "1 / 2（50.0%）" in report
         assert "参考答案" in report and "A-17" in report
         assert "发票号码：A-17" in report

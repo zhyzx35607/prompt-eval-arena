@@ -6,7 +6,7 @@
 
 2026-12-10 使用 Chromium 通过工作台页面运行 `scripts/smoke_dataset_import.py --config examples/openai-compatible.yaml --model gpt-6.2-sol --output .prompt-arena/dataset-import-smoke-r2`。模型配置指向可用的 OpenAI 兼容服务，服务凭据从环境变量读取。原创 CSV 包含 `willow-101`、`willow-102` 两条有效问答，以及一条空问题的 `willow-103`。
 
-烟测通过：浏览器手动映射样本标识、问题和参考答案后，页面预览显示 2 条可导入、1 行失败；两条有效样本均收到非空的 `gpt-6.2-sol` 回答且无调用错误，前端显示“模型调用成功 2/2”。常规评测和数据集记录已保存，结果页重新打开后检查了两条已保存回答、问题和参考答案上下文；失败行 CSV 下载后只包含 `willow-103`。运行摘要位于 `.prompt-arena/dataset-import-smoke-r2/summary.json`，隔离的评测数据保存在同目录下的 `results` 中。烟测产物位于 git 忽略目录，没有纳入版本控制。
+烟测通过：浏览器手动映射样本标识、问题和参考答案后，页面预览显示 2 条可导入、1 行失败；保存的数据集包含两条有效样本，下载的失败行 CSV 保留 `willow-103`。随后用两个提示词版本启动真实评测，4 条回答均非空且无调用错误；结果区显示两个版本的回答，持久化评测仍关联导入的数据集和原始样本标识。运行摘要记录了 2 条导入、1 行失败和 4 条回答，位于 `.prompt-arena/dataset-import-smoke-r2/summary.json`，隔离的评测数据保存在同目录下的 `results` 中。烟测产物位于 git 忽略目录，没有纳入版本控制。
 
 ## 先前完整测试与构建（2026-12-09）
 

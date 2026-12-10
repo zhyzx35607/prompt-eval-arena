@@ -10,7 +10,6 @@ import shutil
 import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
-from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,19 +17,21 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from prompt_arena.runner import EvaluationRunner
 from prompt_arena.server import create_handler
-from prompt_eval_arena.judge_calibration import build_report
 
 
 EXPECTED_EVALUATION_ID = "2ad4524c-419c-4452-9881-23ee7de80673"
 EXPECTED_MODEL = "gpt-6.2-sol"
 EXPECTED_CASE_IDS = ("invoice-2041", "invoice-4307")
-HUMAN_REVIEWS = {
-    case_id: (
-        True,
-        "人工逐字段核对输入与参考答案：编号、供应商、日期和应付金额均正确。",
-    )
-    for case_id in EXPECTED_CASE_IDS
-}
+HUMAN_REVIEW_NOTES = (
+    "人工复核：模型回答可解析为有效 JSON。",
+    "人工复核：发票编号与参考答案一致。",
+    "人工复核：供应商名称与参考答案一致。",
+    "人工复核：发票日期与参考答案一致。",
+    "人工复核：到期日期与参考答案一致。",
+    "人工复核：应付总额与参考答案一致。",
+)
+EXPECTED_VARIANT = "Extract Careful"
+EXPECTED_CHECK_COUNT = len(HUMAN_REVIEW_NOTES)
 
 
 def request_json(url: str, payload: dict | None = None) -> tuple[object, int]:
@@ -40,7 +41,7 @@ def request_json(url: str, payload: dict | None = None) -> tuple[object, int]:
             url,
             data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
             headers={"Content-Type": "application/json"},
-            method="PUT",
+            method="POST",
         )
     with urlopen(request or url) as response:
         return json.loads(response.read()), response.status
@@ -65,6 +66,8 @@ def validate_live_evaluation(evaluation: dict) -> list[dict]:
     variants = evaluation.get("variants")
     if not isinstance(variants, list) or len(variants) != 1:
         raise AssertionError("本次评测应只包含一个提示词版本")
+    if variants[0].get("name") != EXPECTED_VARIANT:
+        raise AssertionError("提示词版本与本次烟测配置不符")
     rows = variants[0].get("rows")
     if not isinstance(rows, list) or tuple(row.get("case_id") for row in rows) != EXPECTED_CASE_IDS:
         raise AssertionError("真实评测样本与烟测配置不符")
@@ -80,7 +83,8 @@ def validate_live_evaluation(evaluation: dict) -> list[dict]:
         if row.get("provider_error") or row.get("error"):
             raise AssertionError(f"{case_id} 的真实模型调用含错误")
         checks = row.get("checks")
-        if row.get("passed") is not True or not isinstance(checks, list) or not checks:
+        if (row.get("passed") is not True or not isinstance(checks, list)
+                or len(checks) != EXPECTED_CHECK_COUNT):
             raise AssertionError(f"{case_id} 未通过全部自动检查")
         if any(check.get("passed") is not True for check in checks):
             raise AssertionError(f"{case_id} 存在未通过的自动检查")
@@ -128,48 +132,57 @@ def main() -> None:
         evaluation_url = f"{base_url}/api/judge-calibration/evaluations/{evaluation_id}"
         try:
             evaluations, _ = request_json(f"{base_url}/api/judge-calibration/evaluations")
-            assert [item["id"] for item in evaluations] == [evaluation_id]
+            assert [item["id"] for item in evaluations["evaluations"]] == [evaluation_id]
 
-            for case_id, (human_pass, note) in HUMAN_REVIEWS.items():
-                saved, status = request_json(
-                    f"{evaluation_url}/reviews/0/{quote(case_id, safe='')}",
-                    {"human_pass": human_pass, "note": note},
-                )
-                assert status == 200 and saved["human_pass"] is human_pass
+            for source_row in source_rows:
+                for check_index, note in enumerate(HUMAN_REVIEW_NOTES):
+                    saved, status = request_json(evaluation_url, {
+                        "variant_name": EXPECTED_VARIANT,
+                        "case_id": source_row["case_id"],
+                        "check_index": check_index,
+                        "human_passed": True,
+                        "notes": note,
+                    })
+                    assert status == 200
+                    assert saved["human_passed"] is True
+                    assert saved["check_index"] == check_index
 
-            detail, _ = request_json(evaluation_url)
-            report = build_report(detail["evaluation"], detail["reviews"])
-            assert report["summary"] == {
-                "annotated": 2,
-                "comparable": 2,
-                "agreed": 2,
-                "disagreement": 0,
-                "agreement_rate": 1.0,
-            }
-            assert all(item["agreed"] is True for item in report["reviews"])
-            assert [item["case_id"] for item in report["reviews"]] == list(EXPECTED_CASE_IDS)
-            disagreements = [item for item in report["reviews"] if item["agreed"] is False]
-            assert disagreements == []
+            calibration, _ = request_json(evaluation_url)
+            assert calibration["reviewed_count"] == len(source_rows) * EXPECTED_CHECK_COUNT
+            assert calibration["agreement_count"] == calibration["reviewed_count"]
+            assert calibration["disagreement_count"] == 0
+            assert calibration["agreement_rate"] == 1.0
+            assert all(item["agreed"] is True for item in calibration["rows"])
+
+            disagreements, _ = request_json(evaluation_url + "?filter=disagreements")
+            assert disagreements["disagreement_count"] == 0
+            assert disagreements["rows"] == []
 
             with urlopen(f"{evaluation_url}/export.csv") as response:
                 assert response.status == 200 and response.headers.get_content_type() == "text/csv"
                 csv_bytes = response.read()
                 csv_text = csv_bytes.decode("utf-8-sig")
             rows = list(csv.DictReader(io.StringIO(csv_text, newline="")))
-            assert [row["样本编号"] for row in rows] == list(EXPECTED_CASE_IDS)
-            csv_by_case = {row["样本编号"]: row for row in rows}
+            assert len(rows) == len(source_rows) * EXPECTED_CHECK_COUNT
+            row_index = 0
             for source_row in source_rows:
-                case_id = source_row["case_id"]
-                exported = csv_by_case[case_id]
-                assert exported["评测编号"] == evaluation_id
-                assert exported["模型"] == EXPECTED_MODEL
-                assert exported["样本输入"] == json.dumps(source_row["input"], ensure_ascii=False)
-                assert exported["参考答案"] == json.dumps(source_row["expected"], ensure_ascii=False)
-                assert exported["模型回答"] == source_row["response"]
-                assert exported["自动判断"] == "通过"
-                assert exported["人工判断"] == "通过"
-                assert exported["是否一致"] == "一致"
-                assert exported["备注"] == HUMAN_REVIEWS[case_id][1]
+                for check_index, note in enumerate(HUMAN_REVIEW_NOTES):
+                    exported = rows[row_index]
+                    criterion = source_row["case"]["checks"][check_index]
+                    assert exported["提示词版本"] == EXPECTED_VARIANT
+                    assert exported["样本编号"] == source_row["case_id"]
+                    assert exported["评分标准"] == json.dumps(
+                        criterion, ensure_ascii=False, sort_keys=True,
+                    )
+                    assert exported["输入"] == json.dumps(source_row["input"], ensure_ascii=False)
+                    assert exported["参考答案"] == json.dumps(source_row["expected"], ensure_ascii=False)
+                    assert exported["模型回答"] == source_row["response"]
+                    assert exported["自动判断"] == "通过"
+                    assert exported["人工判断"] == "通过"
+                    assert exported["是否一致"] == "一致"
+                    assert exported["人工备注"] == note
+                    assert exported["更新时间"]
+                    row_index += 1
 
             output_path = args.csv_output.resolve()
             output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -180,8 +193,13 @@ def main() -> None:
                 "evaluation_id": evaluation_id,
                 "model": EXPECTED_MODEL,
                 "sample_ids": list(EXPECTED_CASE_IDS),
-                "summary": report["summary"],
-                "disagreements": disagreements,
+                "summary": {
+                    "reviewed_count": calibration["reviewed_count"],
+                    "agreement_count": calibration["agreement_count"],
+                    "disagreement_count": calibration["disagreement_count"],
+                    "agreement_rate": calibration["agreement_rate"],
+                },
+                "disagreements": disagreements["rows"],
                 "csv_rows_verified": len(rows),
                 "csv_output": str(output_path),
                 "result": "PASS",

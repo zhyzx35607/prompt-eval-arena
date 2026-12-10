@@ -54,6 +54,7 @@ def test_saved_evaluation_report_filters_variants_and_downloads_html(tmp_path):
                     "input": {"text": "查找第二张发票"},
                     "expected": "B-18",
                     "response": "无法识别税号",
+                    "error": "401 Unauthorized: provider rejected DO_NOT_EXPORT",
                     "passed": False,
                     "latency_ms": 88.0,
                     "checks": [{"type": "contains", "detail": "B-18", "passed": False}],
@@ -98,6 +99,7 @@ def test_saved_evaluation_report_filters_variants_and_downloads_html(tmp_path):
         assert "请抽取发票号码：{{text}}" in report
         assert "openai-compatible" in report and "0.2" in report
         assert "DO_NOT_EXPORT" not in report
+        assert "401 Unauthorized: provider rejected [已隐藏]" in report
         assert "1 / 2（50.0%）" in report
         assert "参考答案" in report and "A-17" in report
         assert "发票号码：A-17" in report

@@ -2,6 +2,7 @@
 
 import html
 import json
+import re
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Iterable
@@ -13,6 +14,45 @@ def _e(value: Any) -> str:
 
 def _pretty(value: Any) -> str:
     return html.escape(json.dumps(value, ensure_ascii=False, indent=2))
+
+
+def _secret_values(value: Any) -> set[str]:
+    secrets = set()
+    if isinstance(value, dict):
+        for key, item in value.items():
+            field = str(key).lower().replace("-", "_")
+            secret_fields = ("api_key", "apikey", "token", "secret", "password", "authorization")
+            if any(name in field for name in secret_fields):
+                if isinstance(item, str) and len(item) >= 4:
+                    secrets.add(item)
+            secrets.update(_secret_values(item))
+    elif isinstance(value, list):
+        for item in value:
+            secrets.update(_secret_values(item))
+    return secrets
+
+
+def _safe_error(value: Any, secrets: Iterable[str]) -> str:
+    message = str(value)
+    for secret in sorted(secrets, key=len, reverse=True):
+        message = message.replace(secret, "[已隐藏]")
+    message = re.sub(
+        r"(?i)\bAuthorization\s*[:=]\s*(?:(?:Bearer|Basic)\s+)?(?:\"[^\"]*\"|'[^']*'|[^\s,;]+)",
+        "Authorization: [已隐藏]",
+        message,
+    )
+    message = re.sub(
+        r"(?i)(\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|auth|client[_-]?secret|password|secret)\b\s*[:=]\s*)(?P<quote>[\"']?)[^\"'\s,;}\]]+(?P=quote)",
+        r"\1\g<quote>[已隐藏]\g<quote>",
+        message,
+    )
+    message = re.sub(
+        r"(?i)\bBearer\s+(?:\"[^\"]*\"|'[^']*'|[^\s,;]+)",
+        "Bearer [已隐藏]",
+        message,
+    )
+    message = re.sub(r"\bsk-(?:proj-)?[A-Za-z0-9_-]{12,}\b", "[已隐藏]", message)
+    return message
 
 
 def _outcome(row: dict[str, Any]) -> tuple[str, str]:
@@ -84,6 +124,7 @@ def _case_details(
     variant: dict[str, Any],
     variant_index: int,
     cost: dict[str, Any] | None = None,
+    secrets: Iterable[str] = (),
 ) -> str:
     cost_rows = {
         row.get("case_id"): row for row in cost.get("rows", [])
@@ -105,7 +146,7 @@ def _case_details(
             )
         latency = row.get("latency_ms")
         latency_text = f"{_e(latency)} 毫秒" if isinstance(latency, (int, float)) else "未测量"
-        error = f"<p class='fail'>错误：{_e(row.get('error'))}</p>" if row.get("error") else ""
+        error = f"<p class='fail'>错误：{_e(_safe_error(row.get('error'), secrets))}</p>" if row.get("error") else ""
         case = row.get("case") if isinstance(row.get("case"), dict) else {}
         input_value = row.get("input", case.get("input"))
         expected = row.get("expected", case.get("expected"))
@@ -174,6 +215,7 @@ def render_report(evaluation: dict[str, Any], variant_names: Iterable[str] | Non
         raise ValueError("请选择至少一个可报告的模型变体")
 
     cost_report = evaluation.get("cost_report")
+    secrets = _secret_values(evaluation)
     cost_candidates = cost_report.get("candidates", []) if isinstance(cost_report, dict) else []
     candidates_by_variant = {
         (item.get("variant"), item.get("model")): item
@@ -189,7 +231,7 @@ def render_report(evaluation: dict[str, Any], variant_names: Iterable[str] | Non
         f"<section><h2>{_e(variant.get('name'))}</h2>"
         f"<p class='model'>模型：{_e(variant.get('model'))} · 提示词变体：{_e(variant.get('name'))}</p>"
         f"{_variant_configuration(variant, evaluation)}"
-        f"{_case_details(variant, variant_index, variant_cost(variant) if show_cost else None)}</section>"
+        f"{_case_details(variant, variant_index, variant_cost(variant) if show_cost else None, secrets)}</section>"
         for variant_index, variant in enumerate(variants)
     )
     model_names = list(dict.fromkeys(

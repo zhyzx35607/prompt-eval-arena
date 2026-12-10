@@ -47,6 +47,11 @@ from prompt_eval_arena.regression_report import build_report as build_regression
 from prompt_eval_arena.regression_report import render_csv as render_regression_csv
 from prompt_eval_arena.review_board import ReviewBoardStore
 from prompt_eval_arena.review_board import export_csv as export_review_board_csv
+from prompt_eval_arena.judge_calibration import (
+    JudgeCalibrationStore,
+    build_calibration,
+    export_csv as export_judge_calibration_csv,
+)
 from prompt_eval_arena.shareable_reports import render_report as render_shareable_report
 from prompt_eval_arena.vision_cases import resolve_vision_models
 
@@ -242,6 +247,7 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
     blind_review = BlindReviewStore(config["storage_path"])
     prompt_revisions = PromptRevisionStore(config["storage_path"])
     review_board = ReviewBoardStore(config["storage_path"])
+    judge_calibration = JudgeCalibrationStore(config["storage_path"])
     answer_variation_store = AnswerVariationStore(config["storage_path"])
     answer_variation_worker = AnswerVariationWorker(answer_variation_store, config["provider"])
     dataset_import_dir = config["storage_path"] / "dataset-import"
@@ -431,6 +437,52 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     self._json(404, {"error": "找不到提示词改写结果"})
             elif path == "/api/evaluations":
                 self._json(200, runner.list_evaluations())
+            elif path == "/api/judge-calibration/evaluations":
+                summaries = []
+                for evaluation in runner.list_saved_evaluations():
+                    variants = evaluation.get("variants", [])
+                    if not isinstance(variants, list):
+                        continue
+                    summaries.append({
+                        "id": evaluation.get("id"),
+                        "created_at": evaluation.get("created_at", ""),
+                        "model": evaluation.get("model", ""),
+                        "case_count": evaluation.get("case_count", 0),
+                        "variants": [
+                            {
+                                "name": variant.get("name", ""),
+                                "case_count": variant.get("case_count", len(variant.get("rows", []))),
+                            }
+                            for variant in variants if isinstance(variant, dict)
+                        ],
+                    })
+                self._json(200, {"evaluations": summaries})
+            elif path.startswith("/api/judge-calibration/evaluations/"):
+                route = path.removeprefix("/api/judge-calibration/evaluations/").strip("/")
+                is_export = route.endswith("/export.csv")
+                evaluation_id = route.removesuffix("/export.csv") if is_export else route
+                evaluation = runner.get_evaluation(evaluation_id)
+                if evaluation is None:
+                    self._json(404, {"error": "找不到这份评测结果"})
+                    return
+                query = parse_qs(parsed.query, keep_blank_values=True)
+                variant_name = query.get("variant_name", [None])[-1] or None
+                filter_by = query.get("filter", ["all"])[-1]
+                try:
+                    calibration = build_calibration(
+                        evaluation,
+                        judge_calibration.list_ratings(evaluation_id),
+                        variant_name=variant_name,
+                        filter_by=filter_by,
+                    )
+                    if is_export:
+                        body = export_judge_calibration_csv(calibration).encode("utf-8-sig")
+                        self._send(200, body, "text/csv; charset=utf-8",
+                                   f"judge-calibration-{evaluation_id}.csv")
+                    else:
+                        self._json(200, calibration)
+                except ValueError as error:
+                    self._json(400, {"error": str(error)})
             elif path == "/api/regression-report/evaluations":
                 summaries = []
                 for evaluation in runner.list_saved_evaluations():
@@ -724,6 +776,48 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
 
         def do_POST(self) -> None:
             path = unquote(urlparse(self.path).path)
+            calibration_prefix = "/api/judge-calibration/evaluations/"
+            if path.startswith(calibration_prefix):
+                evaluation_id = path.removeprefix(calibration_prefix).strip("/")
+                evaluation = runner.get_evaluation(evaluation_id)
+                if evaluation is None:
+                    self._json(404, {"error": "找不到这份评测结果"})
+                    return
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if not isinstance(payload, dict):
+                        raise ValueError("评分内容必须是 JSON 对象")
+                    variant_name = payload.get("variant_name")
+                    case_id = payload.get("case_id")
+                    check_index = payload.get("check_index")
+                    variants = evaluation.get("variants", [])
+                    variant = next((item for item in variants if isinstance(item, dict)
+                                    and item.get("name") == variant_name), None) if isinstance(variants, list) else None
+                    if variant is None:
+                        raise ValueError("找不到这份评测中的提示词版本")
+                    rows = variant.get("rows", [])
+                    result = next((item for item in rows if isinstance(item, dict)
+                                   and item.get("case_id") == case_id), None) if isinstance(rows, list) else None
+                    if result is None:
+                        raise ValueError("找不到这份评测中的样本")
+                    checks = result.get("checks", [])
+                    if (isinstance(check_index, bool) or not isinstance(check_index, int)
+                            or not isinstance(checks, list) or check_index < 0 or check_index >= len(checks)
+                            or not isinstance(checks[check_index], dict)
+                            or not isinstance(checks[check_index].get("passed"), bool)):
+                        raise ValueError("找不到这份样本中的评分标准")
+                    rating = judge_calibration.save_rating(
+                        evaluation_id, variant_name, case_id, check_index,
+                        payload.get("human_passed"), payload.get("notes", ""),
+                    )
+                    self._json(200, rating)
+                except json.JSONDecodeError:
+                    self._json(400, {"error": "JSON 格式有误，请检查请求内容"})
+                except (ValueError, KeyError, TypeError) as error:
+                    self._json(400, {"error": str(error)})
+                except OSError:
+                    self._json(500, {"error": "人工评分保存失败，请重试"})
+                return
             if path == "/api/dataset-import/preview":
                 try:
                     payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))

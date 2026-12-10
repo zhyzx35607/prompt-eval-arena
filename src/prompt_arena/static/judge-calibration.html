@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>人工评分校准 · Prompt Arena</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/judge-calibration.css">
+  <script src="/judge-calibration.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Prompt Arena 首页"><span class="brand-mark">P</span><span>Prompt Arena</span></a>
+    <div class="top-meta"><a href="/">返回评测工作台</a><a href="/review-board.html">并排审阅</a></div>
+  </header>
+  <main class="calibration-main">
+    <section class="calibration-hero">
+      <div>
+        <p class="eyebrow">评审标准校准</p>
+        <h1>用人工评分校准自动评审</h1>
+        <p class="intro">对照同一评测样本的自动判断与人工结论，找出分歧较多的评分标准，并导出记录供团队复核。</p>
+      </div>
+      <a class="secondary-button" id="calibration-export" href="#" aria-disabled="true">↧ 导出校准 CSV</a>
+    </section>
+
+    <section class="panel calibration-toolbar" aria-label="评测和样本筛选">
+      <label for="calibration-evaluation">已保存评测</label>
+      <select id="calibration-evaluation"><option value="">正在读取评测…</option></select>
+      <label for="calibration-variant">提示词版本</label>
+      <select id="calibration-variant" disabled><option value="">全部版本</option></select>
+      <label for="calibration-filter">样本状态</label>
+      <select id="calibration-filter" disabled>
+        <option value="all">全部评分</option>
+        <option value="unreviewed">待人工评分</option>
+        <option value="disagreements">仅看分歧</option>
+        <option value="agreements">仅看一致</option>
+      </select>
+      <label class="calibration-search-label" for="calibration-search">查找样本</label>
+      <input id="calibration-search" type="search" placeholder="输入样本编号或内容" disabled>
+    </section>
+
+    <p class="calibration-message" id="calibration-message" role="status" aria-live="polite">正在加载已保存评测…</p>
+
+    <section class="calibration-overview" aria-label="校准结果汇总">
+      <article class="panel calibration-stat"><span>评分一致率</span><strong id="calibration-agreement-rate">—</strong><small id="calibration-reviewed-summary">完成人工评分后计算</small></article>
+      <article class="panel calibration-stat"><span>一致判断</span><strong id="calibration-agreement-count">—</strong><small>人工与自动评审结论相同</small></article>
+      <article class="panel calibration-stat calibration-stat-disagreement"><span>分歧判断</span><strong id="calibration-disagreement-count">—</strong><small>建议优先复核这些样本</small></article>
+      <article class="panel calibration-stat"><span>当前列表</span><strong id="calibration-visible-count">—</strong><small>按版本与状态筛选</small></article>
+    </section>
+
+    <section class="panel calibration-criteria" aria-labelledby="calibration-criteria-title">
+      <div class="calibration-section-heading"><div><p class="eyebrow">评分标准表现</p><h2 id="calibration-criteria-title">哪些标准最容易产生分歧</h2></div><span>按一致率从低到高排列</span></div>
+      <div class="calibration-criteria-list" id="calibration-criteria-list"><p class="calibration-empty-inline">选择一份已保存评测以查看各评分标准的一致率。</p></div>
+    </section>
+
+    <section class="calibration-layout" aria-label="样本和人工评分">
+      <aside class="panel calibration-case-panel">
+        <div class="calibration-panel-heading"><div><p class="eyebrow">样本列表</p><h2>评测样本</h2></div><span id="calibration-case-count" class="calibration-case-count"></span></div>
+        <div id="calibration-case-list" class="calibration-cases"><p class="calibration-empty-inline">正在读取样本…</p></div>
+      </aside>
+      <div id="calibration-detail" class="calibration-detail">
+        <section class="panel calibration-empty"><p>选择左侧样本，查看自动评审依据并录入人工判断。</p></section>
+      </div>
+    </section>
+    <footer><span>Prompt Arena · 人工评分校准</span><span>评分记录保存在本地评测数据目录，可导出为 CSV 供团队复核。</span></footer>
+  </main>
+</body>
+</html>

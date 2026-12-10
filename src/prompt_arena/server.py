@@ -26,6 +26,7 @@ from prompt_eval_arena.dataset_import import (
     failures_csv as export_dataset_import_failures,
 )
 from prompt_eval_arena.dataset_import import inspect_csv, map_csv
+from prompt_eval_arena.error_buckets import DEFAULT_CATEGORIES, ErrorBucketStore
 from prompt_eval_arena.failure_workbench import (
     build_repair_cases,
     list_datasets,
@@ -246,6 +247,7 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
     conversations = LegacyConversationRunner(config, config["storage_path"])
     conversation_reviews = ConversationReviewStore(config["storage_path"])
     review_queue = ReviewQueueStore(config["storage_path"])
+    error_bucket_store = ErrorBucketStore(config["storage_path"])
     blind_judging = BlindJudgingStore(config["storage_path"])
     blind_review = BlindReviewStore(config["storage_path"])
     prompt_revisions = PromptRevisionStore(config["storage_path"])
@@ -276,6 +278,107 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
         if isinstance(evaluation.get("variants"), list):
             result["cost_report"] = model_value_map_data(evaluation)
         return result
+
+    def error_bucket_data(evaluation: dict[str, Any], category_filter: str | None = None) -> dict[str, Any]:
+        evaluation_id = evaluation["id"]
+        saved = error_bucket_store.get(evaluation_id)
+        assignments = saved["assignments"]
+        reviews = {item["case_id"]: item for item in review_board.list_reviews(evaluation_id)}
+        preferences = {item["case_id"]: item for item in review_board.list_preferences(evaluation_id)}
+        queue_reviews = {item["case_id"]: item for item in review_queue.list_for_evaluation(evaluation_id)}
+        category_names = list(dict.fromkeys([*DEFAULT_CATEGORIES, *saved["categories"]]))
+        all_items = []
+        variants = evaluation.get("variants", [])
+        if isinstance(variants, list):
+            for variant in variants:
+                if not isinstance(variant, dict):
+                    continue
+                variant_name = variant.get("name")
+                rows = variant.get("rows", [])
+                if not isinstance(variant_name, str) or not isinstance(rows, list):
+                    continue
+                for row in rows:
+                    if not isinstance(row, dict) or row.get("passed") is not False:
+                        continue
+                    case_id = row.get("case_id")
+                    if not isinstance(case_id, str):
+                        continue
+                    key = ErrorBucketStore.assignment_key(case_id, variant_name)
+                    category = assignments.get(key)
+                    checks = row.get("checks")
+                    scored_checks = [
+                        check for check in checks
+                        if isinstance(check, dict) and isinstance(check.get("passed"), bool)
+                    ] if isinstance(checks, list) else []
+                    score = (
+                        round(sum(check["passed"] for check in scored_checks) / len(scored_checks), 4)
+                        if scored_checks else None
+                    )
+                    queue_review = queue_reviews.get(case_id)
+                    queue_variant_names = (
+                        queue_review.get("variant_names")
+                        if isinstance(queue_review, dict) else None
+                    )
+                    if not isinstance(queue_variant_names, list) or variant_name not in queue_variant_names:
+                        queue_review = None
+                    all_items.append({
+                        "case_id": case_id,
+                        "variant_name": variant_name,
+                        "model": row.get("model") or variant.get("model") or evaluation.get("model", ""),
+                        "score": score,
+                        "passed": False,
+                        "response": row.get("response", ""),
+                        "input": row.get("input"),
+                        "expected": row.get("expected"),
+                        "checks": row.get("checks", []),
+                        "error": row.get("error"),
+                        "category": category,
+                        "review": reviews.get(case_id),
+                        "preference": preferences.get(case_id),
+                        "queue_review": ({
+                            "status": queue_review.get("status"),
+                            "winner": queue_review.get("winner"),
+                            "note": queue_review.get("note", ""),
+                            "variant_names": queue_review.get("variant_names", []),
+                        } if queue_review else None),
+                    })
+
+        failure_count = len(all_items)
+        category_counts = {name: 0 for name in category_names}
+        unclassified_count = 0
+        for item in all_items:
+            if item["category"] in category_counts:
+                category_counts[item["category"]] += 1
+            else:
+                unclassified_count += 1
+        categories = [
+            {"name": name, "count": count, "ratio": count / failure_count if failure_count else 0}
+            for name, count in category_counts.items()
+        ]
+        categories.append({
+            "name": "未分类",
+            "count": unclassified_count,
+            "ratio": unclassified_count / failure_count if failure_count else 0,
+        })
+        assignment_items = [
+            {"case_id": item["case_id"], "variant_name": item["variant_name"], "category": item["category"]}
+            for item in all_items if item["category"] is not None
+        ]
+        if category_filter is None:
+            items = all_items
+        elif category_filter == "未分类":
+            items = [item for item in all_items if item["category"] is None]
+        else:
+            items = [item for item in all_items if item["category"] == category_filter]
+        return {
+            "evaluation_id": evaluation_id,
+            "failure_count": failure_count,
+            "denominator": failure_count,
+            "categories": categories,
+            "category_names": category_names,
+            "assignments": assignment_items,
+            "items": items,
+        }
 
     def review_queue_item_data(item: dict[str, Any]) -> dict[str, Any]:
         """Attach the saved case and selected real answers to a queue record."""
@@ -461,7 +564,20 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
             parsed = urlparse(self.path)
             path = unquote(parsed.path)
             raw_path = parsed.path
-            if raw_path == "/api/review-queue":
+            error_bucket_prefix = "/api/error-buckets/evaluations/"
+            if raw_path.startswith(error_bucket_prefix):
+                evaluation_id = unquote(raw_path.removeprefix(error_bucket_prefix).strip("/"))
+                evaluation = runner.get_evaluation(evaluation_id)
+                if evaluation is None:
+                    self._json(404, {"error": "找不到这份评测结果"})
+                    return
+                query = parse_qs(parsed.query, keep_blank_values=True)
+                category_filter = query.get("category", [None])[-1] or None
+                try:
+                    self._json(200, error_bucket_data(evaluation, category_filter))
+                except ValueError as error:
+                    self._json(400, {"error": str(error)})
+            elif raw_path == "/api/review-queue":
                 items = [review_queue_item_data(item) for item in review_queue.list_all()]
                 self._json(200, {"items": items})
             elif raw_path.startswith("/api/review-queue/evaluations/"):
@@ -1370,6 +1486,47 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
             parsed = urlparse(self.path)
             path = unquote(parsed.path)
             raw_path = parsed.path
+            error_bucket_prefix = "/api/error-buckets/evaluations/"
+            if raw_path.startswith(error_bucket_prefix):
+                route = raw_path.removeprefix(error_bucket_prefix)
+                evaluation_part, separator, encoded_case_id = route.partition("/cases/")
+                if not separator or not evaluation_part or not encoded_case_id or "/" in encoded_case_id:
+                    self._json(404, {"error": "找不到问题分类接口"})
+                    return
+                evaluation_id = unquote(evaluation_part)
+                case_id = unquote(encoded_case_id)
+                evaluation = runner.get_evaluation(evaluation_id)
+                if evaluation is None:
+                    self._json(404, {"error": "找不到这份评测结果"})
+                    return
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if not isinstance(payload, dict):
+                        raise ValueError("问题分类内容必须是 JSON 对象")
+                    variant_name = payload.get("variant_name")
+                    variants = evaluation.get("variants", [])
+                    variant = next((
+                        value for value in variants
+                        if isinstance(value, dict) and value.get("name") == variant_name
+                    ), None) if isinstance(variants, list) else None
+                    rows = variant.get("rows", []) if isinstance(variant, dict) else []
+                    row = next((
+                        value for value in rows
+                        if isinstance(value, dict) and value.get("case_id") == case_id
+                    ), None) if isinstance(rows, list) else None
+                    if row is None or row.get("passed") is not False:
+                        raise ValueError("只能为本次评测中的失败答案添加问题类型")
+                    error_bucket_store.assign(
+                        evaluation_id, case_id, variant_name, payload.get("category"),
+                    )
+                    self._json(200, error_bucket_data(evaluation))
+                except json.JSONDecodeError:
+                    self._json(400, {"error": "JSON 格式有误，请检查请求内容"})
+                except (ValueError, KeyError, TypeError) as error:
+                    self._json(400, {"error": str(error)})
+                except OSError:
+                    self._json(500, {"error": "问题类型保存失败，请重试"})
+                return
             review_queue_prefix = "/api/review-queue/evaluations/"
             if raw_path.startswith(review_queue_prefix):
                 route = raw_path.removeprefix(review_queue_prefix)

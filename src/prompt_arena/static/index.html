@@ -292,6 +292,10 @@
         </details>
         <p class="cost-report-status" id="cost-report-status" role="status" aria-live="polite"></p>
       </section>
+      <section class="panel error-buckets-panel" id="error-buckets-panel" aria-labelledby="error-buckets-title">
+        <div class="panel-title-row"><div><h3 id="error-buckets-title">失败问题类型</h3><p id="error-buckets-meta">按失败回答分类，统计范围为本次评测。</p></div><a class="secondary-button" id="error-buckets-unassigned-link" href="#">查看未分类</a></div>
+        <div class="error-buckets-summary" id="error-buckets-summary" aria-live="polite"><p class="loading-line">正在读取失败样本…</p></div>
+      </section>
       <div class="results-grid">
         <div class="panel leaderboard-panel">
           <div class="panel-title-row"><div><h3>排行榜</h3><p>按通过率排序，通过率相同时按平均延迟排序</p></div><span class="table-label">本次评测</span></div>

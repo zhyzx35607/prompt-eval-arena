@@ -90,6 +90,27 @@ with sync_playwright() as playwright:
             expect(case.locator("ul li")).to_have_count(len(row["checks"]))
             for check in row["checks"]:
                 expect(case.locator("ul li")).to_contain_text(check["detail"])
+    report_rows = [row for variant in result["variants"] for row in variant["rows"]]
+    search_case_id = str(report_rows[0]["case_id"])
+    report_page.locator("#sample-search").fill(search_case_id)
+    visible_cases = report_page.locator(".case:visible")
+    searched_rows = [row for row in report_rows if str(row["case_id"]) == search_case_id]
+    expect(visible_cases).to_have_count(len(searched_rows))
+    assert visible_cases.evaluate_all("cases => cases.map(caseRow => caseRow.dataset.caseId)") == [
+        str(row["case_id"]) for row in searched_rows
+    ]
+    report_page.locator("#sample-search").fill("")
+    for outcome, passed in (("pass", True), ("fail", False)):
+        report_page.locator("#sample-outcome").select_option(outcome)
+        matching_rows = [row for row in report_rows if row["passed"] is passed]
+        expect(report_page.locator(".case:visible")).to_have_count(len(matching_rows))
+        visible_outcomes = report_page.locator(".case:visible").evaluate_all(
+            "cases => cases.map(caseRow => [caseRow.dataset.caseId, caseRow.dataset.outcome])"
+        )
+        assert sorted(visible_outcomes) == sorted(
+            (str(row["case_id"]), outcome) for row in matching_rows
+        )
+    report_page.locator("#sample-outcome").select_option("all")
     report_page.emulate_media(media="print")
     expect(report_page.locator(".configuration dl").first).to_be_visible()
     for case in report_page.locator(".case").all():

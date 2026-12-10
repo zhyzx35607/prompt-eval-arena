@@ -54,7 +54,7 @@ from prompt_eval_arena.judge_calibration import (
     build_calibration,
     export_csv as export_judge_calibration_csv,
 )
-from prompt_eval_arena.shareable_reports import render_report as render_shareable_report
+from prompt_eval_arena.shareable_report import render_report as render_shareable_report
 from prompt_eval_arena.vision_cases import resolve_vision_models
 
 from .conversation import ConversationRunner as ScenarioConversationRunner

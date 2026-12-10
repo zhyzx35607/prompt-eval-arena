@@ -1,4 +1,5 @@
-from prompt_eval_arena.shareable_reports import render_report
+from prompt_eval_arena.shareable_report import render_report
+from prompt_eval_arena.shareable_reports import render_report as legacy_render_report
 
 
 def test_report_redacts_credentials_and_renders_usage_and_costs():
@@ -24,6 +25,7 @@ def test_report_redacts_credentials_and_renders_usage_and_costs():
     }
 
     report = render_report(evaluation)
+    assert legacy_render_report(evaluation) == report
 
     assert "DO_NOT_EXPORT" not in report
     assert "private-token" not in report

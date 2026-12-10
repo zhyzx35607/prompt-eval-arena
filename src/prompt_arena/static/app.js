@@ -244,12 +244,9 @@ function renderScorecard(data) {
   host.querySelectorAll('[data-scorecard-dimension]').forEach((button) => button.addEventListener('click', () => {
     state.scorecardDimension = button.dataset.scorecardDimension;
     renderScorecard(state.scorecard);
-    const params = new URLSearchParams(location.hash.replace(/^#/, ''));
-    params.set('evaluation', data.evaluation_id);
-    params.set('variant_name', data.variant_name);
-    params.set('dimension', state.scorecardDimension);
-    params.delete('case_id');
-    history.replaceState({}, '', `${location.pathname}${location.search}#${params}`);
+    const dimension = state.scorecard.dimensions.find((item) => item.name === state.scorecardDimension);
+    const sample = dimension?.representative_failures?.[0] || samples.find((item) => (item.tags || []).includes(state.scorecardDimension));
+    if (sample) inspectScorecardSample(sample.case_id, state.scorecardDimension);
   }));
   host.querySelectorAll('.scorecard-inspect').forEach((button) => button.addEventListener('click', () => inspectScorecardSample(button.dataset.caseId, selectedDimension?.name || '')));
 }

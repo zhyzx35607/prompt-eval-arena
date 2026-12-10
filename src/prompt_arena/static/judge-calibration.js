@@ -236,7 +236,7 @@ function updateExportLink() {
   link.setAttribute('aria-disabled', 'false');
 }
 
-async function loadCalibration({ preserveSelection = true } = {}) {
+async function loadCalibration({ preserveSelection = true, preferredCaseId = '' } = {}) {
   const evaluationId = $('#calibration-evaluation').value;
   if (!evaluationId) return;
   const requestId = ++calibrationState.loadRequest;
@@ -261,8 +261,9 @@ async function loadCalibration({ preserveSelection = true } = {}) {
     calibrationState.disagreementCount = data.disagreement_count ?? 0;
     calibrationState.reviewedCount = data.reviewed_count ?? 0;
     const available = groupedRows();
-    calibrationState.selectedCaseId = available.some((item) => item.caseId === previousCaseId)
-      ? previousCaseId : available[0]?.caseId || '';
+    const requestedCaseId = preferredCaseId || previousCaseId;
+    calibrationState.selectedCaseId = available.some((item) => item.caseId === requestedCaseId)
+      ? requestedCaseId : available[0]?.caseId || '';
     const params = new URLSearchParams(location.search);
     params.set('evaluation_id', evaluationId);
     if (calibrationState.variantName) params.set('variant_name', calibrationState.variantName);
@@ -389,13 +390,26 @@ async function loadPage() {
       return;
     }
     const params = new URLSearchParams(location.search);
+    const returnEvaluation = params.get('return_evaluation') || '';
+    const returnLink = $('#calibration-return');
+    if (returnEvaluation && returnLink) {
+      const returnParams = new URLSearchParams({ evaluation: returnEvaluation });
+      const returnVariant = params.get('return_variant_name') || '';
+      const returnCase = params.get('return_case_id') || '';
+      const returnDimension = params.get('return_dimension') || '';
+      if (returnVariant) returnParams.set('variant_name', returnVariant);
+      if (returnCase) returnParams.set('case_id', returnCase);
+      if (returnDimension) returnParams.set('dimension', returnDimension);
+      returnLink.href = `/#${returnParams}`;
+      returnLink.textContent = '返回能力得分卡';
+    }
     const preferredId = params.get('evaluation_id') || '';
     renderEvaluationOptions(calibrationState.evaluations, preferredId);
     const selectedId = $('#calibration-evaluation').value;
     const chosen = calibrationState.evaluations.find((item) => item.id === selectedId);
     renderVariantOptions(chosen, params.get('variant_name') || '');
     setFiltersEnabled(true);
-    await loadCalibration({ preserveSelection: false });
+    await loadCalibration({ preserveSelection: false, preferredCaseId: params.get('case_id') || '' });
   } catch (error) {
     setMessage(`无法读取已保存评测：${error.message}`, 'error');
     $('#calibration-case-list').innerHTML = '<p class="calibration-empty-inline">请确认评测服务已启动后重试。</p>';

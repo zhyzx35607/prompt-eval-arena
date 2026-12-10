@@ -26,7 +26,9 @@ def test_multitag_scorecard_reflects_human_check_rating():
     assert before["overall"]["reviewed_samples"] == 0
     dimensions = {item["name"]: item for item in before["dimensions"]}
     assert dimensions["中文表达"]["sample_count"] == 2
+    assert dimensions["中文表达"]["case_ids"] == ["完整回答", "事实错误"]
     assert dimensions["中文表达"]["score"] == 50
+    assert dimensions["事实准确"]["case_ids"] == ["事实错误"]
     assert dimensions["事实准确"]["representative_failures"][0]["case_id"] == "事实错误"
 
     assert reviewed["overall"]["score"] == 100

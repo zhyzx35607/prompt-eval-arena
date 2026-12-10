@@ -123,6 +123,7 @@ def build_scorecard(
         )
         dimension.update({
             "name": name,
+            "case_ids": [sample["case_id"] for sample in dimension_samples],
             "representative_failures": failures[:failure_limit],
         })
         dimensions.append(dimension)

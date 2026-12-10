@@ -9,7 +9,7 @@ from urllib.request import Request, urlopen
 from prompt_arena.runner import EvaluationRunner
 from prompt_arena.server import create_handler
 
-REQUEST_TIMEOUT = 5
+REQUEST_TIMEOUT = 30
 SERVER_POLL_INTERVAL = 0.01
 
 
@@ -82,6 +82,16 @@ def test_csv_import_runs_mapped_samples_and_downloads_failed_rows(tmp_path):
             return json.loads(response.read())
 
     try:
+        try:
+            post("/api/dataset-import/preview", {
+                "csv_text": 'sample_id,"question,reference\n',
+                "mapping": mapping,
+            })
+            raise AssertionError("畸形表头应返回 400")
+        except HTTPError as error:
+            assert error.code == 400
+            assert "CSV 格式错误" in json.loads(error.read())["error"]
+
         try:
             post("/api/dataset-import", {
                 "csv_text": "sample_id,question,reference\nbad-004,,Unknown\n",

@@ -9,11 +9,13 @@ def _read_csv(content: str) -> tuple[list[str], list[dict[str, Any]]]:
     if not isinstance(content, str) or not content.strip():
         raise ValueError("CSV 文件为空")
     content = content.removeprefix("\ufeff")
-    reader = csv.reader(io.StringIO(content, newline=""))
+    reader = csv.reader(io.StringIO(content, newline=""), strict=True)
     try:
         headers = next(reader)
     except StopIteration:
         raise ValueError("CSV 文件没有表头") from None
+    except csv.Error as error:
+        raise ValueError(f"CSV 格式错误：{error}") from None
     headers = [header.strip() for header in headers]
     if not headers or any(not header for header in headers):
         raise ValueError("CSV 表头不能为空")

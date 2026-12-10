@@ -90,7 +90,11 @@ def test_saved_evaluation_report_filters_variants_and_downloads_html(tmp_path):
         assert "内部比较答案" not in report
         assert "@media print" in report and "break-inside:avoid" in report
         assert "details:not([open])>:not(summary){display:block!important}" in report
-        assert "<script" not in report.lower()
+        assert "id='sample-search'" in report and "id='sample-outcome'" in report
+        assert "data-case-id='invoice-1'" in report and "data-outcome='pass'" in report
+        assert "sample.hidden=!(matchesText&&matchesOutcome)" in report
+        assert "match.open=true;match.scrollIntoView" in report
+        assert report.count("<script>") == 1
         assert not any(f'{attribute}="http' in report for attribute in ("src", "href"))
 
         with urlopen(url + "&download=1") as response:

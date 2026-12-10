@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>人工复核队列 · Prompt Arena</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/review-queue.css">
+  <script src="/review-queue.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Prompt Arena 首页"><span class="brand-mark">P</span><span>Prompt Arena</span></a>
+    <div class="top-meta"><a href="/">返回评测工作台</a><a href="/review-board.html">并排审阅</a></div>
+  </header>
+  <main class="review-queue-main">
+    <section class="review-queue-hero">
+      <div>
+        <p class="eyebrow">人工复核</p>
+        <h1>复核队列</h1>
+        <p class="intro">集中查看待判断的真实回答，记录最终选择并回到原实验核对结论。</p>
+      </div>
+      <a class="secondary-button" href="/">开始新评测</a>
+    </section>
+
+    <section class="panel review-queue-toolbar" aria-label="复核队列筛选">
+      <div class="review-queue-counts"><span><b id="rq-pending-count">0</b> 条待处理</span><span><b id="rq-done-count">0</b> 条已完成</span></div>
+      <label for="rq-filter">显示</label>
+      <select id="rq-filter">
+        <option value="pending">全部待处理</option>
+        <option value="done">已完成记录</option>
+        <option value="all">全部记录</option>
+      </select>
+      <button class="secondary-button" id="rq-refresh" type="button">刷新</button>
+    </section>
+
+    <p class="review-queue-message" id="rq-message" role="status" aria-live="polite">正在加载复核队列…</p>
+    <section class="review-queue-layout" aria-label="复核队列和样本详情">
+      <aside class="panel review-queue-list-panel">
+        <div class="rq-panel-heading"><div><p class="eyebrow">队列</p><h2 id="rq-list-heading">待处理样本</h2></div><span class="rq-visible-count" id="rq-visible-count"></span></div>
+        <div class="rq-list" id="rq-list"><p class="subtle">正在读取队列…</p></div>
+      </aside>
+      <div class="rq-detail" id="rq-detail">
+        <section class="panel rq-empty"><p>选择一条样本，查看原输入、候选回答和评分。</p></section>
+      </div>
+    </section>
+    <footer><span>Prompt Arena · 人工复核队列</span><span>人工结论会保留在原评测结果中。</span></footer>
+  </main>
+</body>
+</html>

@@ -46,6 +46,7 @@ from prompt_eval_arena.multiturn_cases import (
 from prompt_eval_arena.prompt_revision import PromptRevisionStore
 from prompt_eval_arena.regression_report import build_report as build_regression_report
 from prompt_eval_arena.regression_report import render_csv as render_regression_csv
+from prompt_eval_arena.review_queue import ReviewQueueStore
 from prompt_eval_arena.review_board import ReviewBoardStore
 from prompt_eval_arena.review_board import export_csv as export_review_board_csv
 from prompt_eval_arena.judge_calibration import (
@@ -244,6 +245,7 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
     conversation_runner = conversation_runner or ScenarioConversationRunner(config, config["storage_path"])
     conversations = LegacyConversationRunner(config, config["storage_path"])
     conversation_reviews = ConversationReviewStore(config["storage_path"])
+    review_queue = ReviewQueueStore(config["storage_path"])
     blind_judging = BlindJudgingStore(config["storage_path"])
     blind_review = BlindReviewStore(config["storage_path"])
     prompt_revisions = PromptRevisionStore(config["storage_path"])
@@ -267,9 +269,96 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
 
     def evaluation_with_cost_report(evaluation: dict[str, Any]) -> dict[str, Any]:
         result = dict(evaluation)
+        result["manual_reviews"] = [
+            item for item in review_queue.list_for_evaluation(evaluation["id"])
+            if item.get("status") == "done"
+        ]
         if isinstance(evaluation.get("variants"), list):
             result["cost_report"] = model_value_map_data(evaluation)
         return result
+
+    def review_queue_item_data(item: dict[str, Any]) -> dict[str, Any]:
+        """Attach the saved case and selected real answers to a queue record."""
+        result = dict(item)
+        evaluation = runner.get_evaluation(item["evaluation_id"])
+        if evaluation is None:
+            result.update({"available": False, "error": "找不到这份评测结果"})
+            return result
+
+        variants = evaluation.get("variants", [])
+        if not isinstance(variants, list):
+            result.update({"available": False, "error": "评测结果中没有可复核的答案版本"})
+            return result
+        answer_rows = []
+        for variant_name in item["variant_names"]:
+            variant = next((
+                value for value in variants
+                if isinstance(value, dict) and value.get("name") == variant_name
+            ), None)
+            if variant is None:
+                result.update({"available": False, "error": "找不到复核所需的答案版本"})
+                return result
+            rows = variant.get("rows", [])
+            row = next((
+                value for value in rows
+                if isinstance(value, dict) and value.get("case_id") == item["case_id"]
+            ), None) if isinstance(rows, list) else None
+            if row is None:
+                result.update({"available": False, "error": "找不到复核所需的样本回答"})
+                return result
+            answer_rows.append((variant, row))
+
+        first_row = answer_rows[0][1]
+        result.update({
+            "available": True,
+            "evaluation": {
+                "id": evaluation["id"],
+                "created_at": evaluation.get("created_at", ""),
+                "model": evaluation.get("model", ""),
+            },
+            "input": first_row.get("input"),
+            "expected": first_row.get("expected"),
+            "variants": [
+                {
+                    "name": variant_name,
+                    "model": row.get("model") or variant.get("model") or evaluation.get("model", ""),
+                    "row": {
+                        "input": row.get("input"),
+                        "expected": row.get("expected"),
+                        "response": row.get("response", ""),
+                        "passed": row.get("passed"),
+                        "checks": row.get("checks", []),
+                        "error": row.get("error"),
+                        "latency_ms": row.get("latency_ms"),
+                    },
+                }
+                for variant_name, (variant, row) in zip(item["variant_names"], answer_rows)
+            ],
+        })
+        return result
+
+    def append_manual_reviews(report: str, evaluation: dict[str, Any]) -> str:
+        reviews = [
+            item for item in review_queue.list_for_evaluation(evaluation["id"])
+            if item.get("status") == "done"
+        ]
+        if not reviews:
+            return report
+        rows = "".join(
+            "<tr>"
+            f"<td>{html.escape(item['case_id'])}</td>"
+            f"<td>{html.escape('平局' if item['winner'] == 'tie' else item['winner'])}</td>"
+            f"<td>{html.escape('、'.join(item['variant_names']))}</td>"
+            f"<td><pre>{html.escape(item.get('note', ''))}</pre></td>"
+            "</tr>"
+            for item in reviews
+        )
+        section = (
+            "<section><h2>人工复核结论</h2><table><thead><tr>"
+            "<th>样本</th><th>最终选择</th><th>比较版本</th><th>备注</th>"
+            f"</tr></thead><tbody>{rows}</tbody></table></section>"
+        )
+        return report.replace("</body>", f"{section}</body>")
 
     def save_model_value_prices(evaluation: dict[str, Any], prices: dict[str, Any]) -> None:
         evaluation["model_value_map"] = {"prices": prices}
@@ -371,7 +460,21 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
             path = unquote(parsed.path)
-            if path == "/api/answer-variation/models":
+            raw_path = parsed.path
+            if raw_path == "/api/review-queue":
+                items = [review_queue_item_data(item) for item in review_queue.list_all()]
+                self._json(200, {"items": items})
+            elif raw_path.startswith("/api/review-queue/evaluations/"):
+                evaluation_id = unquote(raw_path.removeprefix("/api/review-queue/evaluations/").strip("/"))
+                if runner.get_evaluation(evaluation_id) is None:
+                    self._json(404, {"error": "找不到这份评测结果"})
+                else:
+                    items = [
+                        review_queue_item_data(item)
+                        for item in review_queue.list_for_evaluation(evaluation_id)
+                    ]
+                    self._json(200, {"items": items})
+            elif path == "/api/answer-variation/models":
                 from .providers import Provider
 
                 provider = config["provider"]
@@ -797,6 +900,7 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     variants = query.get("variant")
                     try:
                         report = render_shareable_report(evaluation_with_cost_report(evaluation), variants)
+                        report = append_manual_reviews(report, evaluation)
                     except ValueError as error:
                         self._json(400, {"error": str(error)})
                     else:
@@ -830,7 +934,46 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                 self._json(404, {"error": "Not found"})
 
         def do_POST(self) -> None:
-            path = unquote(urlparse(self.path).path)
+            parsed = urlparse(self.path)
+            path = unquote(parsed.path)
+            raw_path = parsed.path
+            review_queue_prefix = "/api/review-queue/evaluations/"
+            if raw_path.startswith(review_queue_prefix):
+                route = raw_path.removeprefix(review_queue_prefix)
+                evaluation_part, separator, encoded_case_id = route.partition("/cases/")
+                if not separator or not evaluation_part or not encoded_case_id or "/" in encoded_case_id:
+                    self._json(404, {"error": "找不到复核队列接口"})
+                    return
+                evaluation_id = unquote(evaluation_part)
+                case_id = unquote(encoded_case_id)
+                if runner.get_evaluation(evaluation_id) is None:
+                    self._json(404, {"error": "找不到这份评测结果"})
+                    return
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if not isinstance(payload, dict):
+                        raise ValueError("复核队列内容必须是 JSON 对象")
+                    names = payload.get("variant_names")
+                    if (not isinstance(names, list) or len(names) != 2
+                            or any(not isinstance(name, str) for name in names)):
+                        raise ValueError("请指定两个答案版本")
+                    names = [name.strip() for name in names]
+                    candidate = review_queue_item_data({
+                        "evaluation_id": evaluation_id,
+                        "case_id": case_id,
+                        "variant_names": names,
+                    })
+                    if not candidate.get("available"):
+                        raise ValueError(candidate.get("error", "找不到要复核的样本"))
+                    item = review_queue.add(evaluation_id, case_id, names, payload.get("note", ""))
+                    self._json(201, review_queue_item_data(item))
+                except json.JSONDecodeError:
+                    self._json(400, {"error": "JSON 格式有误，请检查请求内容"})
+                except (ValueError, KeyError, TypeError) as error:
+                    self._json(400, {"error": str(error)})
+                except OSError:
+                    self._json(500, {"error": "复核队列保存失败，请重试"})
+                return
             calibration_prefix = "/api/judge-calibration/evaluations/"
             if path.startswith(calibration_prefix):
                 evaluation_id = path.removeprefix(calibration_prefix).strip("/")
@@ -1224,7 +1367,36 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                 self._json(400, {"error": str(error)})
 
         def do_PUT(self) -> None:
-            path = unquote(urlparse(self.path).path)
+            parsed = urlparse(self.path)
+            path = unquote(parsed.path)
+            raw_path = parsed.path
+            review_queue_prefix = "/api/review-queue/evaluations/"
+            if raw_path.startswith(review_queue_prefix):
+                route = raw_path.removeprefix(review_queue_prefix)
+                evaluation_part, separator, encoded_case_id = route.partition("/cases/")
+                if not separator or not evaluation_part or not encoded_case_id or "/" in encoded_case_id:
+                    self._json(404, {"error": "找不到复核队列接口"})
+                    return
+                evaluation_id = unquote(evaluation_part)
+                case_id = unquote(encoded_case_id)
+                if runner.get_evaluation(evaluation_id) is None:
+                    self._json(404, {"error": "找不到这份评测结果"})
+                    return
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if not isinstance(payload, dict):
+                        raise ValueError("复核结论必须是 JSON 对象")
+                    item = review_queue.complete(
+                        evaluation_id, case_id, payload.get("winner"), payload.get("note"),
+                    )
+                    self._json(200, review_queue_item_data(item))
+                except json.JSONDecodeError:
+                    self._json(400, {"error": "JSON 格式有误，请检查请求内容"})
+                except (ValueError, KeyError, TypeError) as error:
+                    self._json(400, {"error": str(error)})
+                except OSError:
+                    self._json(500, {"error": "复核结论保存失败，请重试"})
+                return
             price_suffix = "/model-value-map/prices"
             if path.startswith("/api/evaluations/") and path.endswith(price_suffix):
                 evaluation_id = path[len("/api/evaluations/"):-len(price_suffix)].strip("/")

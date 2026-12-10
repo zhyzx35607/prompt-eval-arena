@@ -1,5 +1,5 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { config: {}, cases: [], templates: [], evaluations: [], baselines: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, errorBuckets: null, costReport: null, reviewQueueVariants: [], reviewQueueSaving: false, promptRevision: { evaluationId: '', revisions: [], selectedCaseIds: new Set(), activeRevisionId: '', defaultRevisionId: '' }, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', datasetSource: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
+const state = { config: {}, cases: [], templates: [], evaluations: [], baselines: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, scorecard: null, scorecardDimension: '', scorecardRequest: 0, errorBuckets: null, costReport: null, reviewQueueVariants: [], reviewQueueSaving: false, promptRevision: { evaluationId: '', revisions: [], selectedCaseIds: new Set(), activeRevisionId: '', defaultRevisionId: '' }, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', datasetSource: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
 const draftKey = 'prompt-arena-variants-v1';
 const conversationDraftKey = 'prompt-arena-conversation-variants-v1';
 const sweepDraftKey = 'prompt-arena-sweep-v1';
@@ -185,15 +185,145 @@ function renderSavedEvaluations() {
   }).join('')}`;
 }
 
-async function openEvaluation(evaluationId, caseId = '') {
+function scorecardCalibrationLink(evaluationId, variantName, caseId) {
+  const query = new URLSearchParams({ evaluation_id: evaluationId, variant_name: variantName, case_id: caseId });
+  return `/judge-calibration.html?${query}`;
+}
+
+function scorecardReturnLink(evaluationId, variantName, caseId) {
+  const params = new URLSearchParams({ evaluation: evaluationId, variant_name: variantName, case_id: caseId });
+  return `/#${params}`;
+}
+
+function renderScorecard(data) {
+  const host = $('#scorecard-content');
+  if (!data) {
+    host.innerHTML = '<p class="scorecard-empty">暂无可汇总的样本评分。</p>';
+    return;
+  }
+  const overall = data.overall || {};
+  const dimensions = Array.isArray(data.dimensions) ? data.dimensions : [];
+  const samples = Array.isArray(data.samples) ? data.samples : [];
+  if (!dimensions.some((item) => item.name === state.scorecardDimension)) {
+    state.scorecardDimension = dimensions[0]?.name || '';
+  }
+  const selectedDimension = dimensions.find((item) => item.name === state.scorecardDimension);
+  const percent = (value) => `${(Number(value || 0) * 100).toFixed(1)}%`;
+  const dimensionCards = dimensions.map((dimension) => `
+    <button class="scorecard-dimension" type="button" data-scorecard-dimension="${escapeHTML(dimension.name)}" aria-pressed="${dimension.name === state.scorecardDimension}">
+      <span class="scorecard-dimension-head"><strong>${escapeHTML(dimension.name)}</strong><span>${dimension.sample_count} 个样本</span></span>
+      <span class="scorecard-meter" role="img" aria-label="得分 ${dimension.score} 分，共 100 分"><span style="width:${Math.max(0, Math.min(100, Number(dimension.score) || 0))}%"></span></span>
+      <span class="scorecard-dimension-meta"><strong>${dimension.score} 分</strong><span>通过 ${percent(dimension.pass_rate)} · ${dimension.passed_samples} 通过 · ${dimension.failed_samples} 失败</span></span>
+      <span class="scorecard-dimension-meta"><span>${dimension.reviewed_samples} 个样本含人工结论</span><span>查看样本 ›</span></span>
+    </button>`).join('');
+  const dimensionSamples = selectedDimension
+    ? samples.filter((sample) => (sample.tags || []).includes(selectedDimension.name))
+    : [];
+  const sampleRows = dimensionSamples.map((sample) => {
+    const failedChecks = (sample.failed_checks || []).map((check) => {
+      const criterion = check.criterion || {};
+      return criterion.description || criterion.name || criterion.prompt || criterion.type || `评分项 ${Number(check.check_index) + 1}`;
+    });
+    const reviewHref = scorecardCalibrationLink(data.evaluation_id, data.variant_name, sample.case_id);
+    return `<article class="scorecard-sample" data-passed="${sample.passed}">
+      <div class="scorecard-sample-copy"><strong>${escapeHTML(sample.case_id)}</strong><span>${sample.score} 分 · ${sample.passed ? '通过' : '未通过'}${sample.reviewed_check_count ? ` · 已人工复核 ${sample.reviewed_check_count} 项` : ''}</span>
+        ${failedChecks.length ? `<small>未通过：${failedChecks.map(escapeHTML).join('、')}</small>` : sample.error ? `<small>运行错误：${escapeHTML(sample.error)}</small>` : ''}
+      </div>
+      <div class="scorecard-sample-actions"><button class="text-button scorecard-inspect" type="button" data-case-id="${escapeHTML(sample.case_id)}">查看回答</button><a class="text-button" href="${escapeHTML(reviewHref)}">人工复核</a></div>
+    </article>`;
+  }).join('');
+  const representative = selectedDimension?.representative_failures || [];
+  const representativeIds = new Set(representative.map((sample) => sample.case_id));
+  host.innerHTML = `
+    <div class="scorecard-overview">
+      <div class="scorecard-total"><span>综合得分</span><strong>${overall.score ?? 0}<small> / 100</small></strong><span>${percent(overall.pass_rate)} 通过率</span></div>
+      <div class="scorecard-stat"><strong>${overall.sample_count ?? 0}</strong><span>评测样本</span></div>
+      <div class="scorecard-stat"><strong>${overall.passed_samples ?? 0} / ${overall.failed_samples ?? 0}</strong><span>通过 / 未通过</span></div>
+      <div class="scorecard-stat"><strong>${overall.reviewed_samples ?? 0}</strong><span>已人工复核样本</span></div>
+    </div>
+    ${dimensions.length ? `<div class="scorecard-dimensions" aria-label="能力维度">${dimensionCards}</div>` : '<p class="scorecard-empty">样本尚无标签，无法汇总能力维度。</p>'}
+    ${selectedDimension ? `<section class="scorecard-sample-section" aria-label="${escapeHTML(selectedDimension.name)}维度样本">
+      <div class="scorecard-sample-heading"><div><h4>${escapeHTML(selectedDimension.name)} · ${selectedDimension.sample_count} 个样本</h4><p>${representative.length ? `代表性失败项 ${representative.length} 个` : '当前维度没有失败样本'}</p></div><a href="${escapeHTML(scorecardReturnLink(data.evaluation_id, data.variant_name, representative[0]?.case_id || dimensionSamples[0]?.case_id || ''))}" class="text-button">复制当前维度入口</a></div>
+      ${sampleRows ? `<div class="scorecard-samples">${dimensionSamples.map((sample) => {
+        if (!representativeIds.has(sample.case_id)) return sampleRows.includes(`data-case-id="${escapeHTML(sample.case_id)}"`) ? '' : '';
+        return '';
+      }).join('')}${renderScorecardSamples(dimensionSamples, representativeIds, data)}</div>` : '<p class="scorecard-empty">此维度没有关联样本。</p>'}
+    </section>` : ''}`;
+  host.querySelectorAll('[data-scorecard-dimension]').forEach((button) => button.addEventListener('click', () => {
+    state.scorecardDimension = button.dataset.scorecardDimension;
+    renderScorecard(state.scorecard);
+  }));
+  host.querySelectorAll('.scorecard-inspect').forEach((button) => button.addEventListener('click', () => inspectScorecardSample(button.dataset.caseId)));
+}
+
+function renderScorecardSamples(samples, representativeIds, data) {
+  return samples.map((sample) => {
+    const failedChecks = (sample.failed_checks || []).map((check) => {
+      const criterion = check.criterion || {};
+      return criterion.description || criterion.name || criterion.prompt || criterion.type || `评分项 ${Number(check.check_index) + 1}`;
+    });
+    const reviewHref = scorecardCalibrationLink(data.evaluation_id, data.variant_name, sample.case_id);
+    return `<article class="scorecard-sample" data-passed="${sample.passed}">
+      <div class="scorecard-sample-copy"><strong>${escapeHTML(sample.case_id)}${representativeIds.has(sample.case_id) ? ' · 代表性失败' : ''}</strong><span>${sample.score} 分 · ${sample.passed ? '通过' : '未通过'}${sample.reviewed_check_count ? ` · 已人工复核 ${sample.reviewed_check_count} 项` : ''}</span>
+        ${failedChecks.length ? `<small>未通过：${failedChecks.map(escapeHTML).join('、')}</small>` : sample.error ? `<small>运行错误：${escapeHTML(sample.error)}</small>` : ''}
+      </div>
+      <div class="scorecard-sample-actions"><button class="text-button scorecard-inspect" type="button" data-case-id="${escapeHTML(sample.case_id)}">查看回答</button><a class="text-button" href="${escapeHTML(reviewHref)}">人工复核</a></div>
+    </article>`;
+  }).join('');
+}
+
+function inspectScorecardSample(caseId) {
+  if (!state.result || !caseId) return;
+  if ($('#inspect-failures').checked) $('#inspect-failures').checked = false;
+  renderInspectCases();
+  if ([...$('#inspect-case').options].some((option) => option.value === caseId)) {
+    $('#inspect-case').value = caseId;
+    renderAnswers();
+  }
+  const params = new URLSearchParams({ evaluation: state.result.id, variant_name: $('#scorecard-variant').value, case_id: caseId });
+  history.replaceState({}, '', `${location.pathname}${location.search}#${params}`);
+  $('#answer-grid').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+async function loadExperimentScorecard(evaluationId, preferredVariant = '') {
+  const select = $('#scorecard-variant');
+  const variants = state.result?.variants || [];
+  const requestedVariant = preferredVariant && variants.some((variant) => variant.name === preferredVariant)
+    ? preferredVariant : select.value && variants.some((variant) => variant.name === select.value) ? select.value : variants[0]?.name || '';
+  select.innerHTML = variants.map((variant) => `<option value="${escapeHTML(variant.name)}">${escapeHTML(variant.name || '未命名版本')}</option>`).join('');
+  select.disabled = variants.length === 0;
+  select.value = requestedVariant;
+  const requestId = ++state.scorecardRequest;
+  if (!requestedVariant) {
+    state.scorecard = null;
+    renderScorecard(null);
+    return;
+  }
+  $('#scorecard-content').innerHTML = '<p class="loading-line">正在汇总样本评分…</p>';
+  try {
+    const data = await api(`/api/experiment-scorecards/evaluations/${encodeURIComponent(evaluationId)}?variant_name=${encodeURIComponent(requestedVariant)}`);
+    if (requestId !== state.scorecardRequest || state.result?.id !== evaluationId) return;
+    state.scorecard = data;
+    renderScorecard(data);
+  } catch (error) {
+    if (requestId !== state.scorecardRequest) return;
+    state.scorecard = null;
+    $('#scorecard-content').innerHTML = `<p class="scorecard-error">无法载入得分卡：${escapeHTML(error.message)}</p>`;
+  }
+}
+
+async function openEvaluation(evaluationId, caseId = '', variantName = '') {
   if (!evaluationId) return;
   $('#setup-error').hidden = true;
   try {
     const result = await api(`/api/evaluations/${encodeURIComponent(evaluationId)}`);
     renderResult(result);
+    if (variantName) await loadExperimentScorecard(result.id, variantName);
     if (caseId && [...$('#inspect-case').options].some((option) => option.value === caseId)) {
       $('#inspect-case').value = caseId;
       renderAnswers();
+      const params = new URLSearchParams({ evaluation: result.id, ...(variantName ? { variant_name: variantName } : {}), case_id: caseId });
+      history.replaceState({}, '', `${location.pathname}${location.search}#${params}`);
     }
     if (state.activeBaseline && result.id !== baselineSourceEvaluationId(state.activeBaseline)) {
       await loadBaselineComparison(result.id);

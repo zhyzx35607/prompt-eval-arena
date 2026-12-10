@@ -17,6 +17,8 @@ jobs:
           python-version: "3.11"
       - name: 设置 uv 虚拟环境路径
         run: echo "UV_PROJECT_ENVIRONMENT=${RUNNER_TEMP}/venv" >> "${GITHUB_ENV}"
+      - name: 编译检查
+        run: uv run python -m compileall -q src/prompt_eval_arena src/prompt_arena
       - run: uv run --with pytest pytest -q
       - run: uv build
       - run: uv run --with playwright python -m playwright install --with-deps chromium

@@ -34,6 +34,7 @@ from prompt_eval_arena.failure_workbench import (
     save_dataset,
 )
 from prompt_eval_arena.cost_report import aggregate_evaluation, validate_prices
+from prompt_eval_arena.experiment_scorecard import build_scorecard
 from prompt_eval_arena.model_value_map import export_csv, filter_candidates
 from prompt_eval_arena.multiturn_cases import (
     list_cases as list_multiturn_cases,
@@ -704,6 +705,23 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     self._json(404, {"error": "找不到提示词改写结果"})
             elif path == "/api/evaluations":
                 self._json(200, runner.list_evaluations())
+            elif path.startswith("/api/experiment-scorecards/evaluations/"):
+                evaluation_id = path.removeprefix("/api/experiment-scorecards/evaluations/").strip("/")
+                evaluation = runner.get_evaluation(evaluation_id)
+                if evaluation is None:
+                    self._json(404, {"error": "找不到这份评测结果"})
+                    return
+                query = parse_qs(parsed.query, keep_blank_values=True)
+                variant_name = query.get("variant_name", [None])[-1] or None
+                try:
+                    scorecard = build_scorecard(
+                        evaluation,
+                        judge_calibration.list_ratings(evaluation_id),
+                        variant_name=variant_name,
+                    )
+                    self._json(200, scorecard)
+                except ValueError as error:
+                    self._json(400, {"error": str(error)})
             elif path == "/api/judge-calibration/evaluations":
                 summaries = []
                 for evaluation in runner.list_saved_evaluations():

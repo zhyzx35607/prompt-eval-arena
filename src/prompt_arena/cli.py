@@ -245,7 +245,7 @@ def _model_value_map(args: argparse.Namespace) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = ChineseArgumentParser(prog="prompt-arena", description="使用自己的样例比较提示词版本")
+    parser = ChineseArgumentParser(prog="prompt-eval-arena", description="使用自己的评测样本比较提示词版本")
     commands = parser.add_subparsers(dest="command", required=True)
 
     serve_parser = commands.add_parser("serve", help="启动浏览器工作台（包含答案盲评和模型选型）")
@@ -265,7 +265,7 @@ def build_parser() -> argparse.ArgumentParser:
     run_parser.add_argument("--template", action="append", help="要运行的模板名称；可重复指定（默认运行全部）")
     run_parser.add_argument("--case-id", action="append", help="要包含的题目编号；可重复指定")
     run_parser.add_argument("--tag", action="append", help="只运行带有指定标签的题目；可重复指定")
-    run_parser.add_argument("--tag-match", choices=("any", "all"), default="any", help="多个标签按任一匹配或全部匹配")
+    run_parser.add_argument("--tag-match", choices=("any", "all"), default="any", help="多个标签的匹配方式：任一标签或全部标签")
 
     baseline_parser = commands.add_parser("baseline", help="比较已保存评测并检查版本回归")
     baseline_commands = baseline_parser.add_subparsers(dest="baseline_command", required=True)

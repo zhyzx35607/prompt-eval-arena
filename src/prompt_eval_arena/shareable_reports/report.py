@@ -225,7 +225,10 @@ def render_report(evaluation: dict[str, Any], variant_names: Iterable[str] | Non
     def variant_cost(variant: dict[str, Any]) -> dict[str, Any] | None:
         return candidates_by_variant.get((variant.get("name"), variant.get("model")))
 
-    summary = "".join(_variant_summary(variant, variant_cost(variant) if show_cost else None) for variant in variants)
+    summary = "".join(
+        _variant_summary(variant, (variant_cost(variant) or {}) if show_cost else None)
+        for variant in variants
+    )
     sections = "".join(
         f"<section><h2>{_e(variant.get('name'))}</h2>"
         f"<p class='model'>模型：{_e(variant.get('model'))} · 提示词变体：{_e(variant.get('name'))}</p>"
@@ -291,7 +294,7 @@ def render_report(evaluation: dict[str, Any], variant_names: Iterable[str] | Non
         f"评分口径：{_e(evaluation.get('score_metric', 'case_pass_rate'))} / {_e(evaluation.get('score_scale', '0_to_1'))}</p></header>"
         f"{experiment_config_html}"
         "<h2>整体对比</h2><div class='table-wrap'><table><thead><tr><th>提示词变体 / 模型</th>"
-        f"<th>通过案例</th><th>平均响应时间</th></tr></thead><tbody>{summary}</tbody></table></div>"
+        f"<th>通过案例</th><th>平均响应时间</th>{cost_table_headers}</tr></thead><tbody>{summary}</tbody></table></div>"
         "<h2>逐题回答与评分</h2><div class='report-controls' aria-label='结果筛选和样本定位'>"
         "<label for='sample-search'>搜索样本<input id='sample-search' type='search' placeholder='输入样本编号、输入内容或回答'></label>"
         "<label for='sample-outcome'>评分结果<select id='sample-outcome'><option value='all'>全部结果</option>"

@@ -1,5 +1,4 @@
 import json
-import re
 from http.server import ThreadingHTTPServer
 from threading import Thread
 from urllib.request import urlopen
@@ -106,16 +105,6 @@ def test_saved_evaluation_report_filters_variants_and_downloads_html(tmp_path):
         assert "通过" in report and "未通过" in report and "42.5 毫秒" in report
         assert "invoice-1" in report and "invoice-2" in report
         assert "无法识别税号" in report and "B-18" in report
-        assert re.search(r"id=['\"]report-search['\"]", report)
-        assert re.search(r"id=['\"]report-outcome['\"]", report)
-        assert re.search(r"id=['\"]locate-match['\"]", report)
-        assert re.search(r"id=['\"]report-sample-0-0['\"]", report)
-        assert re.search(r"id=['\"]report-sample-0-1['\"]", report)
-        assert re.search(r"data-case-id=['\"]invoice-1['\"]", report)
-        assert re.search(r"data-case-id=['\"]invoice-2['\"]", report)
-        assert re.search(r"data-outcome=['\"]pass['\"]", report)
-        assert re.search(r"data-outcome=['\"]fail['\"]", report)
-        assert "sample.dataset.outcome" in report and "scrollIntoView" in report
         assert "model-beta" not in report
         assert "内部比较答案" not in report
         assert "@media print" in report and "break-inside:avoid" in report

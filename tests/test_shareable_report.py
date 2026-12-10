@@ -31,4 +31,10 @@ def test_report_redacts_credentials_and_renders_usage_and_costs():
     assert "sk-proj-abcdefghijklmnop" not in report
     assert "Authorization: [已隐藏]" in report and "Bearer [已隐藏]" in report
     assert "1,200 / 300" in report and "$2 / $8" in report and "$0.0048" in report
+    assert (
+        "<th>提示词变体 / 模型</th><th>通过案例</th><th>平均响应时间</th>"
+        "<th>输入 / 输出令牌</th><th>输入 / 输出单价（美元 / 百万令牌）</th>"
+        "<th>估算费用（美元）</th>"
+    ) in report
+    assert report.count("<th>") == 7 and report.count("<td>") == 5
     assert "输入 1,000 / 输出 200" in report and "$0.0036" in report

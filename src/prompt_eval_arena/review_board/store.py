@@ -12,6 +12,7 @@ from typing import Any
 
 
 REVIEW_STATUSES = {"pending", "review", "done"}
+PREFERENCE_CHOICES = {"a", "b", "tie"}
 _EVALUATION_ID = re.compile(r"[a-f0-9-]{36}\Z")
 _SPREADSHEET_FORMULA = re.compile(r"^[\s\ufeff]*[=+\-@]")
 
@@ -45,7 +46,7 @@ class ReviewBoardStore:
             raise ValueError("备注必须是文本")
 
         with self._lock:
-            saved = {"evaluation_id": evaluation_id, "reviews": {}}
+            saved = {"evaluation_id": evaluation_id, "reviews": {}, "preferences": {}}
             if path.exists():
                 saved = self._read(path, evaluation_id)
             review = {
@@ -56,6 +57,44 @@ class ReviewBoardStore:
             saved["reviews"][case_id] = review
             self._write(path, saved)
             return {"case_id": case_id, **review}
+
+    def list_preferences(self, evaluation_id: str) -> list[dict[str, Any]]:
+        """Return saved A/B/tie choices, ordered by case id."""
+        path = self._path(evaluation_id)
+        with self._lock:
+            if not path.is_file():
+                return []
+            saved = self._read(path, evaluation_id)
+            return [
+                {"case_id": case_id, **preference}
+                for case_id, preference in sorted(saved["preferences"].items())
+            ]
+
+    def preference_summary(self, evaluation_id: str) -> dict[str, int]:
+        counts = {"a": 0, "b": 0, "tie": 0}
+        for preference in self.list_preferences(evaluation_id):
+            counts[preference["choice"]] += 1
+        return {**counts, "total": sum(counts.values())}
+
+    def save_preference(self, evaluation_id: str, case_id: str, choice: str) -> dict[str, Any]:
+        """Create or update a case preference without changing the evaluation."""
+        path = self._path(evaluation_id)
+        if not isinstance(case_id, str) or not case_id.strip():
+            raise ValueError("请选择要审阅的样本")
+        if not isinstance(choice, str) or choice not in PREFERENCE_CHOICES:
+            raise ValueError("人工偏好必须选择 A 更好、B 更好或持平")
+
+        with self._lock:
+            saved = {"evaluation_id": evaluation_id, "reviews": {}, "preferences": {}}
+            if path.exists():
+                saved = self._read(path, evaluation_id)
+            preference = {
+                "choice": choice,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            }
+            saved["preferences"][case_id] = preference
+            self._write(path, saved)
+            return {"case_id": case_id, **preference}
 
     @staticmethod
     def _read(path: Path, evaluation_id: str) -> dict[str, Any]:
@@ -73,6 +112,14 @@ class ReviewBoardStore:
                     or review.get("status") not in REVIEW_STATUSES
                     or not isinstance(review.get("notes"), str)):
                 raise ValueError("复核记录格式无效，未覆盖现有数据；请先恢复文件后重试")
+        preferences = saved.setdefault("preferences", {})
+        if not isinstance(preferences, dict):
+            raise ValueError("人工偏好记录格式无效，未覆盖现有数据；请先恢复文件后重试")
+        for case_id, preference in preferences.items():
+            if (not isinstance(case_id, str) or not case_id.strip() or not isinstance(preference, dict)
+                    or not isinstance(preference.get("choice"), str)
+                    or preference.get("choice") not in PREFERENCE_CHOICES):
+                raise ValueError("人工偏好记录格式无效，未覆盖现有数据；请先恢复文件后重试")
         return saved
 
     def _path(self, evaluation_id: str) -> Path:
@@ -175,4 +222,4 @@ def _safe_csv_value(value: Any) -> Any:
     return value
 
 
-__all__ = ["REVIEW_STATUSES", "ReviewBoardStore", "export_csv"]
+__all__ = ["PREFERENCE_CHOICES", "REVIEW_STATUSES", "ReviewBoardStore", "export_csv"]

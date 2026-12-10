@@ -45,8 +45,8 @@ def main() -> None:
     parser.add_argument("--model", default="", help="服务支持的模型名称，默认使用 OPENAI_MODEL")
     parser.add_argument("--cli-python", type=Path, default=Path(sys.executable), help="运行评测服务 CLI 的 Python，可与浏览器烟测环境分开")
     args = parser.parse_args()
-    if args.case_count < 2:
-        parser.error("案例数至少为 2")
+    if args.case_count < 3:
+        parser.error("案例数至少为 3，才能完成 A、B 和持平三种偏好选择")
     if not os.environ.get("OPENAI_API_KEY"):
         parser.error("需要先设置 OPENAI_API_KEY")
     try:
@@ -148,18 +148,41 @@ def main() -> None:
                     page.locator("#review-score-filter").select_option("all")
                     expect(page.locator("#review-case-list [data-case-id]")).to_have_count(len(cases))
 
-                    reviewed_case = cases[0]["id"]
-                    page.locator(f'#review-case-list [data-case-id="{reviewed_case}"]').click()
-                    note = "复核发票日期与应付金额。"
-                    page.locator("#review-status").select_option("review")
-                    page.locator("#review-notes").fill(note)
-                    page.locator("#save-review").click()
-                    expect(page.locator("#review-message")).to_contain_text("保存")
+                    expect(page.locator("#review-detail .review-context-block")).to_have_count(2)
+                    expect(page.locator("#review-detail .review-answer-card")).to_have_count(2)
+                    expect(page.locator("#review-detail .review-answer-body").nth(0)).not_to_be_empty()
+                    expect(page.locator("#review-detail .review-answer-body").nth(1)).not_to_be_empty()
+                    expect(page.locator("#review-detail .review-answer-score")).to_have_count(2)
+
+                    preference_choices = ("a", "b", "tie")
+                    preference_case_ids = {}
+                    recorded_choices = []
+                    for index, choice in enumerate(preference_choices):
+                        selected_case = page.locator("#review-detail .review-sample h2").inner_text()
+                        preference_case_ids[choice] = selected_case
+                        page.locator(f'[data-preference="{choice}"]').click()
+                        expect(page.locator("#review-message")).to_contain_text("已记录")
+                        recorded_choices.append(choice)
+                        expected_counts = {name: recorded_choices.count(name) for name in ("a", "b", "tie")}
+                        for key, expected_count in expected_counts.items():
+                            expect(page.locator(f"#preference-{key}-count")).to_have_text(str(expected_count))
+                        expect(page.locator("#preference-pending-count")).to_have_text(str(len(cases) - index - 1))
+                        if index < len(preference_choices) - 1:
+                            next_case = page.locator("#review-detail .review-sample h2").inner_text()
+                            if next_case == selected_case:
+                                raise AssertionError("记录偏好后没有自动打开下一条待选样本")
 
                     page.reload(wait_until="networkidle")
-                    page.locator(f'#review-case-list [data-case-id="{reviewed_case}"]').click()
-                    expect(page.locator("#review-status")).to_have_value("review")
-                    expect(page.locator("#review-notes")).to_have_value(note)
+                    for key, expected_count in {"a": 1, "b": 1, "tie": 1}.items():
+                        expect(page.locator(f"#preference-{key}-count")).to_have_text(str(expected_count))
+                    expect(page.locator("#preference-pending-count")).to_have_text(str(len(cases) - 3))
+                    with urlopen(f"{base_url}/api/review-board/evaluations/{evaluation_id}") as response:
+                        saved_review = json.loads(response.read())
+                    saved_preferences = {item["case_id"]: item["choice"] for item in saved_review["preferences"]}
+                    if any(saved_preferences.get(case_id) != choice for choice, case_id in preference_case_ids.items()):
+                        raise AssertionError("刷新后服务端未保留三条人工偏好")
+                    if saved_review["preference_summary"] != {"a": 1, "b": 1, "tie": 1, "total": 3}:
+                        raise AssertionError("服务端人工偏好汇总与页面统计不一致")
 
                     export_path = run_dir / "review-board.csv"
                     with page.expect_download() as download_info:
@@ -184,16 +207,13 @@ def main() -> None:
                 raise AssertionError("CSV 未包含两个提示词版本的回答、得分与分差")
             if any(not row.get(column, "").strip() for row in rows for column in answer_columns):
                 raise AssertionError("CSV 存在空的模型回答")
-            reviewed_row = next(row for row in rows if row["样本编号"] == reviewed_case)
-            if reviewed_row["复核状态"] != "复核中" or reviewed_row["人工备注"] != note:
-                raise AssertionError("CSV 未包含已保存的复核状态和备注")
             if any(row.get(column, "") == "" for row in rows for column in score_columns + delta_columns):
                 raise AssertionError("CSV 存在缺失的评分或分差")
             print(json.dumps({
                 "evaluation_id": evaluation_id,
                 "model": result["model"],
                 "case_count": len(cases),
-                "reviewed_case_id": reviewed_case,
+                "preference_choices": preference_case_ids,
                 "csv_path": str(export_path),
                 "csv_rows_verified": len(rows),
             }, ensure_ascii=False, indent=2))

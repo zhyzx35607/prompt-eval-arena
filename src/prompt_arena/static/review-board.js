@@ -2,8 +2,10 @@ const $ = (selector, root = document) => root.querySelector(selector);
 const reviewState = {
   evaluation: null,
   reviews: new Map(),
+  preferences: new Map(),
   cases: [],
   selectedCaseId: '',
+  savingPreference: false,
 };
 
 const statusLabels = { pending: '待复核', review: '复核中', done: '已复核' };
@@ -43,6 +45,23 @@ function setMessage(message, tone = '') {
 
 function reviewFor(caseId) {
   return reviewState.reviews.get(caseId) || { status: 'pending', notes: '' };
+}
+
+function preferenceFor(caseId) {
+  return reviewState.preferences.get(caseId)?.choice || null;
+}
+
+function renderPreferenceSummary() {
+  const counts = { a: 0, b: 0, tie: 0, pending: 0 };
+  reviewState.cases.forEach(({ caseId }) => {
+    const preference = preferenceFor(caseId);
+    if (Object.hasOwn(counts, preference)) counts[preference] += 1;
+    else counts.pending += 1;
+  });
+  $('#preference-a-count').textContent = counts.a;
+  $('#preference-b-count').textContent = counts.b;
+  $('#preference-tie-count').textContent = counts.tie;
+  $('#preference-pending-count').textContent = counts.pending;
 }
 
 function rowScore(row) {
@@ -94,12 +113,14 @@ function renderCaseList() {
   }
   $('#review-case-list').innerHTML = visible.map((item) => {
     const review = reviewFor(item.caseId);
+    const preference = preferenceFor(item.caseId);
     const preview = item.variants.find(({ row }) => row.input != null)?.row.input;
     const spread = scoreSpread(item);
     const points = spread == null ? null : Math.round(spread * 100);
     const scoreSummary = spread == null ? '可评分版本不足' : spread ? `版本分差 ${points || '<1'} 分` : '版本评分一致';
+    const badge = preference ? ({ a: 'A 更好', b: 'B 更好', tie: '持平' }[preference]) : statusLabels[review.status];
     return `<button class="review-case-option" type="button" data-case-id="${escapeHTML(item.caseId)}" aria-current="${item.caseId === reviewState.selectedCaseId}">
-      <span class="review-case-option-head"><strong>${escapeHTML(item.caseId)}</strong><span class="review-status-badge" data-status="${review.status}">${statusLabels[review.status]}</span></span>
+      <span class="review-case-option-head"><strong>${escapeHTML(item.caseId)}</strong><span class="review-status-badge" data-status="${preference ? 'done' : review.status}">${badge}</span></span>
       <small>${escapeHTML(casePreview(preview))}</small>
       <span class="review-case-score-gap" data-different="${spread > 0}">${scoreSummary}</span>
     </button>`;
@@ -124,9 +145,10 @@ function renderAnswer(item, index, baselineScore) {
   const response = row.error ? '调用失败，未生成回答。' : row.response || '（空回答）';
   const name = variant.name || `版本 ${index + 1}`;
   const model = row.model || variant.model || '未标注模型';
+  const option = index === 0 ? 'A' : index === 1 ? 'B' : `C${index - 1}`;
   return `<article class="review-answer-card">
     <header class="review-answer-head">
-      <div class="review-answer-identity"><strong>${escapeHTML(name)}</strong><span>${escapeHTML(model)}${row.latency_ms != null ? ` · ${escapeHTML(row.latency_ms)} 毫秒` : ''}</span></div>
+      <div class="review-answer-identity"><strong>选项 ${option} · ${escapeHTML(name)}</strong><span>${escapeHTML(model)}${row.latency_ms != null ? ` · ${escapeHTML(row.latency_ms)} 毫秒` : ''}</span></div>
       <div class="review-answer-score" data-result="${result}">${scoreLabel(score)}<span class="review-answer-delta">${deltaLabel(score, baselineScore, index)}</span></div>
     </header>
     ${row.error ? `<div class="review-answer-error">${escapeHTML(row.error)}</div>` : ''}
@@ -145,7 +167,11 @@ function renderDetail() {
   const canonicalRow = selected.variants.find(({ row }) => row.input != null)?.row || selected.variants[0].row;
   const baselineScore = rowScore(selected.variants[0]?.row);
   const review = reviewFor(selected.caseId);
+  const preference = preferenceFor(selected.caseId);
   const updatedAt = review.updated_at ? `上次保存：${new Date(review.updated_at).toLocaleString()}` : '尚未保存复核结论';
+  const selectedIndex = reviewState.cases.findIndex((item) => item.caseId === selected.caseId);
+  const hasNext = selectedIndex >= 0 && selectedIndex < reviewState.cases.length - 1;
+  const preferenceNames = { a: 'A 更好', b: 'B 更好', tie: '持平' };
   $('#review-detail').innerHTML = `<section class="panel review-sample">
     <header class="review-sample-heading"><div><p class="eyebrow">样本详情</p><h2>${escapeHTML(selected.caseId)}</h2></div><span>${selected.variants.length} 个版本</span></header>
     <div class="review-context-grid">
@@ -156,7 +182,14 @@ function renderDetail() {
     <div class="review-answer-grid">${selected.variants.map((item, index) => renderAnswer(item, index, baselineScore)).join('')}</div>
   </section>
   <section class="panel review-annotation">
-    <header class="review-annotation-head"><p class="eyebrow">人工复核</p><h3>记录状态和备注</h3></header>
+    <header class="review-annotation-head"><p class="eyebrow">人工偏好</p><h3>哪一个回答更好？</h3><p class="subtle">选择后会保存本条偏好，并自动打开下一条待选样本。</p></header>
+    <div class="review-preference-actions" role="group" aria-label="选择更好的回答">
+      <button class="preference-button" type="button" data-preference="a" aria-pressed="${preference === 'a'}" ${selected.variants.length < 2 || reviewState.savingPreference ? 'disabled' : ''}>A 更好</button>
+      <button class="preference-button" type="button" data-preference="b" aria-pressed="${preference === 'b'}" ${selected.variants.length < 2 || reviewState.savingPreference ? 'disabled' : ''}>B 更好</button>
+      <button class="preference-button" type="button" data-preference="tie" aria-pressed="${preference === 'tie'}" ${selected.variants.length < 2 || reviewState.savingPreference ? 'disabled' : ''}>持平</button>
+    </div>
+    <div class="review-preference-current">当前选择：${escapeHTML(preferenceNames[preference] || '尚未选择')}</div>
+    ${selected.variants.length < 2 ? '<p class="subtle">这份评测至少需要两个提示词版本才能记录偏好。</p>' : ''}
     <div class="review-fields">
       <label for="review-status">复核状态<select id="review-status">
         <option value="pending" ${review.status === 'pending' ? 'selected' : ''}>待复核</option>
@@ -165,11 +198,13 @@ function renderDetail() {
       </select></label>
       <label for="review-notes">复核备注<textarea id="review-notes" maxlength="4000" placeholder="记录回答差异、问题原因或后续提示词改进建议">${escapeHTML(review.notes)}</textarea></label>
     </div>
-    <div class="review-save-row"><span class="review-updated-at">${escapeHTML(updatedAt)}</span><button class="primary-button" id="save-review" type="button">保存复核记录</button></div>
+    <div class="review-save-row"><span class="review-updated-at">${escapeHTML(updatedAt)}</span><button class="secondary-button" id="save-review" type="button">仅保存备注</button></div>
+    <div class="review-next-row"><button class="text-button" id="previous-review" type="button" ${selectedIndex <= 0 ? 'disabled' : ''}>← 上一条</button><span>第 ${selectedIndex + 1} / ${reviewState.cases.length} 条</span><button class="text-button" id="next-review" type="button" ${!hasNext ? 'disabled' : ''}>下一条 →</button></div>
   </section>`;
 }
 
 function render() {
+  renderPreferenceSummary();
   renderCaseList();
   renderDetail();
 }
@@ -182,6 +217,7 @@ async function loadEvaluation(evaluationId) {
   const data = await api(`/api/review-board/evaluations/${encodeURIComponent(evaluationId)}`);
   reviewState.evaluation = data.evaluation;
   reviewState.reviews = new Map((data.reviews || []).map((item) => [item.case_id, item]));
+  reviewState.preferences = new Map((data.preferences || []).map((item) => [item.case_id, item]));
   reviewState.cases = buildCases(data.evaluation);
   const query = new URLSearchParams(location.search);
   query.set('evaluation_id', evaluationId);
@@ -190,7 +226,7 @@ async function loadEvaluation(evaluationId) {
     reviewState.selectedCaseId = reviewState.cases[0]?.caseId || '';
   }
   render();
-  setMessage(reviewState.cases.length ? `已载入 ${reviewState.cases.length} 个样本。选择样本查看答案并保存复核记录。` : '这份评测没有可审阅的样本。');
+  setMessage(reviewState.cases.length ? `已载入 ${reviewState.cases.length} 个样本。选择 A 更好、B 更好或持平，系统会保存并继续下一条。` : '这份评测没有可审阅的样本。');
 }
 
 async function saveReview() {
@@ -211,6 +247,47 @@ async function saveReview() {
   } catch (error) {
     setMessage(`保存失败：${error.message}`, 'error');
     button.disabled = false;
+  }
+}
+
+function moveToNextPending() {
+  const current = reviewState.cases.findIndex((item) => item.caseId === reviewState.selectedCaseId);
+  let next = -1;
+  for (let offset = 1; offset < reviewState.cases.length; offset += 1) {
+    const index = (current + offset) % reviewState.cases.length;
+    if (!preferenceFor(reviewState.cases[index].caseId)) { next = index; break; }
+  }
+  if (next >= 0) {
+    reviewState.selectedCaseId = reviewState.cases[next].caseId;
+    render();
+    return true;
+  }
+  return false;
+}
+
+async function savePreference(preference) {
+  const caseId = reviewState.selectedCaseId;
+  const evaluation = reviewState.evaluation;
+  if (!caseId || !evaluation || reviewState.savingPreference) return;
+  reviewState.savingPreference = true;
+  renderDetail();
+  setMessage('正在保存人工偏好…');
+  try {
+    const savedPreference = await api(`/api/review-board/evaluations/${encodeURIComponent(evaluation.id)}/preferences/${encodeURIComponent(caseId)}`, {
+      method: 'PUT', body: JSON.stringify({ choice: preference }),
+    });
+    reviewState.preferences.set(caseId, savedPreference);
+    reviewState.savingPreference = false;
+    if (moveToNextPending()) {
+      setMessage(`已记录 ${caseId} 的人工偏好，已打开下一条待选样本。`, 'success');
+    } else {
+      render();
+      setMessage(`已记录 ${caseId} 的人工偏好；所有样本均已选择。`, 'success');
+    }
+  } catch (error) {
+    reviewState.savingPreference = false;
+    renderDetail();
+    setMessage(`保存偏好失败：${error.message}`, 'error');
   }
 }
 
@@ -240,7 +317,17 @@ $('#review-case-list').addEventListener('click', (event) => {
 });
 
 $('#review-detail').addEventListener('click', (event) => {
+  const preferenceButton = event.target.closest('[data-preference]');
+  if (preferenceButton) savePreference(preferenceButton.dataset.preference);
   if (event.target.closest('#save-review')) saveReview();
+  if (event.target.closest('#previous-review')) {
+    const current = reviewState.cases.findIndex((item) => item.caseId === reviewState.selectedCaseId);
+    if (current > 0) { reviewState.selectedCaseId = reviewState.cases[current - 1].caseId; render(); }
+  }
+  if (event.target.closest('#next-review')) {
+    const current = reviewState.cases.findIndex((item) => item.caseId === reviewState.selectedCaseId);
+    if (current >= 0 && current < reviewState.cases.length - 1) { reviewState.selectedCaseId = reviewState.cases[current + 1].caseId; render(); }
+  }
 });
 
 async function loadPage() {

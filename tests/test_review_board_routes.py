@@ -70,9 +70,53 @@ def test_review_board_routes_save_encoded_sample_and_export_csv(tmp_path):
         saved_path = storage / ".review-board" / f"{evaluation_id}.json"
         assert json.loads(saved_path.read_text(encoding="utf-8"))["reviews"][case_id]["notes"] == "核对金额与写法。"
         with urlopen(review_url) as response:
-            reviews = json.loads(response.read())["reviews"]
+            review_result = json.loads(response.read())
+        reviews = review_result["reviews"]
         assert reviews[0]["case_id"] == case_id
         assert reviews[0]["status"] == "review"
+
+        preference_url = f"{review_url}/preferences/{encoded_case_id}"
+        request = Request(
+            preference_url,
+            data=b'{"choice":"a"}',
+            headers={"Content-Type": "application/json"},
+            method="PUT",
+        )
+        with urlopen(request) as response:
+            saved_preference = json.loads(response.read())
+        assert saved_preference["case_id"] == case_id
+        assert saved_preference["choice"] == "a"
+
+        request = Request(
+            preference_url,
+            data=b'{"choice":"tie"}',
+            headers={"Content-Type": "application/json"},
+            method="PUT",
+        )
+        with urlopen(request) as response:
+            assert json.loads(response.read())["choice"] == "tie"
+        with urlopen(review_url) as response:
+            review_result = json.loads(response.read())
+        assert len(review_result["preferences"]) == 1
+        assert review_result["preferences"][0]["case_id"] == case_id
+        assert review_result["preferences"][0]["choice"] == "tie"
+        assert review_result["preferences"][0]["updated_at"]
+        assert review_result["preference_summary"] == {"a": 0, "b": 0, "tie": 1, "total": 1}
+        saved_record = json.loads((storage / ".review-board" / f"{evaluation_id}.json").read_text(encoding="utf-8"))
+        assert saved_record["preferences"][case_id]["choice"] == "tie"
+
+        request = Request(
+            preference_url,
+            data=b'{"choice":"neither"}',
+            method="PUT",
+        )
+        try:
+            urlopen(request)
+        except HTTPError as error:
+            assert error.code == 400
+            assert "人工偏好" in json.loads(error.read())["error"]
+        else:
+            raise AssertionError("无效人工偏好应返回 400")
 
         invalid_json = Request(
             f"{review_url}/reviews/{encoded_case_id}", data=b"{", method="PUT",

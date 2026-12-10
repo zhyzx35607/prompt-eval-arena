@@ -19,7 +19,7 @@
       <div>
         <p class="eyebrow">评测复核</p>
         <h1>并排审阅评测样本</h1>
-        <p class="intro">查看同一批样本在不同提示词和模型下的回答与评分，记录复核结论并导出团队可用的 CSV。</p>
+        <p class="intro">逐条对照同一输入下两个提示词版本的真实回答和自动评分，选出更好的答案后继续下一条。</p>
       </div>
     </section>
 
@@ -42,6 +42,13 @@
     </section>
 
     <p class="review-board-message" id="review-message" role="status" aria-live="polite">正在加载评测样本…</p>
+    <section class="panel review-preference-summary" aria-label="人工偏好统计">
+      <strong>人工偏好</strong>
+      <span><b id="preference-a-count">0</b> 条 A 更好</span>
+      <span><b id="preference-b-count">0</b> 条 B 更好</span>
+      <span><b id="preference-tie-count">0</b> 条持平</span>
+      <span><b id="preference-pending-count">0</b> 条待选择</span>
+    </section>
     <section class="review-board-layout" aria-label="样本和回答审阅">
       <aside class="panel review-case-panel">
         <div class="review-panel-heading"><div><p class="eyebrow">样本列表</p><h2>待复核项目</h2></div><span id="review-case-count" class="review-case-count"></span></div>

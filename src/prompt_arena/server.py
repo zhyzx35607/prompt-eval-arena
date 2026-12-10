@@ -600,10 +600,17 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                 else:
                     try:
                         reviews = review_board.list_reviews(evaluation_id)
+                        preferences = review_board.list_preferences(evaluation_id)
+                        preference_summary = review_board.preference_summary(evaluation_id)
                     except ValueError as error:
                         self._json(400, {"error": str(error)})
                     else:
-                        self._json(200, {"evaluation": evaluation, "reviews": reviews})
+                        self._json(200, {
+                            "evaluation": evaluation,
+                            "reviews": reviews,
+                            "preferences": preferences,
+                            "preference_summary": preference_summary,
+                        })
             elif path == "/api/prompt-sweeps":
                 summaries = []
                 for evaluation in runner.list_saved_evaluations():
@@ -1242,6 +1249,39 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     self._json(500, {"error": "单价保存失败，请重试"})
                 return
             review_prefix = "/api/review-board/evaluations/"
+            preference_marker = "/preferences/"
+            if path.startswith(review_prefix) and preference_marker in path:
+                evaluation_id, case_id = path.removeprefix(review_prefix).split(preference_marker, 1)
+                evaluation = runner.get_evaluation(evaluation_id)
+                if evaluation is None:
+                    self._json(404, {"error": "找不到这份评测结果"})
+                    return
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if not isinstance(payload, dict):
+                        raise ValueError("人工偏好内容必须是 JSON 对象")
+                    variants = evaluation.get("variants", [])
+                    if not isinstance(variants, list) or len(variants) < 2:
+                        raise ValueError("这份评测至少需要两个提示词版本才能进行并排审阅")
+                    case_sets = [
+                        {row.get("case_id") for row in variant.get("rows", [])
+                         if isinstance(row, dict) and isinstance(row.get("case_id"), str)}
+                        for variant in variants[:2] if isinstance(variant, dict)
+                    ]
+                    known_case_ids = set.intersection(*case_sets) if len(case_sets) == 2 else set()
+                    if case_id not in known_case_ids:
+                        raise ValueError("找不到这两个提示词版本共有的样本")
+                    preference = review_board.save_preference(
+                        evaluation_id, case_id, payload.get("choice"),
+                    )
+                    self._json(200, preference)
+                except json.JSONDecodeError:
+                    self._json(400, {"error": "JSON 格式有误，请检查请求内容"})
+                except (ValueError, KeyError, TypeError) as error:
+                    self._json(400, {"error": str(error)})
+                except OSError:
+                    self._json(500, {"error": "人工偏好保存失败，请重试"})
+                return
             review_marker = "/reviews/"
             if path.startswith(review_prefix) and review_marker in path:
                 evaluation_id, case_id = path.removeprefix(review_prefix).split(review_marker, 1)

@@ -80,13 +80,17 @@ def _variant_configuration(variant: dict[str, Any], evaluation: dict[str, Any]) 
     return f"<details class='configuration'><summary>运行配置</summary>{details}</details>"
 
 
-def _case_details(variant: dict[str, Any], cost: dict[str, Any] | None = None) -> str:
+def _case_details(
+    variant: dict[str, Any],
+    variant_index: int,
+    cost: dict[str, Any] | None = None,
+) -> str:
     cost_rows = {
         row.get("case_id"): row for row in cost.get("rows", [])
         if isinstance(row, dict)
     } if cost is not None and isinstance(cost.get("rows"), list) else {}
     rows = []
-    for row in variant.get("rows", []):
+    for row_index, row in enumerate(variant.get("rows", [])):
         if not isinstance(row, dict):
             continue
         outcome, outcome_class = _outcome(row)
@@ -118,13 +122,31 @@ def _case_details(variant: dict[str, Any], cost: dict[str, Any] | None = None) -
                 f"输出 {_token_count(usage.get('output_tokens'))} · 费用估算：{estimated}</p>"
             )
         rows.append(
-            f"<details class='case'><summary>{_e(row.get('case_id'))} · "
+            f"<details class='case' id='report-sample-{variant_index}-{row_index}' "
+            f"data-case-id='{_e(row.get('case_id'))}' data-outcome='{outcome_class}' tabindex='-1'>"
+            f"<summary>{_e(row.get('case_id'))} · "
             f"<span class='{outcome_class}'>{outcome}</span> · {latency_text}</summary>"
             f"{error}{usage_html}<div class='grid'><div><h4>输入</h4><pre>{_pretty(input_value)}</pre></div>"
             f"<div><h4>模型回答</h4><pre>{_e(row.get('response', ''))}</pre></div>{expected_html}</div>"
             f"<ul>{''.join(checks) or '<li>没有评分检查项</li>'}</ul></details>"
         )
     return "".join(rows) or "<p>此变体没有逐题结果。</p>"
+
+
+def _report_controls() -> str:
+    return (
+        "<section class='report-controls' aria-labelledby='report-controls-title'>"
+        "<h2 id='report-controls-title'>结果筛选与样本定位</h2>"
+        "<div class='control-row'><label for='report-outcome'>评分结果</label>"
+        "<select id='report-outcome'><option value='all'>全部结果</option>"
+        "<option value='pass'>仅通过</option><option value='fail'>仅未通过</option>"
+        "<option value='unknown'>未评分</option></select>"
+        "<label for='report-search'>搜索样本</label>"
+        "<input id='report-search' type='search' autocomplete='off' "
+        "placeholder='输入样本编号、输入内容、回答或评分条件'>"
+        "<button id='locate-match' type='button'>定位下一个匹配样本</button>"
+        "<span id='report-match-count' role='status' aria-live='polite'></span></div></section>"
+    )
 
 
 def render_report(evaluation: dict[str, Any], variant_names: Iterable[str] | None = None) -> str:
@@ -166,8 +188,9 @@ def render_report(evaluation: dict[str, Any], variant_names: Iterable[str] | Non
     sections = "".join(
         f"<section><h2>{_e(variant.get('name'))}</h2>"
         f"<p class='model'>模型：{_e(variant.get('model'))} · 提示词变体：{_e(variant.get('name'))}</p>"
-        f"{_variant_configuration(variant, evaluation)}{_case_details(variant, variant_cost(variant) if show_cost else None)}</section>"
-        for variant in variants
+        f"{_variant_configuration(variant, evaluation)}"
+        f"{_case_details(variant, variant_index, variant_cost(variant) if show_cost else None)}</section>"
+        for variant_index, variant in enumerate(variants)
     )
     model_names = list(dict.fromkeys(
         variant.get("model") for variant in variants if variant.get("model")
@@ -185,6 +208,9 @@ def render_report(evaluation: dict[str, Any], variant_names: Iterable[str] | Non
         )
     if selected_tags:
         experiment_config.append(f"<dt>筛选标签</dt><dd>{_e('、'.join(map(str, selected_tags)))}</dd>")
+        tag_match = evaluation.get("tag_match", "any")
+        tag_match_text = "全部标签均需匹配" if tag_match == "all" else "任一标签匹配"
+        experiment_config.append(f"<dt>标签匹配方式</dt><dd>{tag_match_text}</dd>")
     if experiment_config:
         experiment_config_html = f"<dl class='experiment-config'>{''.join(experiment_config)}</dl>"
     else:
@@ -206,12 +232,18 @@ def render_report(evaluation: dict[str, Any], variant_names: Iterable[str] | Non
         "h1{margin-bottom:.25rem}p.meta,small{color:#667085}small{display:block;font-size:.85em;font-weight:400}"
         "section{margin:2rem 0;border-top:2px solid #d0d5dd;padding-top:1rem}.table-wrap{overflow-x:auto}"
         "table{border-collapse:collapse;width:100%;min-width:560px}td,th{border:1px solid #d0d5dd;padding:.7rem;text-align:left;vertical-align:top}"
-        ".case{border:1px solid #d0d5dd;border-radius:6px;padding:.6rem;margin:.65rem 0}summary{cursor:pointer;font-weight:600}"
+        ".case{border:1px solid #d0d5dd;border-radius:6px;padding:.6rem;margin:.65rem 0}.case[hidden]{display:none}"
+        ".case.current-match{outline:3px solid #84caff;outline-offset:2px}summary{cursor:pointer;font-weight:600}"
         "pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f2f4f7;padding:.75rem;border-radius:5px;margin:.3rem 0}"
         ".grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:.8rem}"
         ".pass{color:#027a48}.fail{color:#b42318}.unknown{color:#667085}ul{padding-left:1.5rem}"
         "dl{display:grid;grid-template-columns:max-content 1fr;gap:.3rem .8rem;margin:.6rem 0}dt{font-weight:600}dd{margin:0;overflow-wrap:anywhere}"
         ".configuration{border:1px solid #d0d5dd;border-radius:6px;padding:.6rem;margin:.8rem 0}"
+        ".report-controls{position:sticky;top:0;z-index:2;background:#fff;border:1px solid #d0d5dd;border-radius:8px;padding:.8rem;margin:1rem 0;box-shadow:0 2px 8px #10182814}"
+        ".report-controls h2{font-size:1.1rem;margin:.1rem 0 .6rem}.control-row{display:flex;align-items:center;flex-wrap:wrap;gap:.55rem}"
+        ".control-row label{font-weight:600}.control-row input,.control-row select,.control-row button{font:inherit;padding:.45rem .6rem;border:1px solid #98a2b3;border-radius:5px;background:#fff;color:inherit}"
+        ".control-row input{min-width:min(24rem,100%);flex:1}.control-row button{cursor:pointer;background:#175cd3;color:white;border-color:#175cd3}"
+        ".control-row button:disabled{opacity:.55;cursor:not-allowed}#report-match-count{color:#475467;font-size:.9rem}"
         "@media print{body{font-size:11px;margin:0;max-width:none}details:not([open])>:not(summary){display:block!important}"
         "details,section{break-inside:auto}.case{break-inside:avoid}summary{list-style:none;cursor:default}}</style></head><body>"
         "<header><h1>模型评测对比报告</h1>"
@@ -222,7 +254,26 @@ def render_report(evaluation: dict[str, Any], variant_names: Iterable[str] | Non
         "<h2>整体对比</h2><div class='table-wrap'><table><thead><tr><th>提示词变体 / 模型</th>"
         f"<th>通过案例</th><th>平均响应时间</th>{cost_table_headers}</tr></thead><tbody>{summary}</tbody></table></div>"
         f"{cost_basis}"
-        f"<h2>逐题回答与评分</h2>{sections}</body></html>"
+        f"{_report_controls()}<h2>逐题回答与评分</h2>{sections}"
+        "<script>(()=>{const search=document.getElementById('report-search');"
+        "const outcome=document.getElementById('report-outcome');"
+        "const button=document.getElementById('locate-match');"
+        "const count=document.getElementById('report-match-count');"
+        "const samples=Array.from(document.querySelectorAll('.case'));let matches=[];let current=-1;"
+        "const refresh=()=>{samples.forEach(sample=>sample.classList.remove('current-match'));"
+        "const query=search.value.trim().toLocaleLowerCase();const wanted=outcome.value;"
+        "matches=samples.filter(sample=>{const text=(sample.dataset.caseId+' '+sample.textContent).toLocaleLowerCase();"
+        "const visible=(wanted==='all'||sample.dataset.outcome===wanted)&&(!query||text.includes(query));"
+        "sample.hidden=!visible;return visible;});current=-1;"
+        "count.textContent='显示 '+matches.length+' / '+samples.length+' 个样本';"
+        "button.disabled=matches.length===0;};"
+        "const locate=()=>{if(!matches.length)return;if(current>=0)matches[current].classList.remove('current-match');"
+        "current=(current+1)%matches.length;const sample=matches[current];sample.open=true;"
+        "sample.classList.add('current-match');sample.scrollIntoView({behavior:'smooth',block:'center'});"
+        "sample.focus({preventScroll:true});};"
+        "search.addEventListener('input',refresh);outcome.addEventListener('change',refresh);"
+        "button.addEventListener('click',locate);search.addEventListener('keydown',event=>{"
+        "if(event.key==='Enter'){event.preventDefault();locate();}});refresh();})();</script></body></html>"
     )
 
 

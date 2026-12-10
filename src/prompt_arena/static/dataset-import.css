@@ -13,7 +13,7 @@
 .import-field input:focus, .import-field select:focus, .import-field textarea:focus { border-color: #99baa4; box-shadow: 0 0 0 3px rgba(30, 111, 76, .06); }
 .import-field input[type="file"] { padding: 8px; }
 .import-field textarea { resize: vertical; min-height: 120px; font: 11px/1.55 'DM Mono', monospace; }
-.import-mapping-grid, .import-run-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+.import-mapping-grid, .import-run-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; }
 .import-run-grid { grid-template-columns: 1fr 1fr; }
 .import-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 4px; }
 .import-actions .run-note { line-height: 1.5; }
@@ -30,12 +30,24 @@
 .import-result { display: grid; justify-items: start; gap: 7px; margin-top: 15px; padding: 13px; border: 1px solid #dceadf; border-radius: 8px; background: #f4faf5; }
 .import-result strong { color: var(--green); }
 .import-result p { margin: 0 0 3px; color: #596259; font-size: 11px; line-height: 1.5; }
+.imported-datasets { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.imported-datasets-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.imported-datasets-heading h3 { margin: 0 0 4px; font-size: 13px; }
+.imported-datasets-heading p { margin: 0; color: var(--muted); font-size: 11px; }
+.imported-datasets-list { display: grid; gap: 8px; }
+.imported-dataset-item { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.imported-dataset-item > div { display: grid; gap: 3px; min-width: 0; }
+.imported-dataset-item strong { color: var(--ink); font-size: 11px; }
+.imported-dataset-item small { color: var(--muted); font-size: 10px; }
+.imported-dataset-item button { flex: 0 0 auto; }
 @media (max-width: 850px) {
   .dataset-import-steps { grid-template-columns: 1fr; }
+  .import-mapping-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 560px) {
   .dataset-import-panel { padding: 16px; }
   .import-step { padding: 14px; }
   .import-mapping-grid { grid-template-columns: 1fr; gap: 0; }
   .import-run-grid { grid-template-columns: 1fr; gap: 0; }
+  .imported-dataset-item { align-items: stretch; flex-direction: column; }
 }

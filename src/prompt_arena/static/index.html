@@ -29,7 +29,7 @@
 
     <section class="panel dataset-import-panel" id="dataset-import">
       <div class="section-head">
-        <div><p class="eyebrow">CSV / 导入评测样本</p><h2>从现有问答数据开始</h2><p class="subtle">上传 CSV，映射原始样本标识、问题和参考答案，预览后选择提示词与模型直接运行。</p></div>
+        <div><p class="eyebrow">CSV / 导入评测样本</p><h2>从现有问答数据开始</h2><p class="subtle">上传 CSV，映射样本标识、问题、参考答案和标签。确认后保存为数据集，再载入现有工作台启动评测。</p></div>
       </div>
       <div class="dataset-import-steps">
         <section class="import-step" aria-labelledby="import-file-title">
@@ -39,35 +39,31 @@
             <label class="import-field" for="id-column">原始样本标识<select id="id-column" disabled><option value="">先选择 CSV 文件</option></select></label>
             <label class="import-field" for="question-column">问题<select id="question-column" disabled><option value="">先选择 CSV 文件</option></select></label>
             <label class="import-field" for="expected-column">参考答案<select id="expected-column" disabled><option value="">先选择 CSV 文件</option></select></label>
+            <label class="import-field" for="tags-column">标签（可选）<select id="tags-column" disabled><option value="">不导入标签</option></select></label>
           </div>
           <div class="import-actions"><button class="secondary-button" id="preview-import-button" type="button" disabled>预览字段映射</button><span class="run-note" id="import-file-summary" role="status" aria-live="polite">CSV 文件中的列名会在此处显示。</span></div>
           <div class="import-preview" id="import-preview" hidden>
             <div class="import-preview-heading"><strong>样本映射预览</strong><span id="import-preview-summary"></span></div>
-            <div class="import-table-scroll"><table class="import-preview-table"><thead><tr><th>行</th><th>原始标识</th><th>问题</th><th>参考答案</th></tr></thead><tbody id="import-preview-table"></tbody></table></div>
+            <div class="import-table-scroll"><table class="import-preview-table"><thead><tr><th>行</th><th>原始标识</th><th>问题</th><th>参考答案</th><th>标签</th></tr></thead><tbody id="import-preview-table"></tbody></table></div>
             <a class="text-button import-download" id="failed-rows-link" href="#" hidden>↧ 下载失败行清单</a>
           </div>
         </section>
         <section class="import-step import-run-step" aria-labelledby="import-run-title">
-          <div class="import-step-title"><span>02</span><div><h3 id="import-run-title">选择提示词和模型</h3><p>导入样本会直接进入一次已保存的评测，回答和评分沿用现有结果页。</p></div></div>
-          <div class="import-run-grid">
-            <label class="import-field" for="variant-name">提示词版本名称<input id="variant-name" type="text" maxlength="80" value="CSV 导入评测"></label>
-            <label class="import-field" for="model-input">模型<input id="model-input" type="text" placeholder="使用当前配置模型"></label>
-          </div>
-          <label class="import-field" for="template-select">可复用提示词模板<select id="template-select"><option value="">自定义提示词</option></select></label>
-          <label class="import-field" for="prompt-template">提示词模板<textarea id="prompt-template" rows="5" spellcheck="false" placeholder="请回答下面的问题：\n\n{{input.text}}">请准确、简洁地回答下面的问题：
-
-{{input.text}}</textarea></label>
-          <p class="field-hint">使用 <code>{{input.text}}</code> 插入 CSV 中的问题。</p>
-          <div class="import-actions"><button class="primary-button" id="run-import-button" type="button" disabled><span class="button-icon">▶</span> 导入样本并运行</button><span class="run-note">请先预览字段映射。</span></div>
-          <div class="progress-wrap" id="import-progress" role="status" aria-live="polite" hidden><div class="progress-track"><div class="progress-fill"></div></div><span id="import-progress-label">正在导入样本并等待模型回答…</span></div>
+          <div class="import-step-title"><span>02</span><div><h3 id="import-run-title">确认并保存数据集</h3><p>保存过程不会调用模型。载入后，所有样本会在现有工作台中预选，可直接开始评测。</p></div></div>
+          <div class="import-actions"><button class="primary-button" id="save-import-button" type="button" disabled>确认并保存数据集</button><span class="run-note">请先预览字段映射。</span></div>
+          <div class="progress-wrap" id="import-progress" role="status" aria-live="polite" hidden><div class="progress-track"><div class="progress-fill"></div></div><span id="import-progress-label">正在保存数据集…</span></div>
           <div class="error-banner" id="import-error" role="alert" hidden></div>
           <div class="import-result" id="import-results" hidden>
-            <strong id="import-result-title">评测已完成</strong>
+            <strong id="import-result-title">数据集已保存</strong>
             <p id="import-result-summary"></p>
-            <a class="secondary-button" id="results-link" href="#">查看回答与评分</a>
+            <a class="secondary-button" id="results-link" href="#">前往工作台设置评测</a>
           </div>
         </section>
       </div>
+      <section class="imported-datasets" aria-labelledby="imported-datasets-title">
+        <div class="imported-datasets-heading"><div><h3 id="imported-datasets-title">已导入的数据集</h3><p id="dataset-import-status" role="status" aria-live="polite">正在载入数据集…</p></div></div>
+        <div id="imported-datasets" class="imported-datasets-list"><p class="empty-inline">暂无导入数据集。</p></div>
+      </section>
     </section>
 
     <section class="panel setup-panel" id="setup">

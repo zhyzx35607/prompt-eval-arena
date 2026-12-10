@@ -1,8 +1,7 @@
 (() => {
-  const $ = (selector) => document.querySelector(selector);
   const state = {
-    csvText: '', headers: [], preview: null, templates: [], model: '',
-    failureUrl: '', failureObjectUrl: '', fileRequestId: 0, previewRequestId: 0,
+    csvText: '', headers: [], preview: null, failureObjectUrl: '',
+    fileRequestId: 0, previewRequestId: 0,
   };
   const byId = (id) => document.getElementById(id);
 
@@ -16,11 +15,7 @@
       ...options,
     });
     const body = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      const error = new Error(body.error || `请求失败（${response.status}）`);
-      error.responseBody = body;
-      throw error;
-    }
+    if (!response.ok) throw new Error(body.error || `请求失败（${response.status}）`);
     return body;
   }
 
@@ -43,9 +38,10 @@
   function clearFailureLink() {
     if (state.failureObjectUrl) URL.revokeObjectURL(state.failureObjectUrl);
     state.failureObjectUrl = '';
-    state.failureUrl = '';
-    byId('failed-rows-link').hidden = true;
-    byId('failed-rows-link').removeAttribute('href');
+    const link = byId('failed-rows-link');
+    link.hidden = true;
+    link.removeAttribute('href');
+    link.removeAttribute('download');
   }
 
   function csvCell(value) {
@@ -56,23 +52,23 @@
 
   function setFailureDownload(rows, url = '') {
     clearFailureLink();
+    const link = byId('failed-rows-link');
     if (url) {
-      state.failureUrl = url;
+      link.href = url;
     } else if (rows?.length) {
-      const lines = [['行号', '失败原因', '原始数据'], ...rows.map((row) => [
-        row.row_number ?? row.line ?? '', row.reason || row.error || '无法导入', JSON.stringify(row.record ?? row.values ?? ''),
+      const headers = state.headers;
+      const lines = [['CSV 行号', '失败原因', ...headers], ...rows.map((row) => [
+        row.row_number ?? row.line ?? '', row.reason || row.error || '无法导入',
+        ...headers.map((header) => row.record?.[header] ?? ''),
       ])];
       const csv = `\ufeff${lines.map((line) => line.map(csvCell).join(',')).join('\r\n')}`;
       state.failureObjectUrl = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-      state.failureUrl = state.failureObjectUrl;
+      link.href = state.failureObjectUrl;
+      link.download = '导入失败行.csv';
+    } else {
+      return;
     }
-    const link = byId('failed-rows-link');
-    if (state.failureUrl) {
-      link.href = state.failureUrl;
-      if (state.failureObjectUrl) link.download = 'csv-import-failed-rows.csv';
-      else link.removeAttribute('download');
-      link.hidden = false;
-    }
+    link.hidden = false;
   }
 
   function suggestHeader(headers, role) {
@@ -80,6 +76,7 @@
       id: ['id', 'sample_id', 'case_id', 'question_id', '样本id', '样本编号', '样本标识', '编号'],
       question: ['question', 'input', 'prompt', 'query', '问题', '题目', '问句'],
       expected: ['expected', 'answer', 'reference', 'reference_answer', 'ground_truth', '标准答案', '参考答案', '答案'],
+      tags: ['tag', 'tags', 'label', 'labels', 'category', 'categories', '标签', '分类'],
     }[role];
     const normalize = (value) => String(value).trim().toLowerCase().replace(/[\s_-]+/g, '');
     return headers.find((header) => names.some((name) => normalize(header) === normalize(name))) || '';
@@ -88,16 +85,14 @@
   function fillColumns(headers) {
     state.headers = headers;
     const fields = [
-      ['id-column', 'id', '选择样本标识列'],
-      ['question-column', 'question', '选择问题列'],
-      ['expected-column', 'expected', '选择参考答案列'],
+      ['id-column', 'id', '选择样本标识列', '自动生成（按 CSV 行号）'],
+      ['question-column', 'question', '选择问题列', '选择问题列'],
+      ['expected-column', 'expected', '选择参考答案列', '选择参考答案列'],
+      ['tags-column', 'tags', '选择标签列', '不导入标签'],
     ];
-    for (const [elementId, role, label] of fields) {
+    for (const [elementId, role, label, blankLabel] of fields) {
       const select = byId(elementId);
-      const initialOption = role === 'id'
-        ? '<option value="">自动生成（按 CSV 行号）</option>'
-        : `<option value="">${label}</option>`;
-      select.innerHTML = `${initialOption}${headers.map((header) => `<option value="${escapeHTML(header)}">${escapeHTML(header)}</option>`).join('')}`;
+      select.innerHTML = `<option value="">${blankLabel}</option>${headers.map((header) => `<option value="${escapeHTML(header)}">${escapeHTML(header)}</option>`).join('')}`;
       select.disabled = headers.length === 0;
       select.value = suggestHeader(headers, role);
     }
@@ -108,18 +103,17 @@
       id: byId('id-column').value,
       question: byId('question-column').value,
       expected: byId('expected-column').value,
+      tags: byId('tags-column').value,
     };
   }
 
   function mappingIsComplete(mapping) {
-    return Boolean(mapping.question && mapping.expected)
-      && mapping.question !== mapping.expected
-      && (!mapping.id || (mapping.id !== mapping.question && mapping.id !== mapping.expected));
+    const columns = [mapping.id, mapping.question, mapping.expected, mapping.tags].filter(Boolean);
+    return Boolean(mapping.question && mapping.expected) && new Set(columns).size === columns.length;
   }
 
-  function updateRunButton() {
-    const prompt = byId('prompt-template').value.trim();
-    byId('run-import-button').disabled = !state.preview?.cases?.length || !prompt;
+  function updateSaveButton() {
+    byId('save-import-button').disabled = !state.preview?.cases?.length;
   }
 
   function renderMappedPreview(data) {
@@ -134,27 +128,37 @@
     byId('import-preview-table').innerHTML = cases.slice(0, 8).map((item, index) => {
       const input = item.question ?? item.input;
       const question = input && typeof input === 'object' ? input.text ?? JSON.stringify(input) : input;
+      const tags = Array.isArray(item.tags) ? item.tags.join('、') : item.tags;
       const rowNumber = item.source_row_number ?? item.row_number ?? index + 2;
-      return `<tr><td>${escapeHTML(rowNumber)}</td><td>${escapeHTML(item.id)}</td><td>${escapeHTML(question)}</td><td>${escapeHTML(item.expected)}</td></tr>`;
-    }).join('') || '<tr><td colspan="4">没有可导入的样本，请检查字段映射和失败行。</td></tr>';
+      return `<tr><td>${escapeHTML(rowNumber)}</td><td>${escapeHTML(item.id)}</td><td>${escapeHTML(question)}</td><td>${escapeHTML(item.expected)}</td><td>${escapeHTML(tags)}</td></tr>`;
+    }).join('') || '<tr><td colspan="5">没有可导入的样本，请检查字段映射和失败行。</td></tr>';
     setFailureDownload(failures);
-    byId('run-import-button').disabled = true;
-    updateRunButton();
+    updateSaveButton();
   }
 
-  async function loadConfig() {
+  function renderDatasets(datasets) {
+    const host = byId('imported-datasets');
+    const list = Array.isArray(datasets) ? datasets : [];
+    const sampleCount = list.reduce((total, item) => total + Number(item.imported_count || 0), 0);
+    byId('dataset-import-status').textContent = `${list.length} 个数据集 · 共 ${sampleCount} 条样本`;
+    if (!list.length) {
+      host.innerHTML = '<p class="empty-inline">暂无导入数据集。上传 CSV 并确认保存后，可在这里载入评测。</p>';
+      return;
+    }
+    host.innerHTML = list.map((item) => {
+      const date = item.created_at ? new Date(item.created_at).toLocaleString() : '导入时间未知';
+      return `<article class="imported-dataset-item"><div><strong>${Number(item.imported_count) || 0} 条样本</strong><small>${escapeHTML(date)}</small></div><button class="secondary-button" type="button" data-dataset-id="${escapeHTML(item.id)}">载入工作台并评测</button></article>`;
+    }).join('');
+    host.querySelectorAll('button[data-dataset-id]').forEach((button) => button.addEventListener('click', () => {
+      location.href = `/?dataset_import=${encodeURIComponent(button.dataset.datasetId)}#setup`;
+    }));
+  }
+
+  async function loadDatasets() {
     try {
-      const [config, general] = await Promise.all([
-        api('/api/dataset-import/config'),
-        api('/api/config').catch(() => ({})),
-      ]);
-      state.model = config.model || general.model || '';
-      state.templates = Array.isArray(config.templates) ? config.templates : [];
-      byId('model-input').value = state.model;
-      const select = byId('template-select');
-      select.innerHTML = `<option value="">自定义提示词</option>${state.templates.map((item, index) => `<option value="${index}">${escapeHTML(item.name || `提示词 ${index + 1}`)}</option>`).join('')}`;
+      renderDatasets(await api('/api/dataset-import/datasets'));
     } catch (error) {
-      showError(`无法载入提示词和模型配置：${error.message}`);
+      byId('dataset-import-status').textContent = `无法载入数据集：${error.message}`;
     }
   }
 
@@ -164,13 +168,12 @@
     clearError();
     const file = event.target.files?.[0];
     state.csvText = '';
-    state.headers = [];
     state.preview = null;
     fillColumns([]);
     clearFailureLink();
     clearImportResult();
     byId('import-preview').hidden = true;
-    byId('run-import-button').disabled = true;
+    byId('save-import-button').disabled = true;
     byId('preview-import-button').disabled = true;
     if (!file) {
       byId('import-file-summary').textContent = 'CSV 文件中的列名会在此处显示。';
@@ -196,7 +199,7 @@
     }
   });
 
-  for (const id of ['id-column', 'question-column', 'expected-column']) {
+  for (const id of ['id-column', 'question-column', 'expected-column', 'tags-column']) {
     byId(id).addEventListener('change', () => {
       state.previewRequestId += 1;
       state.preview = null;
@@ -205,14 +208,14 @@
       byId('import-preview').hidden = true;
       clearFailureLink();
       byId('preview-import-button').disabled = !state.headers.length;
-      updateRunButton();
+      updateSaveButton();
     });
   }
 
   byId('preview-import-button').addEventListener('click', async () => {
     clearError();
     const mapping = mappingFromForm();
-    if (!mappingIsComplete(mapping)) return showError('请选择不同的列对应问题和参考答案；样本标识列可选。');
+    if (!mappingIsComplete(mapping)) return showError('请选择不同的列对应问题、参考答案、样本标识和标签；样本标识与标签可以留空。');
     const requestId = ++state.previewRequestId;
     byId('preview-import-button').disabled = true;
     try {
@@ -231,66 +234,33 @@
     }
   });
 
-  byId('template-select').addEventListener('change', (event) => {
-    const selected = state.templates[Number(event.target.value)];
-    if (selected) byId('prompt-template').value = selected.template || '';
-    updateRunButton();
-  });
-  byId('prompt-template').addEventListener('input', updateRunButton);
-
-  byId('run-import-button').addEventListener('click', async () => {
+  byId('save-import-button').addEventListener('click', async () => {
     clearError();
-    const name = byId('variant-name').value.trim();
-    const template = byId('prompt-template').value.trim();
-    const model = byId('model-input').value.trim();
     if (!state.preview?.cases?.length) return showError('请先预览至少一条可导入样本。');
-    if (!name || !template) return showError('请填写提示词版本名称和提示词模板。');
-    const request = {
-      csv_text: state.csvText,
-      mapping: mappingFromForm(),
-      variants: [{ name, template, ...(model ? { model } : {}) }],
-    };
-    if (model) request.model = model;
-    const button = byId('run-import-button');
+    const button = byId('save-import-button');
     button.disabled = true;
     byId('import-progress').hidden = false;
     byId('import-results').hidden = true;
     try {
-      const response = await api('/api/dataset-import', { method: 'POST', body: JSON.stringify(request) });
-      const evaluation = response.evaluation || response;
-      const failedRows = Array.isArray(response.failed_rows) ? response.failed_rows : [];
-      const imported = Number(response.imported_count ?? evaluation.case_count ?? 0);
-      const variantRows = Array.isArray(evaluation.variants)
-        ? evaluation.variants.flatMap((variant) => Array.isArray(variant.rows) ? variant.rows : [])
-        : [];
-      const successfulCalls = variantRows.filter((row) => !row.error).length;
-      const callSummary = variantRows.length
-        ? `；模型调用成功 ${successfulCalls}/${variantRows.length}${successfulCalls < variantRows.length ? `，失败 ${variantRows.length - successfulCalls}` : ''}`
-        : '';
-      byId('import-result-title').textContent = 'CSV 评测已完成';
-      byId('import-result-summary').textContent = `已导入 ${imported} 条样本并保存评测${callSummary}${failedRows.length ? `；${failedRows.length} 行未能导入` : ''}。结果保留原始样本标识，可在现有结果页逐题查看回答与评分。`;
-      byId('results-link').href = `/#evaluation=${encodeURIComponent(evaluation.id)}`;
+      const response = await api('/api/dataset-import', {
+        method: 'POST', body: JSON.stringify({ csv_text: state.csvText, mapping: mappingFromForm() }),
+      });
+      const imported = Number(response.imported_count || 0);
+      const failed = Number(response.failed_count || 0);
+      byId('import-result-title').textContent = '数据集已保存';
+      byId('import-result-summary').textContent = `已保存 ${imported} 条样本${failed ? `，${failed} 行因数据不完整未导入` : ''}。载入工作台后可调整提示词并启动现有评测。`;
+      byId('results-link').href = `/?dataset_import=${encodeURIComponent(response.dataset_id)}#setup`;
       byId('import-results').hidden = false;
-      setFailureDownload(failedRows, response.failed_csv_url || '');
-      if (response.failed_csv_url) {
-        const link = byId('failed-rows-link');
-        link.href = response.failed_csv_url;
-        link.textContent = '↧ 下载导入失败行 CSV';
-        link.hidden = false;
-      }
-      byId('import-results').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      setFailureDownload(response.failed_rows || [], response.failed_csv_url || '');
+      state.preview = null;
+      await loadDatasets();
     } catch (error) {
-      const response = error.responseBody;
-      if (response?.failed_csv_url || response?.failed_rows?.length) {
-        setFailureDownload(response.failed_rows || [], response.failed_csv_url || '');
-      }
-      showError(`导入或评测失败：${error.message}`);
+      showError(`保存数据集失败：${error.message}`);
     } finally {
       byId('import-progress').hidden = true;
-      button.disabled = false;
-      updateRunButton();
+      updateSaveButton();
     }
   });
 
-  loadConfig();
+  loadDatasets();
 })();

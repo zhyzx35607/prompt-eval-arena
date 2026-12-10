@@ -2,6 +2,7 @@
 
 import csv
 import io
+import re
 from typing import Any
 
 
@@ -67,15 +68,19 @@ def map_csv(content: str, mapping: dict[str, Any], existing_ids: list[str] | set
     if id_column is not None and id_column != "" and not isinstance(id_column, str):
         raise ValueError("样本 ID 映射必须是 CSV 列名")
     id_column = id_column or None
+    tags_column = mapping.get("tags")
+    if tags_column is not None and tags_column != "" and not isinstance(tags_column, str):
+        raise ValueError("标签映射必须是 CSV 列名")
+    tags_column = tags_column or None
     if existing_ids is not None and (
         not isinstance(existing_ids, (list, set))
         or any(not isinstance(item, str) for item in existing_ids)
     ):
         raise ValueError("existing_ids 必须是样本 ID 列表")
     occupied_ids = set(existing_ids or [])
-    mapped_columns = [mapping[key] for key in required] + ([id_column] if id_column else [])
+    mapped_columns = [mapping[key] for key in required] + ([id_column] if id_column else []) + ([tags_column] if tags_column else [])
     if len(set(mapped_columns)) != len(mapped_columns):
-        raise ValueError("样本 ID、问题和参考答案必须使用不同的列")
+        raise ValueError("样本 ID、问题、参考答案和标签必须使用不同的列")
 
     headers, records = _read_csv(content)
     missing = [column for column in mapped_columns if column not in headers]
@@ -128,7 +133,9 @@ def map_csv(content: str, mapping: dict[str, Any], existing_ids: list[str] | set
             "input": {"text": question},
             "expected": expected,
             "checks": [{"type": "exact", "expected": expected}],
-            "tags": [],
+            "tags": list(dict.fromkeys(
+                tag.strip() for tag in re.split(r"[,;|，；｜、]", row[tags_column]) if tag.strip()
+            )) if tags_column else [],
             "source": {"type": "csv", "row_number": item["row_number"], "original_id": original_id},
         })
     return {"cases": cases, "failures": failures, "headers": headers}
@@ -141,14 +148,45 @@ def failures_csv(failures: list[dict[str, Any]], headers: list[str] | None = Non
         source_headers = list(dict.fromkeys(
             key for failure in failures for key in failure.get("record", {})
         ))
+    used_headers = set(source_headers)
+
+    def unique_header(header: str) -> str:
+        name = header
+        suffix = 1
+        while name in used_headers:
+            detail = "" if suffix == 1 else f" {suffix}"
+            name = f"{header}（导入信息{detail}）"
+            suffix += 1
+        used_headers.add(name)
+        return name
+
+    row_number_header = unique_header("CSV 行号")
+    reason_header = unique_header("失败原因")
+    output_headers = [row_number_header, reason_header, *source_headers]
+    extra_count = max(
+        (max(0, len(failure.get("values", [])) - len(source_headers)) for failure in failures),
+        default=0,
+    )
+    extra_headers = []
+    for index in range(extra_count):
+        header = f"超出表头字段 {index + 1}"
+        suffix = 2
+        while header in used_headers:
+            header = f"超出表头字段 {index + 1}（{suffix}）"
+            suffix += 1
+        extra_headers.append(header)
+        used_headers.add(header)
     output = io.StringIO(newline="")
     writer = csv.writer(output)
-    writer.writerow(["CSV 行号", "失败原因", *source_headers])
+    writer.writerow([*output_headers, *extra_headers])
     for failure in failures:
         record = failure.get("record", {})
+        values = failure.get("values", [])
+        extra_values = values[len(source_headers):]
         writer.writerow([
             failure.get("row_number", ""), failure.get("reason", ""),
             *(record.get(header, "") for header in source_headers),
+            *extra_values,
         ])
     return output.getvalue()
 

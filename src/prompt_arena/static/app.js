@@ -1,5 +1,5 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { config: {}, cases: [], templates: [], evaluations: [], baselines: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, costReport: null, promptRevision: { evaluationId: '', revisions: [], selectedCaseIds: new Set(), activeRevisionId: '', defaultRevisionId: '' }, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
+const state = { config: {}, cases: [], templates: [], evaluations: [], baselines: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, costReport: null, promptRevision: { evaluationId: '', revisions: [], selectedCaseIds: new Set(), activeRevisionId: '', defaultRevisionId: '' }, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', datasetSource: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
 const draftKey = 'prompt-arena-variants-v1';
 const conversationDraftKey = 'prompt-arena-conversation-variants-v1';
 const sweepDraftKey = 'prompt-arena-sweep-v1';
@@ -2147,16 +2147,26 @@ async function load() {
     state.evaluations = Array.isArray(evaluations) ? evaluations : [];
     state.sweepEvaluations = Array.isArray(sweepEvaluations) ? sweepEvaluations : [];
     state.conversationRuns = Array.isArray(conversationRuns) ? conversationRuns : [];
-    const requestedDatasetId = new URLSearchParams(location.search).get('dataset');
-    if (requestedDatasetId) {
+    const searchParams = new URLSearchParams(location.search);
+    const importedDatasetId = searchParams.get('dataset_import');
+    const requestedDatasetId = searchParams.get('dataset');
+    if (importedDatasetId) {
+      const dataset = await api(`/api/dataset-import/datasets/${encodeURIComponent(importedDatasetId)}`);
+      state.cases = Array.isArray(dataset.cases) ? dataset.cases : [];
+      state.datasetId = dataset.id;
+      state.datasetSource = 'dataset_import';
+    } else if (requestedDatasetId) {
       const dataset = await api(`/api/failure-workbench/datasets/${encodeURIComponent(requestedDatasetId)}`);
       state.cases = Array.isArray(dataset.cases) ? dataset.cases : [];
       state.datasetId = dataset.id;
+      state.datasetSource = 'failure_workbench';
     }
     state.selected = new Set(state.cases.map((item) => item.id));
     const providerName = [config.provider, config.model].filter(Boolean).join(' · ');
     $('#provider-label').textContent = providerName || '评测服务已连接';
-    const datasetBadge = state.datasetId ? ' · 已载入复盘数据集' : '';
+    const datasetBadge = state.datasetSource === 'dataset_import'
+      ? ` · 已载入 CSV 数据集（${state.cases.length} 条）`
+      : state.datasetId ? ' · 已载入复盘数据集' : '';
     $('#config-summary').innerHTML = `<span class="config-badge">${escapeHTML(config.provider || '服务提供方')} / ${escapeHTML(config.model || '模型')}${escapeHTML(datasetBadge)}</span>`;
     $('#vision-model-help').textContent = Array.isArray(config.vision_models) && config.vision_models.length
       ? `图片题支持以下视觉模型：${config.vision_models.join('、')}。可在各提示词版本中指定模型。`
@@ -2465,7 +2475,10 @@ $('#run-button').addEventListener('click', async () => {
     variants.forEach((variant, index) => {
       if (!variant.model) delete variant.model;
     });
-    if (state.datasetId) request.dataset_id = state.datasetId;
+    if (state.datasetId) {
+      request.dataset_id = state.datasetId;
+      if (state.datasetSource) request.dataset_source = state.datasetSource;
+    }
     if (state.tagFilter.size && !state.datasetId) request.tags = [...state.tagFilter];
     const result = await api('/api/evaluations', { method: 'POST', body: JSON.stringify(request) });
     renderResult(result);

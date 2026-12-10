@@ -1,9 +1,10 @@
-"""通过浏览器入口导入 CSV、运行真实模型并查看已保存结果。"""
+"""在真实浏览器中导入原创 CSV，再用常规工作台启动一次真实评测。"""
 
 import argparse
 import csv
 import json
 import os
+import re
 import sys
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -27,7 +28,7 @@ def main() -> int:
                         help="模型名称；默认使用环境变量或配置值")
     parser.add_argument("--output", type=Path, default=ROOT / ".prompt-arena/dataset-import-smoke",
                         help="评测结果及下载文件保存目录")
-    parser.add_argument("--timeout", type=int, default=1800, help="等待一次模型调用的秒数")
+    parser.add_argument("--timeout", type=int, default=1800, help="等待真实模型调用的秒数")
     args = parser.parse_args()
 
     output = args.output.resolve()
@@ -46,7 +47,7 @@ def main() -> int:
     if not model:
         parser.error("请通过 --model 或配置文件中的 provider.model 指定模型")
     provider["model"] = model
-    if not provider.get("api_key") and "api_key" in provider:
+    if "api_key" in provider and not provider["api_key"]:
         parser.error("真实模型配置缺少 API 密钥，请设置 OPENAI_API_KEY")
     provider["timeout"] = max(int(provider.get("timeout", 120)), args.timeout)
 
@@ -55,7 +56,6 @@ def main() -> int:
     csv_path.write_text(CSV_PATH.read_text(encoding="utf-8"), encoding="utf-8")
     cases_path = output / "cases.jsonl"
     cases_path.write_text("", encoding="utf-8")
-
     config = source_config | {
         "provider": provider,
         "cases_path": cases_path,
@@ -77,12 +77,12 @@ def main() -> int:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch()
             page = browser.new_page(accept_downloads=True)
+            page.add_init_script("localStorage.removeItem('prompt-arena-variants-v1')")
             page.set_default_timeout(args.timeout * 1000)
             page.goto(base_url)
-            expect(page.locator("#model-input")).to_have_value(model)
+
             page.locator("#csv-file").set_input_files(csv_path)
             expect(page.locator("#preview-import-button")).to_be_enabled()
-
             page.locator("#id-column").select_option(label="sample_id")
             page.locator("#question-column").select_option(label="question")
             page.locator("#expected-column").select_option(label="reference")
@@ -99,51 +99,58 @@ def main() -> int:
             preview_text = page.locator("#import-preview-table").inner_text()
             assert "willow-101" in preview_text and "willow-102" in preview_text, preview_text
 
-            page.locator("#variant-name").fill("原创 CSV 实测")
-            page.locator("#model-input").fill(model)
-            page.locator("#prompt-template").fill(PROMPT)
             with page.expect_response(
                 lambda response: response.request.method == "POST"
                 and response.url.endswith("/api/dataset-import"),
                 timeout=args.timeout * 1000,
             ) as import_response:
-                page.locator("#run-import-button").click()
+                page.locator("#save-import-button").click()
             assert import_response.value.status == 201, import_response.value.text()
             imported = import_response.value.json()
-            evaluation = imported["evaluation"]
-            assert imported["imported_count"] == 2 and len(imported["failed_rows"]) == 1, imported
-            assert evaluation["selected_case_ids"] == ["willow-101", "willow-102"], evaluation
-            rows = evaluation["variants"][0]["rows"]
-            assert [row["case_id"] for row in rows] == ["willow-101", "willow-102"], rows
-            assert all(row.get("response", "").strip() and not row.get("error") for row in rows), rows
-            assert [row["case"]["source"]["original_id"] for row in rows] == ["willow-101", "willow-102"], rows
+            assert imported["imported_count"] == 2 and imported["failed_count"] == 1, imported
+            assert "evaluation" not in imported
+            assert runner.list_evaluations() == []  # 保存数据集不会提前调用模型或创建评测
+            expect(page.locator("#dataset-import-status")).to_contain_text("2")
+            expect(page.locator("#imported-datasets button[data-dataset-id]")).to_have_count(1)
 
-            expect(page.locator("#import-results")).to_be_visible()
-            expect(page.locator("#import-result-summary")).to_contain_text("模型调用成功 2/2")
-            failure_link = page.locator("#failed-rows-link")
-            expect(failure_link).to_be_visible()
             with page.expect_download() as failed_download:
-                failure_link.click()
+                page.locator("#failed-rows-link").click()
             failure_path = output / "导入失败行.csv"
             failed_download.value.save_as(failure_path)
             failure_text = failure_path.read_text(encoding="utf-8-sig")
             failure_rows = list(csv.DictReader(failure_text.splitlines()))
             assert len(failure_rows) == 1 and failure_rows[0]["sample_id"] == "willow-103", failure_text
 
-            page.locator("#results-link").click()
+            page.locator(
+                f'#imported-datasets button[data-dataset-id="{imported["dataset_id"]}"]'
+            ).click()
+            expect(page).to_have_url(re.compile(rf"[?&]dataset_import={re.escape(imported['dataset_id'])}(?:[&#]|$)"))
+            expect(page.locator("#case-count")).to_have_text("2")
+            for case_id in ("willow-101", "willow-102"):
+                expect(page.locator(f'#case-list input[value="{case_id}"]')).to_be_checked()
+            expect(page.locator(".variant-card")).to_have_count(2)
+
+            for index, card in enumerate(page.locator(".variant-card").all()):
+                card.locator(".variant-name").fill(f"CSV 实测版本 {index + 1}")
+                card.locator(".variant-prompt").fill(PROMPT)
+            with page.expect_response(
+                lambda response: response.request.method == "POST"
+                and response.url.endswith("/api/evaluations"),
+                timeout=args.timeout * 1000,
+            ) as evaluation_response:
+                page.locator("#run-button").click()
+            assert evaluation_response.value.status in (200, 201), evaluation_response.value.text()
+            evaluation = evaluation_response.value.json()
+            assert evaluation["dataset_id"] == imported["dataset_id"], evaluation
+            assert evaluation["selected_case_ids"] == ["willow-101", "willow-102"], evaluation
+            assert len(evaluation["variants"]) == 2, evaluation
+            rows = [row for variant in evaluation["variants"] for row in variant["rows"]]
+            assert len(rows) == 4 and all(row.get("response", "").strip() and not row.get("error") for row in rows), rows
+            assert [row["case"]["source"]["original_id"] for row in evaluation["variants"][0]["rows"]] == [
+                "willow-101", "willow-102",
+            ]
             expect(page.locator("#results-section")).to_be_visible()
-            expect(page.locator("#inspect-case option")).to_have_count(2)
-            inspected = []
-            for row in rows:
-                case_id = row["case_id"]
-                page.locator("#inspect-case").select_option(case_id)
-                expect(page.locator("#answer-grid .answer-card")).to_have_count(1)
-                expect(page.locator("#answer-grid .answer-card > pre.response")).to_have_text(row["response"])
-                expect(page.locator("#inspect-context .visual-question")).to_contain_text(row["input"]["text"])
-                page.locator("#inspect-context summary").click()
-                context = page.locator("#inspect-context .context-grid").inner_text()
-                assert row["expected"] in context, context
-                inspected.append(case_id)
+            expect(page.locator("#answer-grid .answer-card")).to_have_count(2)
 
             stored = runner.get_evaluation(evaluation["id"])
             assert stored and stored["dataset_id"] == imported["dataset_id"], stored
@@ -153,9 +160,9 @@ def main() -> int:
                 "model": model,
                 "imported_count": imported["imported_count"],
                 "failed_rows": len(failure_rows),
-                "inspected_case_ids": inspected,
-                "downloaded_failure_csv": str(failure_path.relative_to(ROOT)),
+                "selected_case_ids": evaluation["selected_case_ids"],
                 "responses_received": len(rows),
+                "downloaded_failure_csv": str(failure_path.relative_to(ROOT)),
             }
             (output / "summary.json").write_text(
                 json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

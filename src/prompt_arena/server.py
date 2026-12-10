@@ -4,6 +4,7 @@ import html
 import json
 import threading
 import uuid
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -319,10 +320,11 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
     def save_import_artifacts(dataset_id: str, cases: list[dict[str, Any]], failures: list[dict[str, Any]],
                               headers: list[str]) -> str | None:
         dataset_import_dir.mkdir(parents=True, exist_ok=True)
-        dataset_path = dataset_import_dir / f"{dataset_id}.jsonl"
-        pending_path = dataset_path.with_suffix(".tmp")
-        pending_path.write_text("".join(json.dumps(case, ensure_ascii=False) + "\n" for case in cases), encoding="utf-8")
-        pending_path.replace(dataset_path)
+        dataset_path = import_dataset_path(dataset_id)
+        if cases:
+            pending_path = dataset_path.with_suffix(".tmp")
+            pending_path.write_text("".join(json.dumps(case, ensure_ascii=False) + "\n" for case in cases), encoding="utf-8")
+            pending_path.replace(dataset_path)
         if not failures:
             return None
         failure_path = dataset_import_dir / f"{dataset_id}-failed.csv"
@@ -330,6 +332,24 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
         failure_pending_path.write_text(export_dataset_import_failures(failures, headers), encoding="utf-8-sig")
         failure_pending_path.replace(failure_path)
         return f"/api/dataset-import/failed/{dataset_id}.csv"
+
+    def import_dataset_path(dataset_id: str) -> Path:
+        """Resolve a UUID-named imported dataset while keeping it inside storage."""
+        try:
+            normalized_id = str(uuid.UUID(dataset_id))
+        except (ValueError, TypeError, AttributeError):
+            raise ValueError("导入数据集标识无效") from None
+        base = dataset_import_dir.resolve()
+        path = (base / f"{normalized_id}.jsonl").resolve()
+        if path.parent != base:
+            raise ValueError("导入数据集路径无效")
+        return path
+
+    def load_import_dataset(dataset_id: str) -> list[dict[str, Any]]:
+        path = import_dataset_path(dataset_id)
+        if not path.is_file():
+            raise FileNotFoundError("找不到导入数据集")
+        return load_cases(path)
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
@@ -396,6 +416,34 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     "model": provider.get("model", ""),
                     "templates": prompt_revisions.templates_with_default(load_templates(config["templates_path"])),
                 })
+            elif path == "/api/dataset-import/datasets":
+                datasets = []
+                if dataset_import_dir.is_dir():
+                    base = dataset_import_dir.resolve()
+                    for dataset_path in dataset_import_dir.glob("*.jsonl"):
+                        try:
+                            dataset_id = str(uuid.UUID(dataset_path.stem))
+                            if dataset_path.resolve().parent != base:
+                                continue
+                            cases = load_cases(dataset_path)
+                            created_at = datetime.fromtimestamp(dataset_path.stat().st_mtime, timezone.utc).isoformat()
+                        except (ValueError, OSError, TypeError):
+                            continue
+                        datasets.append({
+                            "id": dataset_id,
+                            "imported_count": len(cases),
+                            "created_at": created_at,
+                        })
+                datasets.sort(key=lambda item: item["created_at"], reverse=True)
+                self._json(200, datasets)
+            elif path.startswith("/api/dataset-import/datasets/"):
+                dataset_id = path.removeprefix("/api/dataset-import/datasets/").strip("/")
+                try:
+                    cases = load_import_dataset(dataset_id)
+                except (ValueError, FileNotFoundError, OSError):
+                    self._json(404, {"error": "找不到导入数据集"})
+                else:
+                    self._json(200, {"id": str(uuid.UUID(dataset_id)), "cases": cases})
             elif path.startswith("/api/dataset-import/failed/") and path.endswith(".csv"):
                 dataset_id = path.removeprefix("/api/dataset-import/failed/").removesuffix(".csv")
                 try:
@@ -830,7 +878,8 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                         mapped = map_csv(content, dataset_mapping(payload))
                         case_rows = [
                             {"id": case["id"], "question": case["input"]["text"],
-                             "expected": case["expected"], "row_number": case["source"]["row_number"]}
+                             "expected": case["expected"], "tags": case["tags"],
+                             "row_number": case["source"]["row_number"]}
                             for case in mapped["cases"][:8]
                         ]
                         inspected.update({
@@ -858,22 +907,17 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                             "error": "没有可导入的有效样本",
                             "dataset_id": dataset_id,
                             "imported_count": 0,
+                            "failed_count": len(failures),
                             "failed_rows": failures,
                             "failed_csv_url": failed_csv_url,
                         })
                         return
                     dataset_id = str(uuid.uuid4())
-                    evaluation = runner.run(
-                        payload.get("variants"),
-                        model=payload.get("model"),
-                        case_snapshots=cases,
-                        dataset_id=dataset_id,
-                    )
                     failed_csv_url = save_import_artifacts(dataset_id, cases, failures, mapped["headers"])
                     self._json(201, {
-                        "evaluation": evaluation,
                         "dataset_id": dataset_id,
                         "imported_count": len(cases),
+                        "failed_count": len(failures),
                         "failed_rows": failures,
                         "failed_csv_url": failed_csv_url,
                     })
@@ -1136,13 +1180,25 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     raise TypeError("Request body must be a JSON object")
                 variants = payload.get("variants", payload.get("prompt_variants", []))
                 dataset_id = payload.get("dataset_id")
-                if dataset_id is not None:
+                dataset_source = payload.get("dataset_source")
+                if dataset_source is None and dataset_id is not None:
+                    dataset_source = "failure_workbench"
+                if dataset_source is not None:
+                    if not isinstance(dataset_source, str) or dataset_source not in {"dataset_import", "failure_workbench"}:
+                        raise ValueError("Unknown dataset source")
                     if not isinstance(dataset_id, str) or not dataset_id:
-                        raise ValueError("Choose a saved repair dataset")
+                        raise ValueError("Choose a saved dataset")
                     if payload.get("tags"):
-                        raise ValueError("Choose cases from the repair dataset")
-                    dataset = load_dataset(config["failure_workbench_path"], dataset_id)
-                    cases = dataset["cases"]
+                        raise ValueError("Choose cases from the saved dataset")
+                    if dataset_source == "dataset_import":
+                        try:
+                            cases = load_import_dataset(dataset_id)
+                        except FileNotFoundError:
+                            self._json(404, {"error": "找不到导入数据集"})
+                            return
+                    else:
+                        dataset = load_dataset(config["failure_workbench_path"], dataset_id)
+                        cases = dataset["cases"]
                     case_ids = payload.get("case_ids")
                     if case_ids is not None:
                         if not isinstance(case_ids, list) or any(not isinstance(case_id, str) for case_id in case_ids):

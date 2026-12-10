@@ -1,5 +1,5 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { config: {}, cases: [], templates: [], evaluations: [], baselines: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, costReport: null, promptRevision: { evaluationId: '', revisions: [], selectedCaseIds: new Set(), activeRevisionId: '', defaultRevisionId: '' }, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', datasetSource: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
+const state = { config: {}, cases: [], templates: [], evaluations: [], baselines: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, costReport: null, reviewQueueVariants: [], reviewQueueSaving: false, promptRevision: { evaluationId: '', revisions: [], selectedCaseIds: new Set(), activeRevisionId: '', defaultRevisionId: '' }, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', datasetSource: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
 const draftKey = 'prompt-arena-variants-v1';
 const conversationDraftKey = 'prompt-arena-conversation-variants-v1';
 const sweepDraftKey = 'prompt-arena-sweep-v1';
@@ -928,9 +928,95 @@ async function setPromptRevisionDefault() {
   }
 }
 
+function availableReviewVariants(result, caseId) {
+  return (result?.variants || []).filter((variant) => {
+    const row = (variant.rows || []).find((item) => item.case_id === caseId);
+    return row && !row.error && typeof row.response === 'string' && row.response.trim();
+  });
+}
+
+function updateReviewQueueControls() {
+  const caseId = $('#inspect-case').value;
+  const variants = availableReviewVariants(state.result, caseId);
+  const first = $('#review-queue-variant-a');
+  const second = $('#review-queue-variant-b');
+  const names = variants.map((variant) => variant.name);
+  const nextPair = state.reviewQueueVariants.filter((name) => names.includes(name));
+  let nameA = nextPair[0] || names[0] || '';
+  let nameB = nextPair.find((name) => name !== nameA) || names.find((name) => name !== nameA) || '';
+  first.innerHTML = variants.map((variant) => `<option value="${escapeHTML(variant.name)}">${escapeHTML(variant.name)}</option>`).join('');
+  second.innerHTML = first.innerHTML;
+  first.value = nameA;
+  second.value = nameB;
+  state.reviewQueueVariants = [nameA, nameB];
+  const hasPair = names.length >= 2;
+  const validPair = hasPair && nameA && nameB && nameA !== nameB;
+  first.disabled = !hasPair || state.reviewQueueSaving;
+  second.disabled = !hasPair || state.reviewQueueSaving;
+  $('#review-queue-note').disabled = !hasPair || state.reviewQueueSaving;
+  $('#add-review-case').disabled = !validPair || state.reviewQueueSaving;
+  const status = $('#review-queue-status');
+  if (status.dataset.caseId !== caseId) {
+    status.dataset.caseId = caseId;
+    status.dataset.tone = '';
+  } else if (['pending', 'success', 'error'].includes(status.dataset.tone)) {
+    return;
+  }
+  status.dataset.tone = '';
+  if (!caseId || !hasPair) status.textContent = '此样本至少需要两个有回答的版本才能加入复核。';
+  else if (!validPair) status.textContent = '请选择两个不同的回答版本。';
+  else status.textContent = '已选择本次评测中保存的回答；加入队列不会重新调用模型。';
+}
+
+async function addResultCaseToReviewQueue() {
+  const caseId = $('#inspect-case').value;
+  const variantNames = [$('#review-queue-variant-a').value, $('#review-queue-variant-b').value];
+  if (!caseId || !variantNames[0] || !variantNames[1] || variantNames[0] === variantNames[1] || state.reviewQueueSaving) return;
+  state.reviewQueueSaving = true;
+  $('#review-queue-variant-a').disabled = true;
+  $('#review-queue-variant-b').disabled = true;
+  $('#review-queue-note').disabled = true;
+  $('#add-review-case').disabled = true;
+  $('#review-queue-status').dataset.caseId = caseId;
+  $('#review-queue-status').dataset.tone = 'pending';
+  $('#review-queue-status').textContent = '正在加入复核队列…';
+  try {
+    await api(`/api/review-queue/evaluations/${encodeURIComponent(state.result.id)}/cases/${encodeURIComponent(caseId)}`, {
+      method: 'POST',
+      body: JSON.stringify({ variant_names: variantNames, note: $('#review-queue-note').value.trim() }),
+    });
+    if ($('#inspect-case').value === caseId) {
+      $('#review-queue-status').textContent = '已加入人工复核队列，可在复核队列页面查看。';
+      $('#review-queue-status').dataset.tone = 'success';
+    }
+  } catch (error) {
+    if ($('#inspect-case').value === caseId) {
+      $('#review-queue-status').textContent = `加入复核失败：${error.message}`;
+      $('#review-queue-status').dataset.tone = 'error';
+    }
+  } finally {
+    state.reviewQueueSaving = false;
+    updateReviewQueueControls();
+  }
+}
+
+function renderManualReviewConclusion(result, caseId) {
+  const container = $('#manual-review-conclusion');
+  const review = (result.manual_reviews || []).find((item) => item.case_id === caseId && item.status === 'done');
+  if (!review) {
+    container.replaceChildren();
+    return;
+  }
+  const winner = review.winner === 'tie' ? '平局' : `${review.winner} 获胜`;
+  const variants = (review.variant_names || []).join('、');
+  container.innerHTML = `<section class="manual-review-conclusion" aria-label="人工复核结论"><div class="manual-review-conclusion-head"><strong>人工复核结论</strong><span>${escapeHTML(winner)}</span></div><p>比较版本：${escapeHTML(variants || '未知')}</p>${review.note ? `<p>备注：${escapeHTML(review.note)}</p>` : ''}</section>`;
+}
+
 function renderAnswers() {
   const result = state.result;
   if (!result) return;
+  updateReviewQueueControls();
+  renderManualReviewConclusion(result, $('#inspect-case').value);
   if (!$('#inspect-case').value) {
     $('#inspect-context').innerHTML = '';
     $('#answer-grid').innerHTML = '<p class="empty-inline">所有版本均通过了全部案例。</p>';
@@ -2226,6 +2312,15 @@ $('#blind-comparison').addEventListener('change', () => {
 $('#blind-results-criterion').addEventListener('change', () => renderBlindResults(state.blindSession));
 $('#inspect-failures').addEventListener('change', renderInspectCases);
 $('#inspect-case').addEventListener('change', renderAnswers);
+$('#review-queue-variant-a').addEventListener('change', () => {
+  state.reviewQueueVariants = [$('#review-queue-variant-a').value, $('#review-queue-variant-b').value];
+  updateReviewQueueControls();
+});
+$('#review-queue-variant-b').addEventListener('change', () => {
+  state.reviewQueueVariants = [$('#review-queue-variant-a').value, $('#review-queue-variant-b').value];
+  updateReviewQueueControls();
+});
+$('#add-review-case').addEventListener('click', addResultCaseToReviewQueue);
 $('#revision-source-variant').addEventListener('change', () => {
   const source = promptRevisionSource();
   state.promptRevision.activeRevisionId = '';

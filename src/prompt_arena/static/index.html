@@ -300,6 +300,17 @@
         <div class="panel inspect-panel">
           <div class="panel-title-row"><div><h3>检查回答</h3><p>查看实际回答和各项检查结果</p></div><span class="table-label">逐案例查看</span></div>
           <div class="inspect-controls"><label for="inspect-case">案例</label><select id="inspect-case"></select><label class="checkbox-control"><input id="inspect-failures" type="checkbox"> 仅显示未通过项</label></div>
+          <section class="review-queue-entry" aria-label="加入人工复核队列">
+            <div class="review-queue-entry-heading"><h4>加入人工复核队列</h4><p>选择当前样本的两个已有回答；不会重新调用模型。</p></div>
+            <div class="review-queue-entry-controls">
+              <label for="review-queue-variant-a">回答版本 A</label><select id="review-queue-variant-a" disabled></select>
+              <label for="review-queue-variant-b">回答版本 B</label><select id="review-queue-variant-b" disabled></select>
+              <label for="review-queue-note">复核备注（可选）</label><input id="review-queue-note" maxlength="4000" placeholder="记录需要人工核对的原因" disabled>
+              <button class="secondary-button" id="add-review-case" type="button" disabled>加入复核</button>
+            </div>
+            <p class="review-queue-entry-status" id="review-queue-status" role="status" aria-live="polite">选择两个不同的回答版本后加入复核。</p>
+          </section>
+          <div id="manual-review-conclusion"></div>
           <div class="inspect-context" id="inspect-context"></div>
           <div class="answer-grid" id="answer-grid"></div>
           <section class="prompt-revision" id="prompt-revision">

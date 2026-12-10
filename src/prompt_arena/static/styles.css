@@ -287,6 +287,22 @@ h1 { font: 600 clamp(32px, 4vw, 45px)/1.07 'Space Grotesk', sans-serif; letter-s
 .inspect-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin: -3px 0 12px; }
 .inspect-controls label { color: var(--muted); font-size: 11px; }
 .inspect-controls select { max-width: 70%; min-width: 150px; height: 31px; border: 1px solid var(--line); border-radius: 6px; background: white; padding: 0 9px; color: #30362f; font-size: 11px; outline: none; }
+.review-queue-entry { margin: 0 0 12px; padding: 11px 12px; border: 1px solid #dce8dd; border-radius: 8px; background: #f7faf6; }
+.review-queue-entry-heading h4 { margin: 0; color: #3c493c; font-size: 11px; }
+.review-queue-entry-heading p { margin: 3px 0 9px; color: var(--muted); font-size: 10px; }
+.review-queue-entry-controls { display: grid; grid-template-columns: auto minmax(90px, 1fr) auto minmax(90px, 1fr) auto minmax(120px, 1.4fr) auto; align-items: center; gap: 6px; }
+.review-queue-entry-controls label { color: #687168; font-size: 9px; }
+.review-queue-entry-controls select, .review-queue-entry-controls input { min-width: 0; height: 31px; border: 1px solid var(--line); border-radius: 6px; padding: 0 7px; color: #30362f; background: #fff; font-size: 10px; }
+.review-queue-entry-controls button { min-height: 31px; padding: 0 10px; white-space: nowrap; }
+.review-queue-entry-status { min-height: 14px; margin: 7px 0 0; color: var(--muted); font-size: 9px; }
+.review-queue-entry-status[data-tone="success"] { color: #286946; }
+.review-queue-entry-status[data-tone="error"] { color: #a64038; }
+.manual-review-conclusion { margin: 0 0 12px; padding: 10px 12px; border: 1px solid #cfe3d3; border-radius: 8px; background: #f0f8f1; color: #465248; font-size: 10px; }
+.manual-review-conclusion-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.manual-review-conclusion-head strong { font-size: 11px; }
+.manual-review-conclusion-head span { padding: 3px 7px; border-radius: 99px; color: #286946; background: #deeee2; font-weight: 700; }
+.manual-review-conclusion p { margin: 5px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 650px) { .review-queue-entry-controls { grid-template-columns: auto minmax(0, 1fr); } .review-queue-entry-controls button { grid-column: 1 / -1; } }
 .checkbox-control { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; color: var(--muted); font-size: 10px; white-space: nowrap; cursor: pointer; }
 .checkbox-control input { accent-color: var(--green); }
 .case-context { margin: 0 0 12px; border: 1px solid var(--line); border-radius: 8px; background: #fafbf9; color: #697168; font-size: 11px; }

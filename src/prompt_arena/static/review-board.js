@@ -6,6 +6,8 @@ const reviewState = {
   cases: [],
   selectedCaseId: '',
   savingPreference: false,
+  queueVariantNames: [],
+  addingToQueue: false,
 };
 
 const statusLabels = { pending: '待复核', review: '复核中', done: '已复核' };
@@ -45,6 +47,31 @@ function setMessage(message, tone = '') {
 
 function reviewFor(caseId) {
   return reviewState.reviews.get(caseId) || { status: 'pending', notes: '' };
+}
+
+function availableQueueVariants(selected) {
+  return selected.variants.filter(({ row }) => !row.error && typeof row.response === 'string' && row.response.trim());
+}
+
+function updateQueueEntryControls() {
+  const first = $('#queue-variant-a', $('#review-detail'));
+  const second = $('#queue-variant-b', $('#review-detail'));
+  const button = $('#add-review-case', $('#review-detail'));
+  if (!first || !second || !button) return;
+  const status = $('#queue-entry-status', $('#review-detail'));
+  const caseId = button.dataset.caseId || '';
+  if (status.dataset.caseId !== caseId) {
+    status.dataset.caseId = caseId;
+    status.dataset.tone = '';
+  }
+  first.disabled = reviewState.addingToQueue || first.options.length < 2;
+  second.disabled = reviewState.addingToQueue || second.options.length < 2;
+  const names = [first.value, second.value];
+  button.disabled = reviewState.addingToQueue || !names[0] || !names[1] || names[0] === names[1];
+  if (['pending', 'success', 'error'].includes(status.dataset.tone)) return;
+  if (names[0] === names[1]) status.textContent = '请选择两个不同的回答版本。';
+  else if (!names[0] || !names[1]) status.textContent = '此样本需要两个已有回答版本才能加入复核。';
+  else status.textContent = '加入时会附带上方填写的复核备注，不会重新调用模型。';
 }
 
 function preferenceFor(caseId) {
@@ -172,6 +199,13 @@ function renderDetail() {
   const selectedIndex = reviewState.cases.findIndex((item) => item.caseId === selected.caseId);
   const hasNext = selectedIndex >= 0 && selectedIndex < reviewState.cases.length - 1;
   const preferenceNames = { a: 'A 更好', b: 'B 更好', tie: '持平' };
+  const queueVariants = availableQueueVariants(selected);
+  const queueNames = queueVariants.map(({ variant }) => variant.name);
+  const currentPair = reviewState.queueVariantNames.filter((name) => queueNames.includes(name));
+  const queueNameA = currentPair[0] || queueNames[0] || '';
+  const queueNameB = currentPair.find((name) => name !== queueNameA) || queueNames.find((name) => name !== queueNameA) || '';
+  reviewState.queueVariantNames = [queueNameA, queueNameB];
+  const queueOptions = (chosen) => queueVariants.map(({ variant }) => `<option value="${escapeHTML(variant.name)}" ${variant.name === chosen ? 'selected' : ''}>${escapeHTML(variant.name)}</option>`).join('');
   $('#review-detail').innerHTML = `<section class="panel review-sample">
     <header class="review-sample-heading"><div><p class="eyebrow">样本详情</p><h2>${escapeHTML(selected.caseId)}</h2></div><span>${selected.variants.length} 个版本</span></header>
     <div class="review-context-grid">
@@ -198,9 +232,26 @@ function renderDetail() {
       </select></label>
       <label for="review-notes">复核备注<textarea id="review-notes" maxlength="4000" placeholder="记录回答差异、问题原因或后续提示词改进建议">${escapeHTML(review.notes)}</textarea></label>
     </div>
+    <section class="review-queue-entry" aria-label="加入人工复核队列">
+      <div class="review-queue-entry-heading"><h4>加入人工复核队列</h4><p>复用本次评测中已保存的回答；不会重新调用模型。</p></div>
+      <div class="review-queue-entry-controls">
+        <label for="queue-variant-a">回答版本 A</label><select id="queue-variant-a" ${queueVariants.length < 2 || reviewState.addingToQueue ? 'disabled' : ''}>${queueOptions(queueNameA)}</select>
+        <label for="queue-variant-b">回答版本 B</label><select id="queue-variant-b" ${queueVariants.length < 2 || reviewState.addingToQueue ? 'disabled' : ''}>${queueOptions(queueNameB)}</select>
+        <button class="secondary-button" id="add-review-case" type="button" data-case-id="${escapeHTML(selected.caseId)}" ${queueVariants.length < 2 || reviewState.addingToQueue ? 'disabled' : ''}>加入复核</button>
+      </div>
+      <p class="review-queue-entry-status" id="queue-entry-status" data-case-id="${escapeHTML(selected.caseId)}" role="status" aria-live="polite">${queueVariants.length < 2 ? '此样本至少需要两个有回答的版本才能加入复核。' : '加入时会附带上方填写的复核备注，不会重新调用模型。'}</p>
+    </section>
     <div class="review-save-row"><span class="review-updated-at">${escapeHTML(updatedAt)}</span><button class="secondary-button" id="save-review" type="button">仅保存备注</button></div>
     <div class="review-next-row"><button class="text-button" id="previous-review" type="button" ${selectedIndex <= 0 ? 'disabled' : ''}>← 上一条</button><span>第 ${selectedIndex + 1} / ${reviewState.cases.length} 条</span><button class="text-button" id="next-review" type="button" ${!hasNext ? 'disabled' : ''}>下一条 →</button></div>
   </section>`;
+  $('#queue-variant-a', $('#review-detail')).addEventListener('change', () => {
+    reviewState.queueVariantNames = [$('#queue-variant-a', $('#review-detail')).value, $('#queue-variant-b', $('#review-detail')).value];
+    updateQueueEntryControls();
+  });
+  $('#queue-variant-b', $('#review-detail')).addEventListener('change', () => {
+    reviewState.queueVariantNames = [$('#queue-variant-a', $('#review-detail')).value, $('#queue-variant-b', $('#review-detail')).value];
+    updateQueueEntryControls();
+  });
 }
 
 function render() {
@@ -291,6 +342,37 @@ async function savePreference(preference) {
   }
 }
 
+async function addSelectedCaseToQueue() {
+  const caseId = reviewState.selectedCaseId;
+  const evaluation = reviewState.evaluation;
+  const variantNames = [$('#queue-variant-a', $('#review-detail')).value, $('#queue-variant-b', $('#review-detail')).value];
+  if (!caseId || !evaluation || !variantNames[0] || !variantNames[1] || variantNames[0] === variantNames[1] || reviewState.addingToQueue) return;
+  reviewState.addingToQueue = true;
+  updateQueueEntryControls();
+  const status = $('#queue-entry-status', $('#review-detail'));
+  status.dataset.caseId = caseId;
+  status.dataset.tone = 'pending';
+  status.textContent = '正在加入复核队列…';
+  try {
+    await api(`/api/review-queue/evaluations/${encodeURIComponent(evaluation.id)}/cases/${encodeURIComponent(caseId)}`, {
+      method: 'POST',
+      body: JSON.stringify({ variant_names: variantNames, note: $('#review-notes', $('#review-detail')).value.trim() }),
+    });
+    if (reviewState.selectedCaseId === caseId) {
+      status.textContent = '已加入人工复核队列，可在复核队列页面查看。';
+      status.dataset.tone = 'success';
+    }
+  } catch (error) {
+    if (reviewState.selectedCaseId === caseId) {
+      status.textContent = `加入复核失败：${error.message}`;
+      status.dataset.tone = 'error';
+    }
+  } finally {
+    reviewState.addingToQueue = false;
+    updateQueueEntryControls();
+  }
+}
+
 $('#review-evaluation').addEventListener('change', async (event) => {
   reviewState.selectedCaseId = '';
   try { await loadEvaluation(event.target.value); }
@@ -319,6 +401,7 @@ $('#review-case-list').addEventListener('click', (event) => {
 $('#review-detail').addEventListener('click', (event) => {
   const preferenceButton = event.target.closest('[data-preference]');
   if (preferenceButton) savePreference(preferenceButton.dataset.preference);
+  if (event.target.closest('#add-review-case')) addSelectedCaseToQueue();
   if (event.target.closest('#save-review')) saveReview();
   if (event.target.closest('#previous-review')) {
     const current = reviewState.cases.findIndex((item) => item.caseId === reviewState.selectedCaseId);

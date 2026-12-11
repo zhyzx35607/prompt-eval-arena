@@ -1,4 +1,4 @@
-# Prompt Arena
+# Prompt Arena 提示词评测工作台
 
 Prompt Arena 是一款本地运行的提示词与模型评测工作台。它可以调用 Ollama 或 OpenAI 兼容接口运行真实评测、检查逐题评分，并对隐藏身份的双答案进行盲评。评测结果保存在本机，可继续查看、复核和导出。
 
@@ -23,13 +23,15 @@ Prompt Arena 是一款本地运行的提示词与模型评测工作台。它可�
 
 ## 安装与快速开始
 
+运行环境需要 Python 3.10 或更高版本。项目使用 `uv` 管理依赖，若要运行本地模型示例，还需要安装并启动 Ollama。评测结果默认保存在本机，不会自动上传到外部服务。
+
 安装 [uv](https://docs.astral.sh/uv/) 和 [Ollama](https://ollama.com/)，启动 Ollama 后获取示例模型：
 
 ```sh
 ollama pull llama3.2
 ```
 
-在仓库根目录安装项目并启动网页工作台：
+在仓库根目录安装项目并启动网页工作台，一条命令即可完成依赖同步和服务启动：
 
 ```sh
 export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"

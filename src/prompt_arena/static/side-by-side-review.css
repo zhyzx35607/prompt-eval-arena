@@ -53,6 +53,15 @@
 .preference-actions button:hover, .preference-actions button[aria-pressed="true"] { border-color: #a9c9b0; color: var(--green-dark); background: var(--green-pale); }
 .preference-actions button[data-choice="tie"][aria-pressed="true"] { border-color: #d5d9d1; color: #50574f; background: #f0f2ef; }
 .preference-actions button:disabled { opacity: .6; cursor: wait; }
+.side-sample-note { display: grid; gap: 10px; margin-top: 12px; padding: 15px 17px; }
+.side-sample-note > label { display: grid; gap: 6px; color: #536052; font-size: 11px; font-weight: 700; }
+.side-sample-note textarea { width: 100%; min-height: 92px; resize: vertical; border: 1px solid #e5e9e2; border-radius: 8px; padding: 10px 11px; color: #384037; background: #fff; font: 12px/1.6 system-ui, sans-serif; }
+.side-sample-note textarea::placeholder { color: #9ba197; }
+.side-sample-note textarea:focus-visible { outline: 3px solid rgba(30, 111, 76, .18); border-color: #9bbda3; }
+.side-sample-note textarea:disabled { color: #747b72; background: #f7f8f6; }
+.side-sample-note-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.side-sample-note-actions > span { flex: 1 1 220px; color: var(--muted); font-size: 10px; line-height: 1.5; }
+.side-sample-note-actions button:disabled { opacity: .55; cursor: not-allowed; }
 .sample-navigation { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; }
 .sample-navigation > span { color: var(--muted); font-size: 10px; }
 .side-review-main footer { display: flex; justify-content: space-between; gap: 12px; padding: 28px 0 8px; color: var(--muted); font-size: 10px; }
@@ -70,6 +79,9 @@
   .answer-copy { min-height: 100px; }
   .preference-panel { align-items: stretch; flex-direction: column; gap: 11px; }
   .preference-actions button { flex: 1; }
+  .side-sample-note-actions { align-items: stretch; }
+  .side-sample-note-actions > span { flex-basis: 100%; }
+  .side-sample-note-actions button { flex: 1; }
   .side-review-main footer { flex-direction: column; }
 }
 @media (max-width: 440px) {
@@ -78,5 +90,7 @@
   .side-review-setup label:first-child, .side-review-setup .primary-button { grid-column: auto; }
   .preference-actions { gap: 5px; }
   .preference-actions button { padding: 0 8px; font-size: 10px; }
+  .side-sample-note { padding: 13px; }
+  .side-sample-note-actions button { min-height: 34px; padding: 0 9px; font-size: 10px; }
   .sample-navigation .secondary-button { min-height: 34px; padding: 0 9px; font-size: 10px; }
 }

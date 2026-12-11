@@ -3,11 +3,14 @@ const reviewState = {
   evaluation: null,
   reviews: new Map(),
   preferences: new Map(),
+  sampleNotes: new Map(),
+  sampleNoteDrafts: new Map(),
   cases: [],
   selectedCaseId: '',
   savingPreference: false,
   queueVariantNames: [],
   addingToQueue: false,
+  savingSampleNote: false,
 };
 
 const statusLabels = { pending: '待复核', review: '复核中', done: '已复核' };
@@ -16,6 +19,10 @@ function escapeHTML(value) {
   return String(value ?? '').replace(/[&<>"']/g, (character) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   })[character]);
+}
+
+function sampleNoteDraftKey(evaluationId, caseId) {
+  return `${evaluationId}\u0000${caseId}`;
 }
 
 function formatValue(value) {
@@ -140,6 +147,7 @@ function renderCaseList() {
   }
   $('#review-case-list').innerHTML = visible.map((item) => {
     const review = reviewFor(item.caseId);
+    const hasSampleNote = Boolean(reviewState.sampleNotes.get(item.caseId)?.note);
     const preference = preferenceFor(item.caseId);
     const preview = item.variants.find(({ row }) => row.input != null)?.row.input;
     const spread = scoreSpread(item);
@@ -149,7 +157,7 @@ function renderCaseList() {
     return `<button class="review-case-option" type="button" data-case-id="${escapeHTML(item.caseId)}" aria-current="${item.caseId === reviewState.selectedCaseId}">
       <span class="review-case-option-head"><strong>${escapeHTML(item.caseId)}</strong><span class="review-status-badge" data-status="${preference ? 'done' : review.status}">${badge}</span></span>
       <small>${escapeHTML(casePreview(preview))}</small>
-      <span class="review-case-score-gap" data-different="${spread > 0}">${scoreSummary}</span>
+      <span class="review-case-score-gap" data-different="${spread > 0}">${scoreSummary}${hasSampleNote ? ' · 有审阅备注' : ''}</span>
     </button>`;
   }).join('');
 }
@@ -199,6 +207,10 @@ function renderDetail() {
   const selectedIndex = reviewState.cases.findIndex((item) => item.caseId === selected.caseId);
   const hasNext = selectedIndex >= 0 && selectedIndex < reviewState.cases.length - 1;
   const preferenceNames = { a: 'A 更好', b: 'B 更好', tie: '持平' };
+  const sampleNote = reviewState.sampleNotes.get(selected.caseId);
+  const noteDraftKey = sampleNoteDraftKey(reviewState.evaluation.id, selected.caseId);
+  const sampleNoteText = reviewState.sampleNoteDrafts.has(noteDraftKey)
+    ? reviewState.sampleNoteDrafts.get(noteDraftKey) : sampleNote?.note || '';
   const queueVariants = availableQueueVariants(selected);
   const queueNames = queueVariants.map(({ variant }) => variant.name);
   const currentPair = reviewState.queueVariantNames.filter((name) => queueNames.includes(name));
@@ -230,8 +242,12 @@ function renderDetail() {
         <option value="review" ${review.status === 'review' ? 'selected' : ''}>复核中</option>
         <option value="done" ${review.status === 'done' ? 'selected' : ''}>已复核</option>
       </select></label>
-      <label for="review-notes">复核备注<textarea id="review-notes" maxlength="4000" placeholder="记录回答差异、问题原因或后续提示词改进建议">${escapeHTML(review.notes)}</textarea></label>
+      <label for="review-conclusion-notes">复核结论说明<textarea id="review-conclusion-notes" maxlength="4000" placeholder="记录回答差异、问题原因或后续提示词改进建议">${escapeHTML(review.notes)}</textarea></label>
     </div>
+    <section class="sample-review-note" aria-label="样本审阅备注">
+      <label for="sample-review-note">审阅备注<textarea id="sample-review-note" maxlength="4000" placeholder="例如：事实正确但太啰嗦；需要专家复核">${escapeHTML(sampleNoteText)}</textarea></label>
+      <div class="sample-review-note-actions"><span id="sample-review-note-status" role="status" aria-live="polite">${sampleNote?.updated_at ? `上次保存：${escapeHTML(new Date(sampleNote.updated_at).toLocaleString('zh-CN'))}` : '备注独立保存，不会修改复核状态。'}</span><button class="secondary-button" id="save-sample-review-note" type="button">保存备注</button><button class="text-button" id="delete-sample-review-note" type="button" ${sampleNote?.note ? '' : 'disabled'}>删除备注</button></div>
+    </section>
     <section class="review-queue-entry" aria-label="加入人工复核队列">
       <div class="review-queue-entry-heading"><h4>加入人工复核队列</h4><p>复用本次评测中已保存的回答；不会重新调用模型。</p></div>
       <div class="review-queue-entry-controls">
@@ -252,6 +268,7 @@ function renderDetail() {
     reviewState.queueVariantNames = [$('#queue-variant-a', $('#review-detail')).value, $('#queue-variant-b', $('#review-detail')).value];
     updateQueueEntryControls();
   });
+  updateSampleNoteControls();
 }
 
 function render() {
@@ -265,10 +282,14 @@ async function loadEvaluation(evaluationId) {
   setMessage('正在加载评测样本…');
   $('#export-review').href = `/api/review-board/evaluations/${encodeURIComponent(evaluationId)}/export.csv`;
   $('#export-review').setAttribute('aria-disabled', 'false');
-  const data = await api(`/api/review-board/evaluations/${encodeURIComponent(evaluationId)}`);
+  const [data, noteData] = await Promise.all([
+    api(`/api/review-board/evaluations/${encodeURIComponent(evaluationId)}`),
+    api(`/api/review-notes/evaluations/${encodeURIComponent(evaluationId)}`),
+  ]);
   reviewState.evaluation = data.evaluation;
   reviewState.reviews = new Map((data.reviews || []).map((item) => [item.case_id, item]));
   reviewState.preferences = new Map((data.preferences || []).map((item) => [item.case_id, item]));
+  reviewState.sampleNotes = new Map((noteData.items || []).filter((item) => item.note).map((item) => [item.case_id, item]));
   reviewState.cases = buildCases(data.evaluation);
   const query = new URLSearchParams(location.search);
   query.set('evaluation_id', evaluationId);
@@ -285,7 +306,7 @@ async function saveReview() {
   if (!caseId || !reviewState.evaluation) return;
   const button = $('#save-review');
   const status = $('#review-status').value;
-  const notes = $('#review-notes').value;
+  const notes = $('#review-conclusion-notes').value;
   button.disabled = true;
   setMessage('正在保存复核记录…');
   try {
@@ -298,6 +319,80 @@ async function saveReview() {
   } catch (error) {
     setMessage(`保存失败：${error.message}`, 'error');
     button.disabled = false;
+  }
+}
+
+function notifyReviewNotesUpdated(evaluationId) {
+  try {
+    localStorage.setItem('prompt-arena-review-updated', JSON.stringify({ evaluation_id: evaluationId, updated_at: Date.now() }));
+  } catch (_) { /* 浏览器禁用本地存储时，备注仍会保存在服务端。 */ }
+}
+
+function updateSampleNoteControls() {
+  const textarea = $('#sample-review-note', $('#review-detail'));
+  const saveButton = $('#save-sample-review-note', $('#review-detail'));
+  const deleteButton = $('#delete-sample-review-note', $('#review-detail'));
+  if (!textarea || !saveButton || !deleteButton) return;
+  const selectedId = reviewState.selectedCaseId;
+  const hasSavedNote = Boolean(reviewState.sampleNotes.get(selectedId)?.note);
+  textarea.disabled = reviewState.savingSampleNote;
+  saveButton.disabled = reviewState.savingSampleNote || !textarea.value.trim();
+  deleteButton.disabled = reviewState.savingSampleNote || !hasSavedNote;
+}
+
+async function saveSampleReviewNote() {
+  const caseId = reviewState.selectedCaseId;
+  const evaluationId = reviewState.evaluation?.id;
+  const textarea = $('#sample-review-note', $('#review-detail'));
+  if (!caseId || !evaluationId || !textarea || reviewState.savingSampleNote) return;
+  const note = textarea.value.trim();
+  const status = $('#sample-review-note-status', $('#review-detail'));
+  if (!note) {
+    status.textContent = '请填写备注；如需清除已有备注，请选择删除备注。';
+    return;
+  }
+  reviewState.savingSampleNote = true;
+  updateSampleNoteControls();
+  status.textContent = '正在保存审阅备注…';
+  try {
+    const saved = await api(`/api/review-notes/evaluations/${encodeURIComponent(evaluationId)}/cases/${encodeURIComponent(caseId)}`, {
+      method: 'PUT', body: JSON.stringify({ note }),
+    });
+    reviewState.sampleNotes.set(caseId, saved);
+    reviewState.sampleNoteDrafts.delete(sampleNoteDraftKey(evaluationId, caseId));
+    textarea.value = saved.note;
+    status.textContent = `已保存：${new Date(saved.updated_at).toLocaleString('zh-CN')}`;
+    notifyReviewNotesUpdated(evaluationId);
+    renderCaseList();
+  } catch (error) {
+    status.textContent = `保存失败：${error.message}`;
+  } finally {
+    reviewState.savingSampleNote = false;
+    updateSampleNoteControls();
+  }
+}
+
+async function deleteSampleReviewNote() {
+  const caseId = reviewState.selectedCaseId;
+  const evaluationId = reviewState.evaluation?.id;
+  if (!caseId || !evaluationId || reviewState.savingSampleNote || !reviewState.sampleNotes.get(caseId)?.note) return;
+  const status = $('#sample-review-note-status', $('#review-detail'));
+  reviewState.savingSampleNote = true;
+  updateSampleNoteControls();
+  status.textContent = '正在删除审阅备注…';
+  try {
+    await api(`/api/review-notes/evaluations/${encodeURIComponent(evaluationId)}/cases/${encodeURIComponent(caseId)}`, { method: 'DELETE' });
+    reviewState.sampleNotes.delete(caseId);
+    reviewState.sampleNoteDrafts.delete(sampleNoteDraftKey(evaluationId, caseId));
+    $('#sample-review-note', $('#review-detail')).value = '';
+    status.textContent = '审阅备注已删除。';
+    notifyReviewNotesUpdated(evaluationId);
+    renderCaseList();
+  } catch (error) {
+    status.textContent = `删除失败：${error.message}`;
+  } finally {
+    reviewState.savingSampleNote = false;
+    updateSampleNoteControls();
   }
 }
 
@@ -356,7 +451,7 @@ async function addSelectedCaseToQueue() {
   try {
     await api(`/api/review-queue/evaluations/${encodeURIComponent(evaluation.id)}/cases/${encodeURIComponent(caseId)}`, {
       method: 'POST',
-      body: JSON.stringify({ variant_names: variantNames, note: $('#review-notes', $('#review-detail')).value.trim() }),
+      body: JSON.stringify({ variant_names: variantNames, note: $('#review-conclusion-notes', $('#review-detail')).value.trim() }),
     });
     if (reviewState.selectedCaseId === caseId) {
       status.textContent = '已加入人工复核队列，可在复核队列页面查看。';
@@ -403,6 +498,8 @@ $('#review-detail').addEventListener('click', (event) => {
   if (preferenceButton) savePreference(preferenceButton.dataset.preference);
   if (event.target.closest('#add-review-case')) addSelectedCaseToQueue();
   if (event.target.closest('#save-review')) saveReview();
+  if (event.target.closest('#save-sample-review-note')) saveSampleReviewNote();
+  if (event.target.closest('#delete-sample-review-note')) deleteSampleReviewNote();
   if (event.target.closest('#previous-review')) {
     const current = reviewState.cases.findIndex((item) => item.caseId === reviewState.selectedCaseId);
     if (current > 0) { reviewState.selectedCaseId = reviewState.cases[current - 1].caseId; render(); }
@@ -411,6 +508,12 @@ $('#review-detail').addEventListener('click', (event) => {
     const current = reviewState.cases.findIndex((item) => item.caseId === reviewState.selectedCaseId);
     if (current >= 0 && current < reviewState.cases.length - 1) { reviewState.selectedCaseId = reviewState.cases[current + 1].caseId; render(); }
   }
+});
+
+$('#review-detail').addEventListener('input', (event) => {
+  if (event.target.id !== 'sample-review-note') return;
+  reviewState.sampleNoteDrafts.set(sampleNoteDraftKey(reviewState.evaluation.id, reviewState.selectedCaseId), event.target.value);
+  updateSampleNoteControls();
 });
 
 async function loadPage() {

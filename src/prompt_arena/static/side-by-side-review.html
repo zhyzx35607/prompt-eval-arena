@@ -63,6 +63,10 @@
         <div><h2>哪一个回答更好？</h2><p id="preference-hint">选择后保存并跳到下一条未审阅样本；可返回改判。</p></div>
         <div class="preference-actions"><button type="button" data-choice="a" aria-pressed="false">A 更好</button><button type="button" data-choice="tie" aria-pressed="false">两者持平</button><button type="button" data-choice="b" aria-pressed="false">B 更好</button></div>
       </section>
+      <section class="panel side-sample-note" aria-label="样本审阅备注">
+        <label for="sample-review-note">审阅备注<textarea id="sample-review-note" maxlength="4000" placeholder="例如：事实正确但太啰嗦；需要专家复核"></textarea></label>
+        <div class="side-sample-note-actions"><span id="sample-review-note-status" role="status" aria-live="polite">尚无审阅备注。</span><button type="button" class="secondary-button" id="save-sample-review-note">保存备注</button><button type="button" class="text-button" id="delete-sample-review-note" disabled>删除备注</button></div>
+      </section>
       <nav class="sample-navigation" aria-label="样本导航"><button type="button" id="previous-sample" class="secondary-button">← 上一条</button><span id="completion-note" aria-live="polite"></span><button type="button" id="next-sample" class="secondary-button">下一条 →</button></nav>
     </section>
     <footer><span>Prompt Arena · A/B 并排审阅</span><span>人工偏好与自动评分分别统计，改判会覆盖该样本的原有选择。</span></footer>

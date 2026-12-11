@@ -1,5 +1,5 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { config: {}, cases: [], templates: [], evaluations: [], baselines: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, scorecard: null, scorecardDimension: '', scorecardRequest: 0, sideBySideRequest: 0, errorBuckets: null, costReport: null, reviewQueueVariants: [], reviewQueueSaving: false, promptRevision: { evaluationId: '', revisions: [], selectedCaseIds: new Set(), activeRevisionId: '', defaultRevisionId: '' }, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', datasetSource: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
+const state = { config: {}, cases: [], templates: [], evaluations: [], baselines: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, scorecard: null, scorecardDimension: '', scorecardRequest: 0, sideBySideRequest: 0, reviewNotesFilterRequest: 0, errorBuckets: null, costReport: null, reviewQueueVariants: [], reviewQueueSaving: false, promptRevision: { evaluationId: '', revisions: [], selectedCaseIds: new Set(), activeRevisionId: '', defaultRevisionId: '' }, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', datasetSource: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
 const draftKey = 'prompt-arena-variants-v1';
 const conversationDraftKey = 'prompt-arena-conversation-variants-v1';
 const sweepDraftKey = 'prompt-arena-sweep-v1';
@@ -949,6 +949,56 @@ function findCase(caseId) {
   return state.cases.find((item) => item.id === caseId);
 }
 
+function renderReviewNotesFilter(data, error = '') {
+  const list = $('#review-notes-filter-list');
+  const status = $('#review-notes-filter-status');
+  if (error) {
+    status.textContent = `备注读取失败：${error}`;
+    list.innerHTML = '<p class="review-notes-filter-empty">无法读取审阅备注，请重试。</p>';
+    return;
+  }
+  const items = data?.items || [];
+  status.textContent = `找到 ${Number(data?.total || 0)} 个样本`;
+  if (!items.length) {
+    list.innerHTML = '<p class="review-notes-filter-empty">没有符合条件的样本。</p>';
+    return;
+  }
+  list.innerHTML = items.map((item) => {
+    const caseId = String(item.case_id || '');
+    const sample = findCase(caseId);
+    const name = sample ? caseLabel(sample) : caseId || '未知案例';
+    const note = String(item.note || '').trim();
+    const params = new URLSearchParams({ evaluation: item.evaluation_id || state.result.id, case_id: caseId });
+    const href = `${location.pathname}${location.search}#${params}`;
+    return `<article class="review-note-filter-item"><div class="review-note-filter-copy"><div class="review-note-filter-heading"><strong>${escapeHTML(name)}</strong><span class="review-note-filter-badge ${note ? 'has-note' : 'no-note'}">${note ? '有备注' : '无备注'}</span></div><p>${note ? escapeHTML(note) : '暂无审阅备注'}</p></div><a class="secondary-button" href="${escapeHTML(href)}">打开样本</a></article>`;
+  }).join('');
+}
+
+async function loadReviewNotesFilter(evaluationId = state.result?.id) {
+  if (!evaluationId) return;
+  const requestId = ++state.reviewNotesFilterRequest;
+  const status = $('#review-notes-filter-status');
+  const list = $('#review-notes-filter-list');
+  const query = new URLSearchParams();
+  const hasNote = $('#review-notes-filter-has-note').value;
+  const keyword = $('#review-notes-filter-keyword').value.trim();
+  if (hasNote) query.set('has_note', hasNote);
+  if (keyword) query.set('q', keyword);
+  status.textContent = '正在筛选样本…';
+  list.setAttribute('aria-busy', 'true');
+  try {
+    const queryString = query.toString();
+    const suffix = queryString ? `?${queryString}` : '';
+    const data = await api(`/api/review-notes/evaluations/${encodeURIComponent(evaluationId)}${suffix}`);
+    if (requestId !== state.reviewNotesFilterRequest || state.result?.id !== evaluationId) return;
+    renderReviewNotesFilter(data);
+  } catch (error) {
+    if (requestId === state.reviewNotesFilterRequest) renderReviewNotesFilter(null, error.message);
+  } finally {
+    if (requestId === state.reviewNotesFilterRequest) list.removeAttribute('aria-busy');
+  }
+}
+
 function promptRevisionSource() {
   return (state.result?.variants || []).find((variant) => variant.name === $('#revision-source-variant').value) || state.result?.variants?.[0];
 }
@@ -1534,6 +1584,7 @@ function renderResult(result) {
   history.replaceState({}, '', `${location.pathname}${location.search}#evaluation=${encodeURIComponent(result.id)}`);
   $('#results-section').hidden = false;
   $('#empty-results').hidden = true;
+  loadReviewNotesFilter(result.id);
   refreshBlindAction(result.id);
 }
 
@@ -2608,6 +2659,15 @@ $('#blind-comparison').addEventListener('change', () => {
 $('#blind-results-criterion').addEventListener('change', () => renderBlindResults(state.blindSession));
 $('#inspect-failures').addEventListener('change', renderInspectCases);
 $('#inspect-case').addEventListener('change', renderAnswers);
+$('#review-notes-filter-apply').addEventListener('click', () => loadReviewNotesFilter());
+$('#review-notes-filter-reset').addEventListener('click', () => {
+  $('#review-notes-filter-has-note').value = '';
+  $('#review-notes-filter-keyword').value = '';
+  loadReviewNotesFilter();
+});
+$('#review-notes-filter-keyword').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') loadReviewNotesFilter();
+});
 $('#review-queue-variant-a').addEventListener('change', () => {
   state.reviewQueueVariants = [$('#review-queue-variant-a').value, $('#review-queue-variant-b').value];
   updateReviewQueueControls();
@@ -2904,7 +2964,10 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('storage', (event) => {
   if (event.key !== 'prompt-arena-review-updated' || !event.newValue || !state.result) return;
   try {
-    if (JSON.parse(event.newValue).evaluation_id === state.result.id) loadSideBySideSummary(false);
+    if (JSON.parse(event.newValue).evaluation_id === state.result.id) {
+      loadSideBySideSummary(false);
+      loadReviewNotesFilter();
+    }
   } catch (_) { /* 忽略其他窗口尚未写完的通知。 */ }
 });
 

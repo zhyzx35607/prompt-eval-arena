@@ -253,6 +253,25 @@ h1 { font: 600 clamp(32px, 4vw, 45px)/1.07 'Space Grotesk', sans-serif; letter-s
 .panel-title-row h3 { font: 600 15px/1.2 'Space Grotesk', sans-serif; margin: 0 0 5px; letter-spacing: -.025em; }
 .panel-title-row p { color: var(--muted); margin: 0; font-size: 11px; }
 .table-label { white-space: nowrap; color: #8b9289; font: 500 9px 'DM Mono', monospace; letter-spacing: .08em; }
+.review-notes-filter-panel { margin-bottom: 16px; padding: 18px 20px; min-width: 0; }
+.review-notes-filter-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; color: var(--muted); font-size: 10px; }
+.review-notes-filter-controls select, .review-notes-filter-controls input { height: 34px; border: 1px solid var(--line); border-radius: 6px; padding: 0 9px; color: #30362f; background: white; font-size: 10px; }
+.review-notes-filter-controls select { min-width: 112px; }
+.review-notes-filter-controls input { flex: 1; min-width: 150px; }
+.review-notes-filter-controls .secondary-button { min-height: 34px; padding: 0 11px; font-size: 10px; }
+.review-notes-filter-controls .text-button { font-size: 10px; }
+.review-notes-filter-list { display: grid; gap: 6px; max-height: 340px; overflow: auto; }
+.review-notes-filter-list[aria-busy="true"] { opacity: .65; }
+.review-note-filter-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 10px; border: 1px solid #edf0eb; border-radius: 7px; background: #fbfcfa; }
+.review-note-filter-copy { min-width: 0; }
+.review-note-filter-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.review-note-filter-heading strong { color: #41483f; font-size: 10px; }
+.review-note-filter-badge { border-radius: 99px; padding: 3px 6px; font-size: 8px; }
+.review-note-filter-badge.has-note { color: #286946; background: #deeee2; }
+.review-note-filter-badge.no-note { color: #70786f; background: #ecefeb; }
+.review-note-filter-item p, .review-notes-filter-empty { margin: 4px 0 0; color: #697168; font-size: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.review-note-filter-item .secondary-button { min-height: 30px; padding: 0 9px; font-size: 9px; white-space: nowrap; }
+.review-notes-filter-empty { padding: 6px 2px; }
 .cost-report-panel { margin-bottom: 16px; padding: 18px 20px; min-width: 0; }
 .cost-report-heading { align-items: center; margin-bottom: 14px; }
 .cost-report-table-wrap { width: 100%; overflow-x: auto; }

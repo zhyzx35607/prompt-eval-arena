@@ -275,6 +275,21 @@
           <a class="secondary-button export-button" id="download-report-link" href="#" download aria-label="导出独立 HTML 报告">↧ 导出独立 HTML 报告</a>
         </div>
       </div>
+      <section class="panel review-notes-filter-panel" aria-labelledby="review-notes-filter-title">
+        <div class="panel-title-row">
+          <div><h3 id="review-notes-filter-title">样本审阅备注</h3><p>按备注状态或关键词查找样本，可直接打开对应案例。</p></div>
+          <span class="table-label" id="review-notes-filter-status" role="status" aria-live="polite">请选择筛选条件</span>
+        </div>
+        <div class="review-notes-filter-controls">
+          <label for="review-notes-filter-has-note">备注状态</label>
+          <select id="review-notes-filter-has-note"><option value="">全部样本</option><option value="true">有备注</option><option value="false">无备注</option></select>
+          <label for="review-notes-filter-keyword">备注关键词</label>
+          <input id="review-notes-filter-keyword" type="search" placeholder="输入备注关键词">
+          <button class="secondary-button" id="review-notes-filter-apply" type="button">筛选样本</button>
+          <button class="text-button" id="review-notes-filter-reset" type="button">清除筛选</button>
+        </div>
+        <div class="review-notes-filter-list" id="review-notes-filter-list" aria-live="polite"></div>
+      </section>
       <section class="panel side-by-side-summary-panel" id="side-by-side-summary-panel" aria-labelledby="side-by-side-summary-title" hidden>
         <div class="panel-title-row side-by-side-summary-heading">
           <div><h3 id="side-by-side-summary-title">人工偏好</h3><p>来自逐条 A/B 审阅；每个样本仅统计当前选择的两个提示词版本。</p></div>

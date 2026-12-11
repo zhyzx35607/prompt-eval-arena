@@ -1,6 +1,10 @@
 const $ = (selector, root = document) => root.querySelector(selector);
-const state = { evaluationId: '', evaluation: null, review: null, current: 0, busy: false, loading: false };
+const state = { evaluationId: '', evaluation: null, review: null, current: 0, busy: false, loading: false, sampleNotes: new Map(), sampleNoteDrafts: new Map(), savingSampleNote: false };
 const query = new URLSearchParams(location.search);
+
+function sampleNoteDraftKey(evaluationId, caseId) {
+  return `${evaluationId}\u0000${caseId}`;
+}
 
 function escapeHTML(value) {
   return String(value ?? '').replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
@@ -37,7 +41,7 @@ function clearError() {
 }
 
 function updateControls() {
-  const locked = state.busy || state.loading;
+  const locked = state.busy || state.loading || state.savingSampleNote;
   const compatible = (state.evaluation?.variants || []).length >= 2;
   $('#review-evaluation').disabled = locked;
   $('#variant-a').disabled = locked || !compatible;
@@ -50,10 +54,12 @@ function updateControls() {
   $('#previous-sample').disabled = locked || state.current <= 0;
   $('#next-sample').disabled = locked || state.current >= rows.length - 1;
   updateChoiceButtons(rows[state.current]);
+  updateSampleNoteControls(rows[state.current]);
 }
 
 function clearReview() {
   state.review = null;
+  state.sampleNotes = new Map();
   $('#review-workspace').hidden = true;
   renderSummary();
 }
@@ -125,7 +131,7 @@ function updateChoiceButtons(row) {
   const choice = row?.preference?.choice;
   document.querySelectorAll('[data-choice]').forEach((button) => {
     button.setAttribute('aria-pressed', String(button.dataset.choice === choice));
-    button.disabled = state.busy || state.loading || !row;
+    button.disabled = state.busy || state.loading || state.savingSampleNote || !row;
   });
   $('#preference-hint').textContent = choice
     ? `已选择「${choice === 'tie' ? '两者持平' : `${choice.toUpperCase()} 更好`}」，可改判；再次选择会更新这条样本的结论。`
@@ -155,6 +161,13 @@ function renderSample() {
   const total = state.review.summary?.total || rows.length;
   $('#completion-note').textContent = reviewed === total ? '全部样本已审阅' : `${total - reviewed} 条尚未审阅`;
   $('#save-status').textContent = state.busy ? '正在保存偏好…' : row.preference ? `已保存：${row.preference.choice === 'tie' ? '持平' : `${row.preference.choice.toUpperCase()} 更好`}` : '尚未选择偏好';
+  const savedNote = state.sampleNotes.get(row.case_id);
+  const noteDraftKey = sampleNoteDraftKey(state.evaluationId, row.case_id);
+  const noteText = state.sampleNoteDrafts.has(noteDraftKey) ? state.sampleNoteDrafts.get(noteDraftKey) : savedNote?.note || '';
+  $('#sample-review-note').value = noteText;
+  const isDraft = state.sampleNoteDrafts.has(noteDraftKey) && noteText !== (savedNote?.note || '');
+  $('#sample-review-note-status').textContent = isDraft ? '有尚未保存的修改。'
+    : savedNote?.updated_at ? `上次保存：${new Date(savedNote.updated_at).toLocaleString('zh-CN')}` : '尚无审阅备注。';
   updateControls();
   renderSummary();
   const nextUrl = new URL(location.href);
@@ -202,7 +215,11 @@ async function loadReview() {
   updateControls();
   try {
     const params = new URLSearchParams({ variant_a: a, variant_b: b });
-    const data = await api(`/api/side-by-side-review/${encodeURIComponent(evaluationId)}?${params}`);
+    const [data, noteData] = await Promise.all([
+      api(`/api/side-by-side-review/${encodeURIComponent(evaluationId)}?${params}`),
+      api(`/api/review-notes/evaluations/${encodeURIComponent(evaluationId)}`),
+    ]);
+    state.sampleNotes = new Map((noteData.items || []).filter((item) => item.note).map((item) => [item.case_id, item]));
     const currentQuery = new URLSearchParams(location.search);
     const selectedCase = (currentQuery.get('evaluation') || currentQuery.get('evaluation_id')) === evaluationId
       && (currentQuery.get('variant_a') || currentQuery.get('a')) === a
@@ -222,7 +239,7 @@ async function loadReview() {
 }
 
 function moveTo(index) {
-  if (state.busy || state.loading) return;
+  if (state.busy || state.loading || state.savingSampleNote) return;
   const rows = state.review?.rows || [];
   if (index < 0 || index >= rows.length) return;
   state.current = index;
@@ -230,7 +247,7 @@ function moveTo(index) {
 }
 
 async function saveChoice(choice) {
-  if (state.busy || state.loading || !state.review) return;
+  if (state.busy || state.loading || state.savingSampleNote || !state.review) return;
   const rows = state.review.rows;
   const row = rows[state.current];
   if (!row) return;
@@ -272,6 +289,76 @@ async function saveChoice(choice) {
   }
 }
 
+function updateSampleNoteControls(row = state.review?.rows?.[state.current]) {
+  const textarea = $('#sample-review-note');
+  const saveButton = $('#save-sample-review-note');
+  const deleteButton = $('#delete-sample-review-note');
+  if (!textarea || !saveButton || !deleteButton) return;
+  const hasSavedNote = Boolean(row && state.sampleNotes.get(row.case_id)?.note);
+  textarea.disabled = state.busy || state.loading || state.savingSampleNote || !row;
+  saveButton.disabled = state.busy || state.loading || state.savingSampleNote || !textarea.value.trim();
+  deleteButton.disabled = state.busy || state.loading || state.savingSampleNote || !hasSavedNote;
+}
+
+function notifyReviewNotesUpdated(evaluationId) {
+  try {
+    localStorage.setItem('prompt-arena-review-updated', JSON.stringify({ evaluation_id: evaluationId, updated_at: Date.now() }));
+  } catch (_) { /* 浏览器禁用本地存储时，备注仍会保存在服务端。 */ }
+}
+
+async function saveSampleReviewNote() {
+  const row = state.review?.rows?.[state.current];
+  if (!row || state.savingSampleNote || state.loading || state.busy) return;
+  const note = $('#sample-review-note').value.trim();
+  const status = $('#sample-review-note-status');
+  if (!note) {
+    status.textContent = '请填写备注；如需清除已有备注，请选择删除备注。';
+    return;
+  }
+  state.savingSampleNote = true;
+  updateControls();
+  status.textContent = '正在保存审阅备注…';
+  clearError();
+  try {
+    const saved = await api(`/api/review-notes/evaluations/${encodeURIComponent(state.evaluationId)}/cases/${encodeURIComponent(row.case_id)}`, {
+      method: 'PUT', body: JSON.stringify({ note }),
+    });
+    state.sampleNotes.set(row.case_id, saved);
+    state.sampleNoteDrafts.delete(sampleNoteDraftKey(state.evaluationId, row.case_id));
+    $('#sample-review-note').value = saved.note;
+    status.textContent = `已保存：${new Date(saved.updated_at).toLocaleString('zh-CN')}`;
+    notifyReviewNotesUpdated(state.evaluationId);
+  } catch (error) {
+    status.textContent = `保存失败：${error.message}`;
+  } finally {
+    state.savingSampleNote = false;
+    updateControls();
+  }
+}
+
+async function deleteSampleReviewNote() {
+  const row = state.review?.rows?.[state.current];
+  if (!row || state.savingSampleNote || state.loading || state.busy || !state.sampleNotes.get(row.case_id)?.note) return;
+  const status = $('#sample-review-note-status');
+  state.savingSampleNote = true;
+  updateControls();
+  status.textContent = '正在删除审阅备注…';
+  clearError();
+  try {
+    await api(`/api/review-notes/evaluations/${encodeURIComponent(state.evaluationId)}/cases/${encodeURIComponent(row.case_id)}`, { method: 'DELETE' });
+    state.sampleNotes.delete(row.case_id);
+    state.sampleNoteDrafts.delete(sampleNoteDraftKey(state.evaluationId, row.case_id));
+    $('#sample-review-note').value = '';
+    status.textContent = '审阅备注已删除。';
+    notifyReviewNotesUpdated(state.evaluationId);
+  } catch (error) {
+    status.textContent = `删除失败：${error.message}`;
+  } finally {
+    state.savingSampleNote = false;
+    updateControls();
+  }
+}
+
 async function init() {
   const evaluationSelect = $('#review-evaluation');
   try {
@@ -297,6 +384,16 @@ async function init() {
   evaluationSelect.addEventListener('change', () => selectEvaluation(evaluationSelect.value));
   $('#load-review').addEventListener('click', loadReview);
   document.querySelectorAll('[data-choice]').forEach((button) => button.addEventListener('click', () => saveChoice(button.dataset.choice)));
+  $('#save-sample-review-note').addEventListener('click', saveSampleReviewNote);
+  $('#delete-sample-review-note').addEventListener('click', deleteSampleReviewNote);
+  $('#sample-review-note').addEventListener('input', (event) => {
+    const row = state.review?.rows?.[state.current];
+    if (!row) return;
+    state.sampleNoteDrafts.set(sampleNoteDraftKey(state.evaluationId, row.case_id), event.target.value);
+    const savedNote = state.sampleNotes.get(row.case_id)?.note || '';
+    $('#sample-review-note-status').textContent = event.target.value === savedNote ? '与已保存的审阅备注一致。' : '有尚未保存的修改。';
+    updateSampleNoteControls(row);
+  });
   $('#previous-sample').addEventListener('click', () => moveTo(state.current - 1));
   $('#next-sample').addEventListener('click', () => moveTo(state.current + 1));
   $('#sample-select').addEventListener('change', (event) => {

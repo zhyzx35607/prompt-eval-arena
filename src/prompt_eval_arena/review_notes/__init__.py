@@ -12,6 +12,7 @@ from typing import Any
 
 
 _EVALUATION_ID = re.compile(r"[a-f0-9-]{36}\Z")
+_MAX_NOTE_LENGTH = 4000
 
 
 class ReviewNotesStore:
@@ -83,6 +84,8 @@ class ReviewNotesStore:
         if not isinstance(note, str) or not note.strip():
             raise ValueError("审阅备注不能为空，请填写内容或删除备注")
         note = note.strip()
+        if len(note) > _MAX_NOTE_LENGTH:
+            raise ValueError(f"审阅备注不能超过 {_MAX_NOTE_LENGTH} 个字符")
 
         with self._lock:
             items = self._read()

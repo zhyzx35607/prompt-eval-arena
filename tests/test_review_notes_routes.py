@@ -1,8 +1,11 @@
 import json
 from http.server import ThreadingHTTPServer
 from threading import Thread
+from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
+
+import pytest
 
 from prompt_arena.runner import EvaluationRunner
 from prompt_arena.server import create_handler
@@ -57,6 +60,9 @@ def test_review_notes_save_filter_edit_delete_and_survive_server_restart(tmp_pat
         saved_two = _json_request(base_url + second_case_url, "PUT", {"note": "需要专家复核：日期依据"})
         assert saved_one["case_id"] == "case/one"
         assert saved_two["case_id"] == "case-two"
+        with pytest.raises(HTTPError) as error:
+            _json_request(base_url + second_case_url, "PUT", {"note": "字" * 4001})
+        assert error.value.code == 400
 
         with_notes = _json_request(base_url + collection_url + "?has_note=true")
         assert with_notes["case_ids"] == ["case/one", "case-two"]

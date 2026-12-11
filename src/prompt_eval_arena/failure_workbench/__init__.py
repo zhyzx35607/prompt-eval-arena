@@ -76,6 +76,8 @@ def build_repair_cases(evaluation: dict[str, Any], reviews: list[dict[str, Any]]
                     if isinstance(item, dict) and item.get("case_id") == case_id), None)
         if row is None:
             raise ValueError(f"Saved answer not found for {variant_name!r} / {case_id!r}")
+        if row.get("passed") is True:
+            raise ValueError(f"{variant_name!r} / {case_id!r} passed and cannot be added to a repair dataset")
         if row.get("error") or not isinstance(row.get("response"), str):
             raise ValueError(f"{variant_name!r} / {case_id!r} has no saved model answer")
 

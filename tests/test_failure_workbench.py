@@ -1,3 +1,5 @@
+import pytest
+
 from prompt_arena.runner import load_cases
 from prompt_eval_arena.failure_workbench import (
     build_repair_cases,
@@ -55,6 +57,19 @@ def test_build_repair_case_keeps_the_edited_reference_and_original_answer_link()
         "error_category": "遗漏要求",
     }
     assert {"support", "failure:missing-detail", "failure:unsupported-claim", "shipping-window"} <= set(case["tags"])
+
+
+def test_build_repair_cases_rejects_passed_answers():
+    evaluation = saved_evaluation()
+    evaluation["variants"][0]["rows"][0]["passed"] = True
+
+    with pytest.raises(ValueError, match="passed"):
+        build_repair_cases(evaluation, [{
+            "case_id": "shipping-policy",
+            "variant_name": "Concise",
+            "expected": "Orders ship within two business days.",
+            "categories": ["missing detail"],
+        }])
 
 
 def test_chinese_failure_categories_remain_distinct_dataset_tags():

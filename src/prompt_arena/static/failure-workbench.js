@@ -84,7 +84,7 @@ function reviewFor(answer) {
     const sourceCase = answer.row.case || {};
     const sourceCategory = bucketCategory(answer);
     state.reviews.set(key, {
-      selected: !answer.row.passed || Boolean(answer.row.error),
+      selected: answer.row.passed !== true && !answer.row.error && typeof answer.row.response === 'string',
       input: answerInputText(answer),
       expected: sourceCase.expected ?? answer.row.expected ?? '',
       notes: '',

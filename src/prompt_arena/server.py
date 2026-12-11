@@ -57,6 +57,7 @@ from prompt_eval_arena.judge_calibration import (
     export_csv as export_judge_calibration_csv,
 )
 from prompt_eval_arena.shareable_report import render_report as render_shareable_report
+from prompt_eval_arena.side_by_side_review import SideBySideReviewStore
 from prompt_eval_arena.vision_cases import resolve_vision_models
 
 from .conversation import ConversationRunner as ScenarioConversationRunner
@@ -253,6 +254,7 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
     blind_review = BlindReviewStore(config["storage_path"])
     prompt_revisions = PromptRevisionStore(config["storage_path"])
     review_board = ReviewBoardStore(config["storage_path"])
+    side_by_side_review = SideBySideReviewStore(config["storage_path"])
     judge_calibration = JudgeCalibrationStore(config["storage_path"])
     answer_variation_store = AnswerVariationStore(config["storage_path"])
     answer_variation_worker = AnswerVariationWorker(answer_variation_store, config["provider"])
@@ -1051,6 +1053,19 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     self._json(404, {"error": "找不到这份评测结果"})
                 else:
                     self._json(200, model_value_map_data(evaluation))
+            elif path.startswith("/api/side-by-side-review/"):
+                evaluation_id = path.removeprefix("/api/side-by-side-review/").strip("/")
+                evaluation = runner.get_evaluation(evaluation_id)
+                if evaluation is None:
+                    self._json(404, {"error": "找不到这份评测结果"})
+                else:
+                    query = parse_qs(parsed.query, keep_blank_values=True)
+                    variant_a = query.get("variant_a", [None])[-1] or None
+                    variant_b = query.get("variant_b", [None])[-1] or None
+                    try:
+                        self._json(200, side_by_side_review.get_review(evaluation, variant_a, variant_b))
+                    except ValueError as error:
+                        self._json(400, {"error": str(error)})
             elif path.startswith("/api/evaluations/") and path.endswith("/report.html"):
                 evaluation_id = path[len("/api/evaluations/"):-len("/report.html")].strip("/")
                 evaluation = runner.get_evaluation(evaluation_id)
@@ -1071,11 +1086,34 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
             elif path.startswith("/api/evaluations/"):
                 evaluation = runner.get_evaluation(path.rsplit("/", 1)[-1])
                 if evaluation:
-                    self._json(200, evaluation_with_cost_report(evaluation))
+                    result = evaluation_with_cost_report(evaluation)
+                    variants = evaluation.get("variants", [])
+                    if isinstance(variants, list) and len(variants) >= 2:
+                        try:
+                            result["side_by_side_reviews"] = [
+                                {
+                                    "variant_a": first.get("name"),
+                                    "variant_b": second.get("name"),
+                                    "summary": side_by_side_review.get_review(
+                                        evaluation, first.get("name"), second.get("name"),
+                                    )["summary"],
+                                }
+                                for index, first in enumerate(variants)
+                                if isinstance(first, dict) and isinstance(first.get("name"), str)
+                                for second in variants[index + 1:]
+                                if isinstance(second, dict) and isinstance(second.get("name"), str)
+                            ]
+                        except ValueError:
+                            pass
+                    self._json(200, result)
                 else:
                     self._json(404, {"error": "Evaluation not found"})
             elif path == "/" or path.startswith("/"):
-                asset = "blind-review.html" if path in {"/blind-review", "/blind-review/"} else path.lstrip("/")
+                asset = path.lstrip("/")
+                if path in {"/blind-review", "/blind-review/"}:
+                    asset = "blind-review.html"
+                elif path in {"/side-by-side-review", "/side-by-side-review/", "/side-by-side-review.html"}:
+                    asset = "side-by-side-review.html"
                 if not asset:
                     asset = "index.html"
                 static = Path(__file__).parent / "static"
@@ -1098,6 +1136,39 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
             parsed = urlparse(self.path)
             path = unquote(parsed.path)
             raw_path = parsed.path
+            if path == "/api/side-by-side-review/preferences":
+                evaluation_id = None
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if not isinstance(payload, dict):
+                        raise ValueError("人工偏好内容必须是 JSON 对象")
+                    evaluation_id = payload.get("evaluation_id")
+                    variant_a = payload.get("variant_a")
+                    variant_b = payload.get("variant_b")
+                    case_id = payload.get("case_id")
+                    choice = payload.get("choice")
+                    if not isinstance(evaluation_id, str) or not evaluation_id.strip():
+                        raise ValueError("请指定已保存的评测结果")
+                except json.JSONDecodeError:
+                    self._json(400, {"error": "JSON 格式有误，请检查请求内容"})
+                    return
+                except (ValueError, TypeError) as error:
+                    self._json(400, {"error": str(error)})
+                    return
+                evaluation = runner.get_evaluation(evaluation_id)
+                if evaluation is None:
+                    self._json(404, {"error": "找不到这份评测结果"})
+                    return
+                try:
+                    result = side_by_side_review.save_preference(
+                        evaluation, variant_a, variant_b, case_id, choice,
+                    )
+                    self._json(200, result)
+                except (ValueError, KeyError, TypeError) as error:
+                    self._json(400, {"error": str(error)})
+                except OSError:
+                    self._json(500, {"error": "人工偏好保存失败，请重试"})
+                return
             review_queue_prefix = "/api/review-queue/evaluations/"
             if raw_path.startswith(review_queue_prefix):
                 route = raw_path.removeprefix(review_queue_prefix)

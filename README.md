@@ -5,6 +5,7 @@ Prompt Arena 是一款本地运行的提示词与模型评测工作台。它可�
 主要功能：
 
 - 用自定义案例和提示词模板运行真实模型评测，并查看逐题评分与响应时间。
+- 在真实实验中逐条并排比较两个提示词版本的回答与自动评分，选择 A 更好、B 更好或持平，保存后继续下一条，并在实验汇总查看人工偏好统计。
 - 上传现有 CSV，映射问题、参考答案及可选样本编号和标签，预览并确认保存数据集；再从导入列表载入评测工作台并启动评测。
 - 在实验结果中按模型汇总输入、输出令牌用量和费用估算，并按提示词版本比较成本；导出的实验报告也包含这些信息。
 - 对同一模型和问题按多个温度重复生成回答，按温度查看回答、耗时和输出长度分布。
@@ -29,11 +30,27 @@ ollama pull llama3.2
 在仓库根目录安装项目并启动网页工作台：
 
 ```sh
+export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
 uv sync
 uv run prompt-arena serve --config examples/ollama.yaml
 ```
 
 打开 <http://127.0.0.1:8000>。内置的六条发票案例和两个提取模板可以直接用于评测。点击运行后，排行榜按案例通过率和平均响应时间排列；在结果检查区可以逐条查看输入、回答和未通过的检查项。已保存的评测可以重新打开，并从结果页制作和下载离线分享报告。
+
+## 逐条比较两个提示词的真实回答
+
+1. 在工作台为同一数据集设置两个提示词版本并运行评测，也可以打开包含两个以上版本的已保存实验。使用内置模板时，可直接运行：
+
+   ```sh
+   uv run prompt-arena run --config examples/ollama.yaml \
+     --template "Extract Concise" --template "Extract Careful"
+   ```
+
+2. 在实验结果中点击“A/B 并排审阅”，选择要对照的 A、B 版本。也可从顶部导航进入，或打开 <http://127.0.0.1:8000/side-by-side-review> 后选择实验。
+3. 逐条核对原始输入、左右两个真实回答和各自的自动评分，再点击“A 更好”“B 更好”或“持平”。判断会立即保存，页面继续显示下一条未审阅的样本，顶部统计同步更新。
+4. 使用“上一条”“下一条”或样本选择框返回某条回答并修改判断。同一条样本只计一票，改判会更新原记录。点击“返回实验汇总”，即可查看该版本对的已审数量、A 获选数、B 获选数和持平数；重新打开实验后仍保留。
+
+人工偏好按实验和无序版本对保存到结果目录下的 `.side-by-side-review/`，尚未判断的样本不计票。审阅只读取已保存的实验回答，不会重新调用模型，也不会改变已有自动评分。
 
 ## 导出离线分享报告
 
@@ -66,8 +83,6 @@ uv run prompt-arena serve --config examples/ollama.yaml
 启动网页工作台后，在顶部导航点击“并排审阅”，或直接打开 <http://127.0.0.1:8000/review-board.html>。选择一份已保存的评测，即可按样本并排查看输入、参考内容、不同提示词或模型版本的回答和评分。可按复核状态筛选，也可选择“仅看有分差”快速定位不同版本评分不一致的样本；列表会显示各版本的分差。审阅台复用现有实验结果，不会重新调用模型。
 
 对需要复核的样本，可保存“待复核”“复核中”或“已复核”状态及人工备注。审阅记录会按评测编号保存在本机的 `.prompt-arena/results/.review-board/` 目录中，刷新页面或再次打开评测后仍可继续审阅。点击 CSV 导出可下载 `review-board-<评测编号>.csv`，其中包含样本编号、输入和参考答案，各版本的回答、通过比例分数及相对首个版本的分差，以及复核状态、备注和更新时间，便于团队共享和后续改进提示词。
-
-要直接比较两个提示词版本的实际回答，可在这份已保存评测中选择 A、B 两个版本。审阅页会逐条展示样本输入、两边回答及已有自动评分；选择“A 更好”“B 更好”或“持平”后会保存判断并进入下一条。页面汇总已完成的人工选择及各选项数量，新增或修改判断后统计会立即更新。该流程复用真实评测结果，不会再次调用模型；尚未判断的样本不计入偏好统计。
 
 ## 人工复核争议样本
 
@@ -331,6 +346,13 @@ uv run prompt-arena run --config examples/ollama.yaml \
 ```sh
 uv run --with pytest pytest -q
 uv build
+```
+
+A/B 审阅的浏览器冒烟验证会启动真实 Web 应用，通过配置的 OpenAI 兼容服务运行同一数据集的两个提示词版本，再逐条选择 A、B 和持平，检查统计即时更新、改判以及重新打开实验后的记录。先设置 `OPENAI_API_KEY`，按需设置 `OPENAI_BASE_URL` 和 `OPENAI_MODEL`，再运行：
+
+```sh
+UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" PLAYWRIGHT_BROWSERS_PATH=.prompt-arena/playwright-browsers uv run --with playwright python -m playwright install chromium
+UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" PLAYWRIGHT_BROWSERS_PATH=.prompt-arena/playwright-browsers uv run --with playwright python scripts/smoke_side_by_side_review.py
 ```
 
 提示词改写功能的端到端烟测会启动临时工作台，通过配置的真实模型服务运行三条基线样例，再在结果页只重跑其中两条，并检查实际请求记录、页面刷新、默认版本和对照报告。先设置 `OPENAI_API_KEY`，兼容服务可同时设置 `OPENAI_BASE_URL`；也可以用 `--model` 指定服务中的模型。安装浏览器并运行烟测：

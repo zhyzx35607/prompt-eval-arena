@@ -1,5 +1,5 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { config: {}, cases: [], templates: [], evaluations: [], baselines: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, scorecard: null, scorecardDimension: '', scorecardRequest: 0, errorBuckets: null, costReport: null, reviewQueueVariants: [], reviewQueueSaving: false, promptRevision: { evaluationId: '', revisions: [], selectedCaseIds: new Set(), activeRevisionId: '', defaultRevisionId: '' }, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', datasetSource: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
+const state = { config: {}, cases: [], templates: [], evaluations: [], baselines: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, scorecard: null, scorecardDimension: '', scorecardRequest: 0, sideBySideRequest: 0, errorBuckets: null, costReport: null, reviewQueueVariants: [], reviewQueueSaving: false, promptRevision: { evaluationId: '', revisions: [], selectedCaseIds: new Set(), activeRevisionId: '', defaultRevisionId: '' }, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', datasetSource: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
 const draftKey = 'prompt-arena-variants-v1';
 const conversationDraftKey = 'prompt-arena-conversation-variants-v1';
 const sweepDraftKey = 'prompt-arena-sweep-v1';
@@ -1377,6 +1377,77 @@ function renderInspectCases() {
   renderAnswers();
 }
 
+function sideBySideUrl(evaluationId, variantA, variantB) {
+  const params = new URLSearchParams({ evaluation: evaluationId, variant_a: variantA, variant_b: variantB });
+  return `/side-by-side-review?${params}`;
+}
+
+function renderSideBySideSummary(summary) {
+  const host = $('#side-by-side-summary');
+  const reviewed = Number(summary.reviewed || 0);
+  const total = Number(summary.total || 0);
+  host.innerHTML = `<div class="side-by-side-summary-counts">
+    <div><strong>${Number(summary.a || 0)}</strong><span>A 更好</span></div>
+    <div><strong>${Number(summary.tie || 0)}</strong><span>持平</span></div>
+    <div><strong>${Number(summary.b || 0)}</strong><span>B 更好</span></div>
+    <div><strong>${reviewed} / ${total}</strong><span>已审阅</span></div>
+  </div><p class="side-by-side-summary-note">${escapeHTML(summary.a_name || $('#side-by-side-a').value)} 对比 ${escapeHTML(summary.b_name || $('#side-by-side-b').value)} · ${Number(summary.remaining || Math.max(total - reviewed, 0))} 条待审</p>`;
+}
+
+async function loadSideBySideSummary() {
+  const result = state.result;
+  const variantA = $('#side-by-side-a').value;
+  const variantB = $('#side-by-side-b').value;
+  if (!result || !variantA || !variantB || variantA === variantB) return;
+  const requestId = ++state.sideBySideRequest;
+  const reviewUrl = sideBySideUrl(result.id, variantA, variantB);
+  $('#side-by-side-review-link').href = reviewUrl;
+  $('#side-by-side-start').href = reviewUrl;
+  $('#side-by-side-summary').innerHTML = '<p class="loading-line">正在读取人工偏好…</p>';
+  const params = new URLSearchParams({ variant_a: variantA, variant_b: variantB });
+  try {
+    const data = await api(`/api/side-by-side-review/${encodeURIComponent(result.id)}?${params}`);
+    if (requestId !== state.sideBySideRequest || state.result?.id !== result.id) return;
+    renderSideBySideSummary(data.summary || {});
+  } catch (error) {
+    if (requestId !== state.sideBySideRequest || state.result?.id !== result.id) return;
+    $('#side-by-side-summary').innerHTML = `<p class="side-by-side-summary-error">无法读取人工偏好：${escapeHTML(error.message)}</p>`;
+  }
+}
+
+function setupSideBySideSummary(result) {
+  const panel = $('#side-by-side-summary-panel');
+  const variants = (result.variants || []).filter((variant) => variant && typeof variant.name === 'string' && variant.name);
+  const link = $('#side-by-side-review-link');
+  link.hidden = variants.length < 2;
+  panel.hidden = variants.length < 2;
+  if (variants.length < 2) return;
+
+  const selectA = $('#side-by-side-a');
+  const selectB = $('#side-by-side-b');
+  const keepPair = panel.dataset.evaluationId === result.id;
+  const previousA = keepPair ? selectA.value : '';
+  const previousB = keepPair ? selectB.value : '';
+  const options = variants.map((variant) => `<option value="${escapeHTML(variant.name)}">${escapeHTML(variant.name)}</option>`).join('');
+  selectA.innerHTML = options;
+  selectB.innerHTML = options;
+  selectA.value = variants.some((variant) => variant.name === previousA) ? previousA : variants[0].name;
+  selectB.value = variants.some((variant) => variant.name === previousB && variant.name !== selectA.value)
+    ? previousB
+    : variants.find((variant) => variant.name !== selectA.value).name;
+  panel.dataset.evaluationId = result.id;
+  loadSideBySideSummary();
+}
+
+function keepSideBySidePairDistinct(changedSelect) {
+  const selectA = $('#side-by-side-a');
+  const selectB = $('#side-by-side-b');
+  if (selectA.value !== selectB.value) return;
+  const otherSelect = changedSelect === selectA ? selectB : selectA;
+  const alternative = [...otherSelect.options].find((option) => option.value !== changedSelect.value);
+  if (alternative) otherSelect.value = alternative.value;
+}
+
 function renderResult(result) {
   const isNewRevisionEvaluation = state.promptRevision.evaluationId !== result.id;
   state.sweepResult = null;
@@ -1402,6 +1473,7 @@ function renderResult(result) {
   $('#saved-evaluation').value = result.id;
   $('#model-value-map-link').href = `/model-value-map.html?evaluation_id=${encodeURIComponent(result.id)}`;
   $('#review-board-link').href = `/review-board.html?evaluation_id=${encodeURIComponent(result.id)}`;
+  setupSideBySideSummary(result);
   let failureDatasetLink = $('#failure-dataset-link');
   if (!failureDatasetLink) {
     failureDatasetLink = document.createElement('a');
@@ -2451,9 +2523,10 @@ async function load() {
     renderVariants();
     initializeSweepEditor();
     const savedParams = new URLSearchParams(location.hash.replace(/^#/, ''));
+    const queryParams = new URLSearchParams(location.search);
     const conversationId = savedParams.get('conversation');
     const sweepId = savedParams.get('sweep');
-    const savedId = savedParams.get('evaluation');
+    const savedId = savedParams.get('evaluation') || queryParams.get('evaluation');
     if (conversationId) await openConversationRun(conversationId);
     else if (sweepId) await openSweepEvaluation(sweepId);
     else if (savedId) await openEvaluation(savedId, savedParams.get('case_id') || '', savedParams.get('variant_name') || '');
@@ -2480,6 +2553,14 @@ $('#scorecard-variant').addEventListener('change', async () => {
   else params.delete('dimension');
   params.delete('case_id');
   history.replaceState({}, '', `${location.pathname}${location.search}#${params}`);
+});
+$('#side-by-side-a').addEventListener('change', (event) => {
+  keepSideBySidePairDistinct(event.currentTarget);
+  loadSideBySideSummary();
+});
+$('#side-by-side-b').addEventListener('change', (event) => {
+  keepSideBySidePairDistinct(event.currentTarget);
+  loadSideBySideSummary();
 });
 $('#saved-evaluation').addEventListener('change', () => {
   const evaluationId = $('#saved-evaluation').value;
@@ -2790,10 +2871,15 @@ window.addEventListener('hashchange', () => {
 });
 
 window.addEventListener('pageshow', (event) => {
-  if (!event.persisted) return;
   const params = new URLSearchParams(location.hash.replace(/^#/, ''));
-  const evaluationId = params.get('evaluation');
-  if (evaluationId) openEvaluation(evaluationId, params.get('case_id') || '', params.get('variant_name') || '');
+  const queryParams = new URLSearchParams(location.search);
+  const evaluationId = params.get('evaluation') || queryParams.get('evaluation');
+  if (event.persisted && evaluationId) openEvaluation(evaluationId, params.get('case_id') || '', params.get('variant_name') || '');
+  else if (state.result && !document.hidden) loadSideBySideSummary();
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && state.result) loadSideBySideSummary();
 });
 
 load();

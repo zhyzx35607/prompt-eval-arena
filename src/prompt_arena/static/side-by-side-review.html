@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Prompt Arena · A/B 并排审阅</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/side-by-side-review.css">
+  <script src="/side-by-side-review.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="返回 Prompt Arena"><span class="brand-mark">P</span><span>Prompt Arena</span></a>
+    <div class="top-meta"><a id="return-evaluation" href="/">返回评测工作台</a></div>
+  </header>
+  <main class="side-review-main">
+    <section class="side-review-hero">
+      <div><p class="eyebrow">逐样本人工偏好</p><h1>A/B 并排审阅</h1><p class="intro">对照实际输入、两个提示词的回答和自动评分，逐条选择更好的回答。每次选择都会保存，并计入本次实验的偏好统计。</p></div>
+      <div class="side-review-overview" aria-live="polite">
+        <div><strong id="summary-a">0</strong><span>A 更好</span></div><div><strong id="summary-tie">0</strong><span>持平</span></div><div><strong id="summary-b">0</strong><span>B 更好</span></div>
+        <p><span id="summary-reviewed">0</span> / <span id="summary-total">0</span> 条已审阅</p>
+      </div>
+    </section>
+
+    <section class="panel side-review-setup" aria-label="选择实验和提示词版本">
+      <label>已有实验<select id="review-evaluation"><option value="">正在读取实验…</option></select></label>
+      <label>A 版本<select id="variant-a" disabled><option value="">先选择实验</option></select></label>
+      <label>B 版本<select id="variant-b" disabled><option value="">先选择实验</option></select></label>
+      <button class="primary-button" id="load-review" type="button" disabled>开始并排审阅</button>
+    </section>
+
+    <p class="side-review-error" id="review-error" role="alert" hidden></p>
+    <section id="review-workspace" hidden>
+      <div class="side-review-toolbar">
+        <label>当前样本<select id="sample-select" aria-label="跳转到样本"></select></label>
+        <strong id="sample-position">0 / 0</strong>
+        <span id="save-status" role="status" aria-live="polite">选择偏好后自动保存。</span>
+      </div>
+      <article class="panel input-panel">
+        <div class="sample-section-title"><span>本条输入</span><small id="sample-tags"></small></div>
+        <pre id="sample-input"></pre>
+        <div id="sample-expected-wrap" hidden><span class="sample-expected-label">参考内容</span><pre id="sample-expected"></pre></div>
+      </article>
+      <div class="answer-columns">
+        <article class="panel answer-panel answer-a">
+          <div class="answer-heading"><div><span class="answer-letter">A</span><div><h2 id="name-a">版本 A</h2><p id="model-a"></p></div></div><strong id="score-a" class="auto-score"></strong></div>
+          <pre id="answer-a" class="answer-copy"></pre>
+          <div id="checks-a" class="auto-checks"></div>
+        </article>
+        <article class="panel answer-panel answer-b">
+          <div class="answer-heading"><div><span class="answer-letter">B</span><div><h2 id="name-b">版本 B</h2><p id="model-b"></p></div></div><strong id="score-b" class="auto-score"></strong></div>
+          <pre id="answer-b" class="answer-copy"></pre>
+          <div id="checks-b" class="auto-checks"></div>
+        </article>
+      </div>
+      <section class="panel preference-panel" aria-label="选择人工偏好">
+        <div><h2>哪一个回答更好？</h2><p id="preference-hint">可随时改判；再次选择会更新这条样本的结论。</p></div>
+        <div class="preference-actions"><button type="button" data-choice="a" aria-pressed="false">A 更好</button><button type="button" data-choice="tie" aria-pressed="false">两者持平</button><button type="button" data-choice="b" aria-pressed="false">B 更好</button></div>
+      </section>
+      <nav class="sample-navigation" aria-label="样本导航"><button type="button" id="previous-sample" class="secondary-button">← 上一条</button><span id="completion-note" aria-live="polite"></span><button type="button" id="next-sample" class="secondary-button">下一条 →</button></nav>
+    </section>
+    <footer><span>Prompt Arena · A/B 并排审阅</span><span>人工偏好与自动评分分别统计，改判会覆盖该样本的原有选择。</span></footer>
+  </main>
+</body>
+</html>

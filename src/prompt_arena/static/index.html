@@ -14,7 +14,7 @@
 <body>
   <header class="topbar">
     <a class="brand" href="/" aria-label="Prompt Arena 首页"><span class="brand-mark">P</span><span>prompt arena</span></a>
-    <div class="top-meta"><span class="live-dot"></span><span id="provider-label">正在连接评测服务…</span><span class="top-divider"></span><nav class="workflow-nav" aria-label="评测模式"><button class="mode-button active" id="show-shootouts" type="button">提示词评测</button><button class="mode-button" id="show-sweeps" type="button">措辞组合</button><button class="mode-button" id="show-conversations" type="button">多轮对话</button></nav><a href="#dataset-import">导入 CSV</a><a href="/answer-variation.html">回答变化</a><a href="/model-value-map.html">模型选型</a><a href="/review-board.html">并排审阅</a><a href="/judge-calibration.html">评分校准</a><a href="/regression-report.html">版本对比</a><a href="/blind-review">答案盲评</a><a href="/failure-workbench.html">失败复盘</a><a href="#budget-picker">预算筛选</a></div>
+    <div class="top-meta"><span class="live-dot"></span><span id="provider-label">正在连接评测服务…</span><span class="top-divider"></span><nav class="workflow-nav" aria-label="评测模式"><button class="mode-button active" id="show-shootouts" type="button">提示词评测</button><button class="mode-button" id="show-sweeps" type="button">措辞组合</button><button class="mode-button" id="show-conversations" type="button">多轮对话</button></nav><a href="#dataset-import">导入 CSV</a><a href="/answer-variation.html">回答变化</a><a href="/model-value-map.html">模型选型</a><a href="/review-board.html">并排审阅</a><a href="/side-by-side-review">逐样本 A/B</a><a href="/judge-calibration.html">评分校准</a><a href="/regression-report.html">版本对比</a><a href="/blind-review">答案盲评</a><a href="/failure-workbench.html">失败复盘</a><a href="#budget-picker">预算筛选</a></div>
   </header>
 
   <main>
@@ -256,6 +256,7 @@
         <div class="result-actions">
           <a class="secondary-button" id="model-value-map-link" href="/model-value-map.html">质量、耗时与费用</a>
           <a class="secondary-button" id="review-board-link" href="/review-board.html">并排审阅样本</a>
+          <a class="secondary-button" id="side-by-side-review-link" href="/side-by-side-review" hidden>逐样本 A/B 审阅</a>
           <a class="secondary-button" id="blind-review-button" href="/blind-review" hidden>从本次评测发起盲评</a>
           <button class="secondary-button" id="blind-judge-button" type="button" hidden>盲审答案</button>
         </div>
@@ -274,6 +275,17 @@
           <a class="secondary-button export-button" id="download-report-link" href="#" download aria-label="导出独立 HTML 报告">↧ 导出独立 HTML 报告</a>
         </div>
       </div>
+      <section class="panel side-by-side-summary-panel" id="side-by-side-summary-panel" aria-labelledby="side-by-side-summary-title" hidden>
+        <div class="panel-title-row side-by-side-summary-heading">
+          <div><h3 id="side-by-side-summary-title">人工偏好</h3><p>来自逐条 A/B 审阅；每个样本仅统计当前选择的两个提示词版本。</p></div>
+          <a class="secondary-button" id="side-by-side-start" href="/side-by-side-review">开始逐样本审阅</a>
+        </div>
+        <div class="side-by-side-pair">
+          <label for="side-by-side-a">A 版本<select id="side-by-side-a"></select></label>
+          <label for="side-by-side-b">B 版本<select id="side-by-side-b"></select></label>
+        </div>
+        <div class="side-by-side-summary" id="side-by-side-summary" aria-live="polite"><p class="loading-line">正在读取人工偏好…</p></div>
+      </section>
       <section class="panel cost-report-panel" aria-labelledby="cost-report-title">
         <div class="panel-title-row cost-report-heading">
           <div><h3 id="cost-report-title">令牌用量与费用估算</h3><p>按提示词版本汇总实际记录的令牌用量，并使用下方模型单价计算估算费用。</p></div>

@@ -28,6 +28,31 @@
       <a class="secondary-button" href="/">← 返回提示词对比</a>
     </section>
 
+    <section class="panel sampling-panel" aria-labelledby="sampling-title">
+      <div class="sampling-heading">
+        <div><p class="eyebrow">人工复核</p><h2 id="sampling-title">代表性样本抽取</h2><p>从已保存的评测结果中筛选样本，预览后保存为可直接评测的新数据集。</p></div>
+      </div>
+      <div class="sampling-controls">
+        <label>已保存的评测<select id="sampling-evaluation"><option value="">请选择评测</option></select></label>
+        <label>提示词版本<select id="sampling-variant" disabled><option value="">请先选择评测</option></select></label>
+        <label>标签<input id="sampling-labels" type="text" placeholder="用逗号分隔，例如：退款、账单"></label>
+        <label>失败类别<select id="sampling-category" disabled><option value="">全部失败类别</option></select></label>
+        <label>最低得分<input id="sampling-min-score" type="number" min="0" max="1" step="0.05" placeholder="不限"></label>
+        <label>最高得分<input id="sampling-max-score" type="number" min="0" max="1" step="0.05" placeholder="不限"></label>
+        <label>抽取数量<input id="sampling-count" type="number" min="1" step="1" value="10"></label>
+        <label>抽样方式<select id="sampling-stratify"><option value="none">随机抽取</option><option value="tag">按标签分层</option><option value="category">按失败类别分层</option></select></label>
+        <button class="secondary-button" id="preview-sample" type="button" disabled>预览抽样</button>
+      </div>
+      <div class="sampling-summary" id="sampling-summary" aria-live="polite">请选择评测及提示词版本。</div>
+      <div class="sampling-preview" id="sampling-preview"><div class="empty-inline">预览样本会显示在这里。</div></div>
+      <div class="sampling-save-row">
+        <label>新数据集名称<input id="sampling-name" maxlength="100" placeholder="例如：账单人工复核样本"></label>
+        <button class="primary-button" id="save-sample" type="button" disabled>保存为新数据集</button>
+      </div>
+      <div class="sampling-result" id="sampling-result" role="status" hidden></div>
+      <div class="error-banner" id="sampling-error" role="alert" hidden></div>
+    </section>
+
     <section class="panel failure-review-panel">
       <div class="failure-toolbar">
         <div class="failure-run-select">

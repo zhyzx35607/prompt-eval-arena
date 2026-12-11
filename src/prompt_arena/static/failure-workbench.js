@@ -7,6 +7,7 @@ const categories = [
 const state = {
   evaluations: [], evaluation: null, datasets: [], answers: [], reviews: new Map(),
   errorBuckets: { category_names: [], assignments: [], items: [] }, bucketCategories: new Map(), bucketFailures: new Set(),
+  samplingEvaluation: null, samplingPreview: null,
 };
 
 function escapeHTML(value) {
@@ -267,6 +268,176 @@ async function loadDatasets() {
   }
 }
 
+function samplingRequest() {
+  const minimum = $('#sampling-min-score').value;
+  const maximum = $('#sampling-max-score').value;
+  const count = Number($('#sampling-count').value);
+  const category = $('#sampling-category').value;
+  return {
+    evaluation_id: $('#sampling-evaluation').value,
+    variant_name: $('#sampling-variant').value,
+    filters: {
+      labels: $('#sampling-labels').value.split(/[\n,，]/).map((label) => label.trim()).filter(Boolean),
+      failure_categories: category ? [category] : [],
+      min_score: minimum === '' ? null : Number(minimum),
+      max_score: maximum === '' ? null : Number(maximum),
+    },
+    count,
+    stratify_by: $('#sampling-stratify').value,
+  };
+}
+
+function setSamplingError(message = '') {
+  const host = $('#sampling-error');
+  host.textContent = message;
+  host.hidden = !message;
+}
+
+function invalidateSamplingPreview() {
+  state.samplingPreview = null;
+  $('#save-sample').disabled = true;
+  $('#sampling-result').hidden = true;
+  if ($('#sampling-variant').value) {
+    $('#sampling-summary').textContent = '抽样条件已更新，请重新预览。';
+    $('#sampling-preview').innerHTML = '<div class="empty-inline">点击“预览抽样”查看符合条件的样本。</div>';
+  }
+}
+
+function renderSamplingCategories(errorBuckets) {
+  const select = $('#sampling-category');
+  const categoriesFound = [
+    ...(errorBuckets.category_names || []),
+    ...(errorBuckets.assignments || []).map((item) => item.category),
+  ].filter((category) => typeof category === 'string' && category);
+  const categoriesUnique = [...new Set(categoriesFound)];
+  select.innerHTML = `<option value="">全部失败类别</option><option value="__unassigned">未分类</option>${categoriesUnique.map((category) => `<option value="${escapeHTML(category)}">${escapeHTML(labelForCategory(category))}</option>`).join('')}`;
+  select.disabled = false;
+}
+
+async function loadSamplingEvaluation(evaluationId) {
+  state.samplingEvaluation = null;
+  state.samplingPreview = null;
+  $('#sampling-variant').disabled = true;
+  $('#sampling-variant').innerHTML = '<option value="">正在加载提示词版本…</option>';
+  $('#sampling-category').disabled = true;
+  $('#sampling-category').innerHTML = '<option value="">全部失败类别</option>';
+  $('#preview-sample').disabled = true;
+  $('#save-sample').disabled = true;
+  $('#sampling-preview').innerHTML = '<div class="empty-inline">预览样本会显示在这里。</div>';
+  $('#sampling-summary').textContent = evaluationId ? '正在加载评测版本…' : '请选择评测及提示词版本。';
+  setSamplingError();
+  if (!evaluationId) return;
+  try {
+    const [evaluation, errorBuckets] = await Promise.all([
+      api(`/api/evaluations/${encodeURIComponent(evaluationId)}`),
+      api(`/api/error-buckets/evaluations/${encodeURIComponent(evaluationId)}`),
+    ]);
+    state.samplingEvaluation = evaluation;
+    const variants = (evaluation.variants || []).filter((variant) => typeof variant.name === 'string' && variant.name);
+    const select = $('#sampling-variant');
+    select.innerHTML = `<option value="">选择提示词版本</option>${variants.map((variant) => `<option value="${escapeHTML(variant.name)}">${escapeHTML(variant.name)}</option>`).join('')}`;
+    select.disabled = variants.length === 0;
+    if (variants.length) select.value = variants[0].name;
+    renderSamplingCategories(errorBuckets);
+    $('#preview-sample').disabled = variants.length === 0;
+    $('#sampling-summary').textContent = variants.length ? '设置筛选条件和抽取数量，然后预览结果。' : '这项评测没有可抽样的提示词版本。';
+  } catch (error) {
+    $('#sampling-variant').innerHTML = '<option value="">无法加载评测版本</option>';
+    $('#sampling-summary').textContent = '无法加载这项评测的抽样条件。';
+    setSamplingError(`无法加载评测：${error.message}`);
+  }
+}
+
+function sampleCase(sample) {
+  return sample.case && typeof sample.case === 'object' ? sample.case : sample;
+}
+
+function renderSamplingPreview(result) {
+  const samples = Array.isArray(result.cases) ? result.cases : [];
+  const requested = result.requested_count ?? Number($('#sampling-count').value);
+  const eligible = result.total_candidates ?? result.eligible_count ?? result.candidate_count ?? samples.length;
+  const actual = result.actual_count ?? samples.length;
+  const strata = result.strata ?? result.strata_counts;
+  const strataSummary = Array.isArray(strata)
+    ? strata.length
+      ? ` · 分层分布：${strata.map((item) => `${item.value} ${item.sampled_count}`).join('、')}`
+      : ''
+    : strata && typeof strata === 'object'
+      ? ` · 分层分布：${Object.entries(strata).map(([name, amount]) => `${name} ${amount}`).join('、')}`
+      : '';
+  $('#sampling-summary').textContent = `符合条件 ${eligible} 条 · 计划抽取 ${requested} 条 · 实际抽取 ${actual} 条${strataSummary}`;
+  const host = $('#sampling-preview');
+  if (!samples.length) {
+    host.innerHTML = '<div class="empty-inline">没有符合条件的样本，请调整筛选条件。</div>';
+    return;
+  }
+  host.innerHTML = samples.map((sample, index) => {
+    const sourceCase = sampleCase(sample);
+    const score = sample.score ?? sample.evaluation_score ?? sample.sampling_score;
+    const category = sample.failure_category ?? sample.category ?? (Array.isArray(sample.failure_categories) ? sample.failure_categories.join('、') : '');
+    const tags = sourceCase.tags ?? sourceCase.labels ?? sample.tags ?? [];
+    const source = sample.sampling_source ?? sample.source ?? sample.source_mark ?? '';
+    const content = JSON.stringify(sourceCase, null, 2);
+    return `<article class="sampling-sample"><div class="sampling-sample-head"><strong>${escapeHTML(sourceCase.name || sourceCase.id || sample.case_id || `样本 ${index + 1}`)}</strong><span>${score === undefined || score === null ? '未评分' : `得分 ${(Number(score) * 100).toFixed(0)}%`}</span></div><div class="sampling-sample-meta"><span>失败类别 ${escapeHTML(category || '未分类')}</span><span>标签 ${escapeHTML(Array.isArray(tags) ? tags.join('、') || '无' : String(tags || '无'))}</span>${source ? `<span>来源 ${escapeHTML(typeof source === 'string' ? source : JSON.stringify(source))}</span>` : ''}</div><details><summary>查看原样本内容</summary><pre>${escapeHTML(content)}</pre></details></article>`;
+  }).join('');
+}
+
+async function previewSamples() {
+  setSamplingError();
+  const request = samplingRequest();
+  if (!request.evaluation_id || !request.variant_name) return setSamplingError('请选择评测和提示词版本。');
+  if (!Number.isInteger(request.count) || request.count < 1) return setSamplingError('抽取数量必须是大于 0 的整数。');
+  if (request.filters.min_score !== null && (request.filters.min_score < 0 || request.filters.min_score > 1)) return setSamplingError('最低得分需在 0 到 1 之间。');
+  if (request.filters.max_score !== null && (request.filters.max_score < 0 || request.filters.max_score > 1)) return setSamplingError('最高得分需在 0 到 1 之间。');
+  if (request.filters.min_score !== null && request.filters.max_score !== null && request.filters.min_score > request.filters.max_score) return setSamplingError('最低得分不能高于最高得分。');
+  const button = $('#preview-sample');
+  button.disabled = true;
+  button.textContent = '正在抽取…';
+  try {
+    const result = await api('/api/dataset-sampling/preview', { method: 'POST', body: JSON.stringify(request) });
+    state.samplingPreview = { request, result };
+    renderSamplingPreview(result);
+    $('#save-sample').disabled = !result.cases?.length;
+    $('#sampling-result').hidden = true;
+  } catch (error) {
+    setSamplingError(`无法预览抽样：${error.message}`);
+  } finally {
+    button.disabled = !state.samplingEvaluation;
+    button.textContent = '预览抽样';
+  }
+}
+
+async function saveSampledDataset() {
+  setSamplingError();
+  const name = $('#sampling-name').value.trim();
+  if (!name) return setSamplingError('请填写新数据集名称。');
+  if (!state.samplingPreview?.result?.cases?.length) return setSamplingError('请先预览至少一条样本。');
+  const button = $('#save-sample');
+  button.disabled = true;
+  button.textContent = '正在保存…';
+  try {
+    const dataset = await api('/api/dataset-sampling/datasets', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...state.samplingPreview.request,
+        name,
+        sampled_cases: state.samplingPreview.result.cases,
+      }),
+    });
+    const datasetId = dataset.dataset_id || dataset.id;
+    if (!datasetId) throw new Error('保存结果缺少数据集编号。');
+    const saved = $('#sampling-result');
+    saved.hidden = false;
+    saved.innerHTML = `<strong>${escapeHTML(dataset.name || name)}</strong> 已保存，包含 ${Number(dataset.case_count ?? dataset.cases?.length ?? 0)} 条样本。<a href="/?dataset=${encodeURIComponent(datasetId)}">评测此数据集</a>`;
+    await loadDatasets();
+  } catch (error) {
+    setSamplingError(`无法保存抽样数据集：${error.message}`);
+  } finally {
+    button.disabled = !state.samplingPreview?.result?.cases?.length;
+    button.textContent = '保存为新数据集';
+  }
+}
+
 function renderDatasets() {
   const host = $('#saved-dataset-list');
   host.innerHTML = state.datasets.length ? state.datasets.map((dataset) => `
@@ -357,10 +528,16 @@ async function load() {
       const date = evaluation.created_at ? new Date(evaluation.created_at).toLocaleString('zh-CN') : '已保存的评测';
       return `<option value="${escapeHTML(evaluation.id)}">${escapeHTML(date)} · ${evaluation.case_count || 0} 条案例</option>`;
     }).join('')}`;
+    $('#sampling-evaluation').innerHTML = `<option value="">请选择评测</option>${state.evaluations.map((evaluation) => {
+      const date = evaluation.created_at ? new Date(evaluation.created_at).toLocaleString('zh-CN') : '已保存的评测';
+      return `<option value="${escapeHTML(evaluation.id)}">${escapeHTML(date)} · ${evaluation.case_count || 0} 条案例</option>`;
+    }).join('')}`;
     const requestedId = new URLSearchParams(location.search).get('evaluation');
     if (requestedId && state.evaluations.some((evaluation) => evaluation.id === requestedId)) {
       select.value = requestedId;
       await openRun(requestedId);
+      $('#sampling-evaluation').value = requestedId;
+      await loadSamplingEvaluation(requestedId);
     }
   } catch (error) {
     setError(`无法连接运行服务：${error.message}`);
@@ -371,6 +548,14 @@ async function load() {
 $('#open-failure-run').addEventListener('click', () => openRun($('#failure-run').value));
 $('#failure-run').addEventListener('change', () => openRun($('#failure-run').value));
 $('#save-failure-dataset').addEventListener('click', saveDataset);
+$('#sampling-evaluation').addEventListener('change', () => loadSamplingEvaluation($('#sampling-evaluation').value));
+$('#sampling-variant').addEventListener('change', invalidateSamplingPreview);
+$('#preview-sample').addEventListener('click', previewSamples);
+$('#save-sample').addEventListener('click', saveSampledDataset);
+for (const selector of ['#sampling-category', '#sampling-labels', '#sampling-min-score', '#sampling-max-score', '#sampling-count', '#sampling-stratify']) {
+  $(selector).addEventListener('input', invalidateSamplingPreview);
+  $(selector).addEventListener('change', invalidateSamplingPreview);
+}
 $('#filter-case').addEventListener('input', renderAnswers);
 ['#filter-score', '#filter-min-score', '#filter-model', '#filter-category'].forEach((selector) => {
   $(selector).addEventListener('change', renderAnswers);

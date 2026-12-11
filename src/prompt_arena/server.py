@@ -34,6 +34,7 @@ from prompt_eval_arena.failure_workbench import (
     save_dataset,
 )
 from prompt_eval_arena.cost_report import aggregate_evaluation, validate_prices
+from prompt_eval_arena.dataset_sampling import preview_sample, save_sampled_dataset
 from prompt_eval_arena.experiment_scorecard import build_scorecard
 from prompt_eval_arena.model_value_map import export_csv, filter_candidates
 from prompt_eval_arena.multiturn_cases import (
@@ -428,6 +429,28 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
             "assignments": assignment_items,
             "items": items,
         }
+
+    def dataset_sampling_cases(
+        evaluation: dict[str, Any], evaluation_id: str, variant: dict[str, Any]
+    ) -> list[dict[str, Any]]:
+        variant_name = variant["name"]
+        assignments = error_bucket_store.get(evaluation_id)["assignments"]
+        cases = []
+        for row in variant.get("rows", []):
+            if not isinstance(row, dict):
+                continue
+            sample = dict(row)
+            sample["evaluation_id"] = evaluation_id
+            sample["variant"] = variant_name
+            case_id = row.get("case_id")
+            category = (
+                assignments.get(ErrorBucketStore.assignment_key(case_id, variant_name))
+                if isinstance(case_id, str) else None
+            )
+            if category:
+                sample["failure_category"] = category
+            cases.append(sample)
+        return cases
 
     def review_queue_item_data(item: dict[str, Any]) -> dict[str, Any]:
         """Attach the saved case and selected real answers to a queue record."""
@@ -1217,6 +1240,58 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
             parsed = urlparse(self.path)
             path = unquote(parsed.path)
             raw_path = parsed.path
+            if path in {"/api/dataset-sampling/preview", "/api/dataset-sampling/datasets"}:
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if not isinstance(payload, dict):
+                        raise ValueError("抽样请求必须是 JSON 对象")
+                    evaluation_id = payload.get("evaluation_id")
+                    variant_name = payload.get("variant_name")
+                    if not isinstance(evaluation_id, str) or not evaluation_id.strip():
+                        raise ValueError("请选择已保存的评测结果")
+                    if not isinstance(variant_name, str) or not variant_name.strip():
+                        raise ValueError("请选择提示词版本")
+                    filters = payload.get("filters", {})
+                    if not isinstance(filters, dict):
+                        raise ValueError("筛选条件必须是对象")
+                    evaluation = runner.get_evaluation(evaluation_id)
+                    if evaluation is None:
+                        self._json(404, {"error": "找不到这份评测结果"})
+                        return
+                    variant = next(
+                        (item for item in evaluation.get("variants", [])
+                         if isinstance(item, dict) and item.get("name") == variant_name),
+                        None,
+                    )
+                    if variant is None:
+                        self._json(404, {"error": "找不到所选提示词版本"})
+                        return
+                    cases = dataset_sampling_cases(evaluation, evaluation_id, variant)
+                    result = preview_sample(
+                        cases,
+                        filters=filters,
+                        count=payload.get("count"),
+                        stratify_by=payload.get("stratify_by"),
+                    )
+                    if path.endswith("/preview"):
+                        self._json(200, result)
+                        return
+                    if not isinstance(payload.get("name"), str):
+                        raise ValueError("请输入新数据集名称")
+                    sampled_cases = payload.get("sampled_cases")
+                    if sampled_cases != result["cases"]:
+                        raise ValueError("抽样结果已变化，请重新预览后保存")
+                    dataset = save_sampled_dataset(
+                        config["failure_workbench_path"], payload["name"], result["cases"]
+                    )
+                    self._json(201, dataset)
+                except json.JSONDecodeError:
+                    self._json(400, {"error": "JSON 格式有误，请检查请求内容"})
+                except (ValueError, KeyError, TypeError) as error:
+                    self._json(400, {"error": str(error)})
+                except OSError:
+                    self._json(500, {"error": "抽样数据集保存失败，请重试"})
+                return
             if path == "/api/side-by-side-review/preferences":
                 evaluation_id = None
                 try:

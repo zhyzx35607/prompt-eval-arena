@@ -1,10 +1,29 @@
 import json
 from http.server import ThreadingHTTPServer
 from threading import Thread
+from urllib.error import HTTPError
+from urllib.parse import quote
 from urllib.request import urlopen
+
+import pytest
 
 from prompt_arena.runner import EvaluationRunner
 from prompt_arena.server import create_handler
+
+
+def _start_report_server(storage):
+    config = {
+        "provider": {"type": "openai-compatible", "base_url": "http://127.0.0.1:1/v1", "model": "unused"},
+        "storage_path": storage,
+        "conversation_scenarios_path": storage / "scenarios",
+        "templates_path": storage / "templates",
+        "failure_workbench_path": storage / "failure-workbench",
+    }
+    runner = EvaluationRunner(config, [], storage)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), create_handler(config, runner))
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, thread
 
 
 def test_saved_evaluation_report_filters_variants_and_downloads_html(tmp_path):
@@ -123,6 +142,37 @@ def test_saved_evaluation_report_filters_variants_and_downloads_html(tmp_path):
             downloaded = response.read().decode("utf-8")
             assert response.headers["Content-Disposition"] == f'attachment; filename="prompt-arena-{evaluation_id}-report.html"'
         assert downloaded == report
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_saved_evaluation_report_rejects_unknown_variant_and_missing_result(tmp_path):
+    storage = tmp_path / "results"
+    storage.mkdir()
+    evaluation_id = "44444444-4444-4444-8444-444444444444"
+    evaluation = {
+        "id": evaluation_id,
+        "variants": [{"name": "可用版本", "model": "model-alpha", "rows": []}],
+    }
+    (storage / f"{evaluation_id}.json").write_text(
+        json.dumps(evaluation, ensure_ascii=False), encoding="utf-8"
+    )
+    server, thread = _start_report_server(storage)
+    try:
+        base = f"http://127.0.0.1:{server.server_port}/api/evaluations"
+        with pytest.raises(HTTPError) as captured:
+            unknown_variant = quote("不存在")
+            urlopen(f"{base}/{evaluation_id}/report.html?variant={unknown_variant}")
+        error = captured.value
+        assert error.status == 400
+        assert "找不到所选变体" in error.read().decode("utf-8")
+        with pytest.raises(HTTPError) as captured:
+            urlopen(f"{base}/missing/report.html")
+        error = captured.value
+        assert error.status == 404
+        assert "找不到这份评测结果" in error.read().decode("utf-8")
     finally:
         server.shutdown()
         server.server_close()

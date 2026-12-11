@@ -49,6 +49,7 @@ from prompt_eval_arena.prompt_revision import PromptRevisionStore
 from prompt_eval_arena.regression_report import build_report as build_regression_report
 from prompt_eval_arena.regression_report import render_csv as render_regression_csv
 from prompt_eval_arena.review_queue import ReviewQueueStore
+from prompt_eval_arena.review_notes import ReviewNotesStore
 from prompt_eval_arena.review_board import ReviewBoardStore
 from prompt_eval_arena.review_board import export_csv as export_review_board_csv
 from prompt_eval_arena.judge_calibration import (
@@ -249,6 +250,7 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
     conversations = LegacyConversationRunner(config, config["storage_path"])
     conversation_reviews = ConversationReviewStore(config["storage_path"])
     review_queue = ReviewQueueStore(config["storage_path"])
+    review_notes = ReviewNotesStore(config["storage_path"])
     error_bucket_store = ErrorBucketStore(config["storage_path"])
     blind_judging = BlindJudgingStore(config["storage_path"])
     blind_review = BlindReviewStore(config["storage_path"])
@@ -271,6 +273,30 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
             "prices": prices,
             "candidates": aggregate_evaluation(evaluation, prices),
         }
+
+    def evaluation_case_ids(evaluation: dict[str, Any]) -> list[str]:
+        case_ids = []
+        seen = set()
+        for variant in evaluation.get("variants", []):
+            if not isinstance(variant, dict):
+                continue
+            for row in variant.get("rows", []):
+                case_id = row.get("case_id") if isinstance(row, dict) else None
+                if isinstance(case_id, str) and case_id not in seen:
+                    seen.add(case_id)
+                    case_ids.append(case_id)
+        return case_ids
+
+    def parse_review_note_path(raw_path: str) -> tuple[str, str | None] | None:
+        prefix = "/api/review-notes/evaluations/"
+        if not raw_path.startswith(prefix):
+            return None
+        parts = raw_path.removeprefix(prefix).strip("/").split("/")
+        if len(parts) == 1 and parts[0]:
+            return unquote(parts[0]), None
+        if len(parts) == 3 and parts[0] and parts[1] == "cases" and parts[2]:
+            return unquote(parts[0]), unquote(parts[2])
+        return "", ""
 
     def side_by_side_summaries(evaluation: dict[str, Any]) -> list[dict[str, Any]]:
         variants = [
@@ -600,6 +626,56 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     self._json(200, error_bucket_data(evaluation, category_filter))
                 except ValueError as error:
                     self._json(400, {"error": str(error)})
+            elif raw_path.startswith("/api/review-notes/evaluations/"):
+                route = parse_review_note_path(raw_path)
+                if route is None or route == ("", ""):
+                    self._json(404, {"error": "找不到审阅备注接口"})
+                    return
+                evaluation_id, case_id = route
+                evaluation = runner.get_evaluation(evaluation_id)
+                if evaluation is None:
+                    self._json(404, {"error": "找不到这份评测结果"})
+                    return
+                if case_id is None:
+                    query = parse_qs(parsed.query, keep_blank_values=True)
+                    has_note_value = query.get("has_note", [None])[-1]
+                    if has_note_value in {"true", "1"}:
+                        has_note = True
+                    elif has_note_value in {"false", "0"}:
+                        has_note = False
+                    elif has_note_value is None or has_note_value == "":
+                        has_note = None
+                    else:
+                        self._json(400, {"error": "有备注筛选值必须是 true 或 false"})
+                        return
+                    keyword = query.get("q", [""])[-1]
+                    try:
+                        items = review_notes.filter_samples(
+                            evaluation_id,
+                            evaluation_case_ids(evaluation),
+                            has_note=has_note,
+                            keyword=keyword,
+                        )
+                    except ValueError as error:
+                        self._json(400, {"error": str(error)})
+                        return
+                    self._json(200, {
+                        "evaluation_id": evaluation_id,
+                        "items": items,
+                        "case_ids": [item["case_id"] for item in items],
+                        "total": len(items),
+                    })
+                elif case_id not in evaluation_case_ids(evaluation):
+                    self._json(404, {"error": "找不到这份评测结果中的样本"})
+                else:
+                    item = review_notes.get(evaluation_id, case_id) or {
+                        "evaluation_id": evaluation_id,
+                        "case_id": case_id,
+                        "note": "",
+                        "created_at": None,
+                        "updated_at": None,
+                    }
+                    self._json(200, item)
             elif raw_path == "/api/review-queue":
                 items = [review_queue_item_data(item) for item in review_queue.list_all()]
                 self._json(200, {"items": items})
@@ -1608,6 +1684,32 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
             parsed = urlparse(self.path)
             path = unquote(parsed.path)
             raw_path = parsed.path
+            if raw_path.startswith("/api/review-notes/evaluations/"):
+                route = parse_review_note_path(raw_path)
+                if route is None or route == ("", "") or route[1] is None:
+                    self._json(404, {"error": "找不到审阅备注接口"})
+                    return
+                evaluation_id, case_id = route
+                evaluation = runner.get_evaluation(evaluation_id)
+                if evaluation is None:
+                    self._json(404, {"error": "找不到这份评测结果"})
+                    return
+                if case_id not in evaluation_case_ids(evaluation):
+                    self._json(404, {"error": "找不到这份评测结果中的样本"})
+                    return
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if not isinstance(payload, dict):
+                        raise ValueError("审阅备注内容必须是 JSON 对象")
+                    item = review_notes.save(evaluation_id, case_id, payload.get("note"))
+                    self._json(200, item)
+                except json.JSONDecodeError:
+                    self._json(400, {"error": "JSON 格式有误，请检查请求内容"})
+                except (ValueError, KeyError, TypeError) as error:
+                    self._json(400, {"error": str(error)})
+                except OSError:
+                    self._json(500, {"error": "审阅备注保存失败，请重试"})
+                return
             error_bucket_prefix = "/api/error-buckets/evaluations/"
             if raw_path.startswith(error_bucket_prefix):
                 route = raw_path.removeprefix(error_bucket_prefix)
@@ -1777,7 +1879,32 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                 self._json(400, {"error": str(error)})
 
         def do_DELETE(self) -> None:
-            path = unquote(urlparse(self.path).path)
+            parsed = urlparse(self.path)
+            raw_path = parsed.path
+            if raw_path.startswith("/api/review-notes/evaluations/"):
+                route = parse_review_note_path(raw_path)
+                if route is None or route == ("", "") or route[1] is None:
+                    self._json(404, {"error": "找不到审阅备注接口"})
+                    return
+                evaluation_id, case_id = route
+                evaluation = runner.get_evaluation(evaluation_id)
+                if evaluation is None:
+                    self._json(404, {"error": "找不到这份评测结果"})
+                    return
+                if case_id not in evaluation_case_ids(evaluation):
+                    self._json(404, {"error": "找不到这份评测结果中的样本"})
+                    return
+                try:
+                    deleted = review_notes.delete(evaluation_id, case_id)
+                except ValueError as error:
+                    self._json(400, {"error": str(error)})
+                except OSError:
+                    self._json(500, {"error": "审阅备注删除失败，请重试"})
+                else:
+                    self._json(200, {"deleted": deleted, "evaluation_id": evaluation_id, "case_id": case_id})
+                return
+
+            path = unquote(parsed.path)
             route = path.removeprefix("/api/evaluations/")
             marker = "/model-value-map/prices/"
             if not path.startswith("/api/evaluations/") or marker not in route:

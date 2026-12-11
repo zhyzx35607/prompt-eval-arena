@@ -198,7 +198,16 @@ def main() -> None:
                 else:
                     detail.click()
                     detail_page = page
-                expect(detail_page.locator("#results-section")).to_be_visible()
+                try:
+                    expect(detail_page.locator("#results-section")).to_be_visible()
+                except AssertionError as error:
+                    setup_error = detail_page.locator("#setup-error")
+                    detail_state = {
+                        "url": detail_page.url,
+                        "setup_error": setup_error.inner_text() if setup_error.is_visible() else "",
+                        "page_errors": page_errors,
+                    }
+                    raise AssertionError(f"原始评测详情未能打开：{detail_state}") from error
                 expect(detail_page.locator("#inspect-case")).to_have_value(detail_sample["case_id"])
                 expect(detail_page.locator("#answer-grid")).to_contain_text(detail_sample["candidate"]["response"])
                 expect(detail_page.locator("#scorecard-content")).to_contain_text("综合得分")

@@ -106,7 +106,6 @@ def main() -> None:
         cwd=ROOT, env=environment, stdout=log_file, stderr=subprocess.STDOUT,
     )
     summary = {}
-    browser = None
     try:
         wait_for_server(base_url + "/", server, log_path, args.timeout)
         with sync_playwright() as playwright:
@@ -185,22 +184,18 @@ def main() -> None:
             }
             browser.close()
     finally:
+        server.terminate()
         try:
-            if browser is not None:
-                browser.close()
-        finally:
-            server.terminate()
-            try:
-                server.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                server.kill()
-                server.wait(timeout=5)
-            log_file.close()
-            shutil.rmtree(output, ignore_errors=True)
-            try:
-                temp_root.rmdir()
-            except OSError:
-                pass
+            server.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            server.kill()
+            server.wait(timeout=5)
+        log_file.close()
+        shutil.rmtree(output, ignore_errors=True)
+        try:
+            temp_root.rmdir()
+        except OSError:
+            pass
     print(json.dumps(summary, ensure_ascii=False, indent=2))
 
 

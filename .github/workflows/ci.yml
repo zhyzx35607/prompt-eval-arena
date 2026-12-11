@@ -25,4 +25,5 @@ jobs:
       - run: uv run --with playwright python scripts/smoke_regression_report.py
       - run: uv run --with playwright python scripts/smoke_blind_voting.py
       - run: uv run --with playwright python scripts/smoke_failure_dataset_ui.py
+      - run: uv run --with playwright python scripts/smoke_shareable_report.py --evaluation examples/failure_workbench/saved-results/11111111-2222-4333-8444-555555555555.json
       - run: uv run --with playwright python -m prompt_eval_arena.blind_judging.smoke --output .prompt-arena/blind-judging-smoke

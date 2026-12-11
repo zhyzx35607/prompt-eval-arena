@@ -173,6 +173,38 @@ def _case_details(
     return "".join(rows) or "<p>此变体没有逐题结果。</p>"
 
 
+def _error_summary(variants: list[dict[str, Any]]) -> str:
+    """Summarize failed samples and failed check types before the case details."""
+    rows = []
+    has_failures = False
+    for variant in variants:
+        samples = [row for row in variant.get("rows", []) if isinstance(row, dict)]
+        failed = [row for row in samples if row.get("passed") is False]
+        has_failures = has_failures or bool(failed)
+        request_errors = sum(bool(row.get("error")) for row in failed)
+        checks_by_type: dict[str, int] = {}
+        for row in failed:
+            for check in row.get("checks", []):
+                if isinstance(check, dict) and check.get("passed") is False:
+                    check_type = str(check.get("type") or "未分类")
+                    checks_by_type[check_type] = checks_by_type.get(check_type, 0) + 1
+        checks = "、".join(
+            f"{_e(check_type)}（{count}）"
+            for check_type, count in sorted(checks_by_type.items(), key=lambda item: (-item[1], item[0]))
+        ) or "无评分项失败"
+        rows.append(
+            f"<tr><th>{_e(variant.get('name'))}</th><td>{len(failed)} / {len(samples)}</td>"
+            f"<td>{request_errors}</td><td>{checks}</td></tr>"
+        )
+    if not has_failures:
+        return "<p>所选版本没有失败样本。</p>"
+    return (
+        "<div class='table-wrap'><table><thead><tr><th>提示词版本</th><th>失败样本</th>"
+        "<th>请求错误</th><th>失败评分项类型（次数）</th></tr></thead><tbody>"
+        f"{''.join(rows)}</tbody></table></div>"
+    )
+
+
 def render_report(evaluation: dict[str, Any], variant_names: Iterable[str] | None = None) -> str:
     """Render a complete, dependency-free HTML report for one saved evaluation.
 
@@ -274,6 +306,7 @@ def render_report(evaluation: dict[str, Any], variant_names: Iterable[str] | Non
         f"{experiment_config_html}"
         "<h2>整体对比</h2><div class='table-wrap'><table><thead><tr><th>提示词变体 / 模型</th>"
         f"<th>通过案例</th><th>平均响应时间</th>{cost_table_headers}</tr></thead><tbody>{summary}</tbody></table></div>"
+        f"<h2>错误概况</h2>{_error_summary(variants)}"
         "<h2>逐题回答与评分</h2><div class='report-controls' aria-label='结果筛选和样本定位'>"
         "<label for='sample-search'>搜索样本<input id='sample-search' type='search' placeholder='输入样本编号、输入内容或回答'></label>"
         "<label for='sample-outcome'>评分结果<select id='sample-outcome'><option value='all'>全部结果</option>"

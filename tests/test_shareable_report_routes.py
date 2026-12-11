@@ -107,6 +107,9 @@ def test_saved_evaluation_report_filters_variants_and_downloads_html(tmp_path):
         assert "无法识别税号" in report and "B-18" in report
         assert "model-beta" not in report
         assert "内部比较答案" not in report
+        assert "<h2>错误概况</h2>" in report
+        assert "1 / 2" in report and "contains（1）" in report
+        assert "<td>1</td><td>contains（1）</td>" in report
         assert "@media print" in report and "break-inside:avoid" in report
         assert "details:not([open])>:not(summary){display:block!important}" in report
         assert "id='sample-search'" in report and "id='sample-outcome'" in report

@@ -1,4 +1,9 @@
 .side-review-main { max-width: 1120px; padding-top: 38px; }
+.side-review-main [hidden] { display: none !important; }
+.review-empty { margin-top: 16px; padding: 24px; }
+.review-empty h2 { margin: 0 0 8px; font-size: 17px; }
+.review-empty p { max-width: 620px; margin: 0 0 16px; color: var(--muted); font-size: 13px; line-height: 1.7; }
+.review-empty a { display: inline-flex; align-items: center; text-decoration: none; }
 .side-review-hero { display: flex; justify-content: space-between; align-items: end; gap: 24px; padding: 0 2px 24px; }
 .side-review-hero h1 { margin-bottom: 9px; }
 .side-review-hero .intro { max-width: 650px; }

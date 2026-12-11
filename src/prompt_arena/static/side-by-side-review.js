@@ -1,5 +1,5 @@
 const $ = (selector, root = document) => root.querySelector(selector);
-const state = { evaluationId: '', evaluation: null, review: null, current: 0, busy: false };
+const state = { evaluationId: '', evaluation: null, review: null, current: 0, busy: false, loading: false };
 const query = new URLSearchParams(location.search);
 
 function escapeHTML(value) {
@@ -36,6 +36,28 @@ function clearError() {
   $('#review-error').hidden = true;
 }
 
+function updateControls() {
+  const locked = state.busy || state.loading;
+  const compatible = (state.evaluation?.variants || []).length >= 2;
+  $('#review-evaluation').disabled = locked;
+  $('#variant-a').disabled = locked || !compatible;
+  $('#variant-b').disabled = locked || !compatible;
+  $('#load-review').disabled = locked || !compatible || !$('#variant-a').value || !$('#variant-b').value
+    || $('#variant-a').value === $('#variant-b').value;
+  $('#load-review').textContent = state.loading ? '正在载入…' : '开始并排审阅';
+  $('#sample-select').disabled = locked;
+  const rows = state.review?.rows || [];
+  $('#previous-sample').disabled = locked || state.current <= 0;
+  $('#next-sample').disabled = locked || state.current >= rows.length - 1;
+  updateChoiceButtons(rows[state.current]);
+}
+
+function clearReview() {
+  state.review = null;
+  $('#review-workspace').hidden = true;
+  renderSummary();
+}
+
 function setOptions(select, variants, selected, placeholder) {
   select.innerHTML = `<option value="">${escapeHTML(placeholder)}</option>${variants.map((variant) =>
     `<option value="${escapeHTML(variant.name)}"${variant.name === selected ? ' selected' : ''}>${escapeHTML(variant.name)}${variant.model ? ` · ${escapeHTML(variant.model)}` : ''}</option>`).join('')}`;
@@ -45,32 +67,35 @@ function setVariantOptions(evaluation, desiredA = '', desiredB = '') {
   const variants = evaluation?.variants || [];
   const a = $('#variant-a');
   const b = $('#variant-b');
-  setOptions(a, variants, desiredA, variants.length ? '选择 A 版本' : '该实验没有提示词版本');
-  setOptions(b, variants, desiredB, variants.length ? '选择 B 版本' : '该实验没有提示词版本');
-  a.disabled = variants.length < 2;
-  b.disabled = variants.length < 2;
-  $('#load-review').disabled = variants.length < 2;
+  const selectedA = variants.some((variant) => variant.name === desiredA) ? desiredA : variants[0]?.name;
+  const selectedB = variants.some((variant) => variant.name === desiredB) ? desiredB
+    : variants.find((variant) => variant.name !== selectedA)?.name;
+  setOptions(a, variants, selectedA, variants.length ? '选择 A 版本' : '该实验没有提示词版本');
+  setOptions(b, variants, selectedB, variants.length ? '选择 B 版本' : '该实验没有提示词版本');
+  updateControls();
 }
 
 async function selectEvaluation(evaluationId, desiredA = '', desiredB = '') {
   state.evaluationId = evaluationId;
   state.evaluation = null;
-  state.review = null;
-  $('#review-workspace').hidden = true;
-  $('#variant-a').disabled = true;
-  $('#variant-b').disabled = true;
-  $('#load-review').disabled = true;
+  clearReview();
+  setVariantOptions(null);
   if (!evaluationId) return;
   clearError();
+  state.loading = true;
+  updateControls();
   try {
     const evaluation = await api(`/api/evaluations/${encodeURIComponent(evaluationId)}`);
     state.evaluation = evaluation;
     setVariantOptions(evaluation, desiredA, desiredB);
     const compatible = (evaluation.variants || []).length >= 2;
     if (!compatible) showError(new Error('该实验至少需要两个提示词版本才能并排审阅。'));
-    if (compatible && desiredA && desiredB && desiredA !== desiredB) await loadReview();
+    if (compatible && $('#variant-a').value !== $('#variant-b').value) await loadReview();
   } catch (error) {
     showError(error);
+  } finally {
+    state.loading = false;
+    updateControls();
   }
 }
 
@@ -100,11 +125,11 @@ function updateChoiceButtons(row) {
   const choice = row?.preference?.choice;
   document.querySelectorAll('[data-choice]').forEach((button) => {
     button.setAttribute('aria-pressed', String(button.dataset.choice === choice));
-    button.disabled = state.busy;
+    button.disabled = state.busy || state.loading || !row;
   });
   $('#preference-hint').textContent = choice
     ? `已选择「${choice === 'tie' ? '两者持平' : `${choice.toUpperCase()} 更好`}」，可改判；再次选择会更新这条样本的结论。`
-    : '可随时改判；再次选择会更新这条样本的结论。';
+    : '选择后保存并跳到下一条未审阅样本；可返回改判。';
 }
 
 function renderSample() {
@@ -126,17 +151,19 @@ function renderSample() {
   $('#model-b').textContent = state.review.variant_b?.model || '';
   renderChecks($('#checks-a'), row.a);
   renderChecks($('#checks-b'), row.b);
-  $('#previous-sample').disabled = index === 0 || state.busy;
-  $('#next-sample').disabled = index >= rows.length - 1 || state.busy;
   const reviewed = state.review.summary?.reviewed || 0;
   const total = state.review.summary?.total || rows.length;
   $('#completion-note').textContent = reviewed === total ? '全部样本已审阅' : `${total - reviewed} 条尚未审阅`;
   $('#save-status').textContent = state.busy ? '正在保存偏好…' : row.preference ? `已保存：${row.preference.choice === 'tie' ? '持平' : `${row.preference.choice.toUpperCase()} 更好`}` : '尚未选择偏好';
-  updateChoiceButtons(row);
+  updateControls();
   renderSummary();
+  const nextUrl = new URL(location.href);
+  nextUrl.search = new URLSearchParams({ evaluation: state.evaluationId,
+    variant_a: state.review.variant_a.name, variant_b: state.review.variant_b.name, case: row.case_id });
+  history.replaceState(null, '', nextUrl);
 }
 
-function renderReview(data) {
+function renderReview(data, selectedCase = '') {
   state.review = data;
   const rows = data.rows || [];
   $('#name-a').textContent = data.variant_a?.name || '版本 A';
@@ -152,8 +179,9 @@ function renderReview(data) {
     renderSummary();
     return;
   }
+  const requestedIndex = rows.findIndex((row) => row.case_id === selectedCase);
   const nextUnreviewed = rows.findIndex((row) => !row.preference);
-  state.current = nextUnreviewed < 0 ? rows.length - 1 : nextUnreviewed;
+  state.current = requestedIndex >= 0 ? requestedIndex : nextUnreviewed < 0 ? 0 : nextUnreviewed;
   renderSample();
 }
 
@@ -170,25 +198,31 @@ async function loadReview() {
     return;
   }
   clearError();
-  $('#load-review').disabled = true;
+  state.loading = true;
+  updateControls();
   try {
     const params = new URLSearchParams({ variant_a: a, variant_b: b });
     const data = await api(`/api/side-by-side-review/${encodeURIComponent(evaluationId)}?${params}`);
-    const nextUrl = new URL(location.href);
-    nextUrl.search = new URLSearchParams({ evaluation: evaluationId, variant_a: a, variant_b: b });
-    history.replaceState(null, '', nextUrl);
+    const currentQuery = new URLSearchParams(location.search);
+    const selectedCase = (currentQuery.get('evaluation') || currentQuery.get('evaluation_id')) === evaluationId
+      && (currentQuery.get('variant_a') || currentQuery.get('a')) === a
+      && (currentQuery.get('variant_b') || currentQuery.get('b')) === b ? currentQuery.get('case') || '' : '';
     const link = new URL('/', location.origin);
     link.searchParams.set('evaluation', evaluationId);
+    link.searchParams.set('variant_a', a);
+    link.searchParams.set('variant_b', b);
     $('#return-evaluation').href = link.pathname + link.search;
-    renderReview(data);
+    renderReview(data, selectedCase);
   } catch (error) {
     showError(error);
   } finally {
-    $('#load-review').disabled = false;
+    state.loading = false;
+    updateControls();
   }
 }
 
 function moveTo(index) {
+  if (state.busy || state.loading) return;
   const rows = state.review?.rows || [];
   if (index < 0 || index >= rows.length) return;
   state.current = index;
@@ -196,12 +230,13 @@ function moveTo(index) {
 }
 
 async function saveChoice(choice) {
-  if (state.busy || !state.review) return;
+  if (state.busy || state.loading || !state.review) return;
   const rows = state.review.rows;
   const row = rows[state.current];
   if (!row) return;
   state.busy = true;
   clearError();
+  updateControls();
   renderSample();
   try {
     const data = await api('/api/side-by-side-review/preferences', {
@@ -214,8 +249,14 @@ async function saveChoice(choice) {
       }),
     });
     state.review = data;
-    const next = Math.min(state.current + 1, data.rows.length - 1);
-    state.current = next;
+    const next = data.rows.findIndex((item, index) => index > state.current && !item.preference);
+    const firstUnreviewed = data.rows.findIndex((item) => !item.preference);
+    state.current = next >= 0 ? next : firstUnreviewed >= 0 ? firstUnreviewed : state.current;
+    try {
+      localStorage.setItem('prompt-arena-review-updated', JSON.stringify({
+        evaluation_id: state.evaluationId, updated_at: Date.now(),
+      }));
+    } catch (_) { /* 浏览器禁用本地存储时，服务端仍已保存偏好。 */ }
     const options = $('#sample-select');
     options.innerHTML = data.rows.map((item, index) => {
       const selected = item.preference?.choice;
@@ -226,6 +267,7 @@ async function saveChoice(choice) {
     showError(error);
   } finally {
     state.busy = false;
+    updateControls();
     if (state.review) renderSample();
   }
 }
@@ -238,12 +280,14 @@ async function init() {
       const date = item.created_at ? new Date(item.created_at).toLocaleString('zh-CN') : '已保存实验';
       return `<option value="${escapeHTML(item.id)}">${escapeHTML(date)} · ${item.case_count} 条样本</option>`;
     }).join('')}`;
+    $('#review-empty').hidden = evaluations.length > 0;
+    if (!evaluations.length) evaluationSelect.innerHTML = '<option value="">暂无已保存的实验</option>';
   } catch (error) {
     evaluationSelect.innerHTML = '<option value="">无法读取实验</option>';
     showError(error);
     return;
   }
-  const requestedId = query.get('evaluation') || '';
+  const requestedId = query.get('evaluation') || query.get('evaluation_id') || '';
   const requestedA = query.get('variant_a') || query.get('a') || '';
   const requestedB = query.get('variant_b') || query.get('b') || '';
   if (requestedId && [...evaluationSelect.options].some((option) => option.value === requestedId)) {
@@ -260,9 +304,12 @@ async function init() {
     moveTo(index);
   });
   const variantsChanged = () => {
-    state.review = null;
-    $('#review-workspace').hidden = true;
-    $('#load-review').disabled = !$('#variant-a').value || !$('#variant-b').value;
+    clearReview();
+    clearError();
+    if ($('#variant-a').value && $('#variant-a').value === $('#variant-b').value) {
+      showError(new Error('A、B 需要选择两个不同的提示词版本。'));
+    }
+    updateControls();
   };
   $('#variant-a').addEventListener('change', variantsChanged);
   $('#variant-b').addEventListener('change', variantsChanged);

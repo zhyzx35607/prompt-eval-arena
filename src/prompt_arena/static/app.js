@@ -1392,9 +1392,10 @@ function renderSideBySideSummary(summary) {
     <div><strong>${Number(summary.b || 0)}</strong><span>B 更好</span></div>
     <div><strong>${reviewed} / ${total}</strong><span>已审阅</span></div>
   </div><p class="side-by-side-summary-note">${escapeHTML(summary.a_name || $('#side-by-side-a').value)} 对比 ${escapeHTML(summary.b_name || $('#side-by-side-b').value)} · ${Number(summary.remaining || Math.max(total - reviewed, 0))} 条待审</p>`;
+  $('#side-by-side-start').textContent = reviewed === total && total > 0 ? '查看或修改人工偏好' : reviewed > 0 ? '继续逐样本审阅' : '开始逐样本审阅';
 }
 
-async function loadSideBySideSummary() {
+async function loadSideBySideSummary(showLoading = true) {
   const result = state.result;
   const variantA = $('#side-by-side-a').value;
   const variantB = $('#side-by-side-b').value;
@@ -1403,11 +1404,23 @@ async function loadSideBySideSummary() {
   const reviewUrl = sideBySideUrl(result.id, variantA, variantB);
   $('#side-by-side-review-link').href = reviewUrl;
   $('#side-by-side-start').href = reviewUrl;
-  $('#side-by-side-summary').innerHTML = '<p class="loading-line">正在读取人工偏好…</p>';
+  const savedPair = (result.side_by_side_reviews || []).find((pair) =>
+    (pair.variant_a === variantA && pair.variant_b === variantB) || (pair.variant_a === variantB && pair.variant_b === variantA));
+  if (savedPair) {
+    const summary = savedPair.summary || {};
+    renderSideBySideSummary(savedPair.variant_a === variantA ? summary : {
+      ...summary, a: summary.b, b: summary.a, a_name: variantA, b_name: variantB,
+    });
+  } else if (showLoading) {
+    $('#side-by-side-summary').innerHTML = '<p class="loading-line">正在读取人工偏好…</p>';
+  }
   const params = new URLSearchParams({ variant_a: variantA, variant_b: variantB });
   try {
     const data = await api(`/api/side-by-side-review/${encodeURIComponent(result.id)}?${params}`);
     if (requestId !== state.sideBySideRequest || state.result?.id !== result.id) return;
+    result.side_by_side_reviews = (result.side_by_side_reviews || []).filter((pair) =>
+      !((pair.variant_a === variantA && pair.variant_b === variantB) || (pair.variant_a === variantB && pair.variant_b === variantA)));
+    result.side_by_side_reviews.push({ variant_a: variantA, variant_b: variantB, summary: data.summary });
     renderSideBySideSummary(data.summary || {});
   } catch (error) {
     if (requestId !== state.sideBySideRequest || state.result?.id !== result.id) return;
@@ -1426,8 +1439,14 @@ function setupSideBySideSummary(result) {
   const selectA = $('#side-by-side-a');
   const selectB = $('#side-by-side-b');
   const keepPair = panel.dataset.evaluationId === result.id;
-  const previousA = keepPair ? selectA.value : '';
-  const previousB = keepPair ? selectB.value : '';
+  const query = new URLSearchParams(location.search);
+  const requestedPair = query.get('evaluation') === result.id || query.get('evaluation_id') === result.id;
+  const reviewedPair = (result.side_by_side_reviews || []).find((pair) =>
+    Number(pair.summary?.reviewed || 0) > 0
+      && variants.some((variant) => variant.name === pair.variant_a)
+      && variants.some((variant) => variant.name === pair.variant_b));
+  const previousA = keepPair ? selectA.value : requestedPair ? query.get('variant_a') : reviewedPair?.variant_a || '';
+  const previousB = keepPair ? selectB.value : requestedPair ? query.get('variant_b') : reviewedPair?.variant_b || '';
   const options = variants.map((variant) => `<option value="${escapeHTML(variant.name)}">${escapeHTML(variant.name)}</option>`).join('');
   selectA.innerHTML = options;
   selectB.innerHTML = options;
@@ -2875,11 +2894,18 @@ window.addEventListener('pageshow', (event) => {
   const queryParams = new URLSearchParams(location.search);
   const evaluationId = params.get('evaluation') || queryParams.get('evaluation');
   if (event.persisted && evaluationId) openEvaluation(evaluationId, params.get('case_id') || '', params.get('variant_name') || '');
-  else if (state.result && !document.hidden) loadSideBySideSummary();
+  else if (state.result && !document.hidden) loadSideBySideSummary(false);
 });
 
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && state.result) loadSideBySideSummary();
+  if (document.visibilityState === 'visible' && state.result) loadSideBySideSummary(false);
+});
+
+window.addEventListener('storage', (event) => {
+  if (event.key !== 'prompt-arena-review-updated' || !event.newValue || !state.result) return;
+  try {
+    if (JSON.parse(event.newValue).evaluation_id === state.result.id) loadSideBySideSummary(false);
+  } catch (_) { /* 忽略其他窗口尚未写完的通知。 */ }
 });
 
 load();

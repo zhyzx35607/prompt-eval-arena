@@ -31,6 +31,11 @@
     </section>
 
     <p class="side-review-error" id="review-error" role="alert" hidden></p>
+    <section class="panel review-empty" id="review-empty" hidden>
+      <h2>先运行一次双版本评测</h2>
+      <p>在评测工作台中，为同一数据集设置两个提示词版本并开始评测，完成后即可在这里逐条比较真实回答。</p>
+      <a class="primary-button" href="/">前往评测工作台</a>
+    </section>
     <section id="review-workspace" hidden>
       <div class="side-review-toolbar">
         <label>当前样本<select id="sample-select" aria-label="跳转到样本"></select></label>
@@ -55,7 +60,7 @@
         </article>
       </div>
       <section class="panel preference-panel" aria-label="选择人工偏好">
-        <div><h2>哪一个回答更好？</h2><p id="preference-hint">可随时改判；再次选择会更新这条样本的结论。</p></div>
+        <div><h2>哪一个回答更好？</h2><p id="preference-hint">选择后保存并跳到下一条未审阅样本；可返回改判。</p></div>
         <div class="preference-actions"><button type="button" data-choice="a" aria-pressed="false">A 更好</button><button type="button" data-choice="tie" aria-pressed="false">两者持平</button><button type="button" data-choice="b" aria-pressed="false">B 更好</button></div>
       </section>
       <nav class="sample-navigation" aria-label="样本导航"><button type="button" id="previous-sample" class="secondary-button">← 上一条</button><span id="completion-note" aria-live="polite"></span><button type="button" id="next-sample" class="secondary-button">下一条 →</button></nav>

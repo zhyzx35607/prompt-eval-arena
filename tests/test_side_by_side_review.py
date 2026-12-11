@@ -81,6 +81,11 @@ def test_saved_run_api_aligns_rows_and_updates_live_preference_totals(tmp_path):
                 saved = json.loads(response.read())
             assert saved["summary"]["reviewed"] == sum(expected)
             assert (saved["summary"]["a"], saved["summary"]["b"], saved["summary"]["tie"]) == expected
+            with urlopen(f"http://127.0.0.1:{server.server_port}/api/evaluations/{evaluation['id']}") as response:
+                detail = json.loads(response.read())
+            assert detail["side_by_side_reviews"] == [{
+                "variant_a": "版本甲", "variant_b": "版本乙", "summary": saved["summary"],
+            }]
 
         request = Request(
             preference_url,
@@ -92,6 +97,11 @@ def test_saved_run_api_aligns_rows_and_updates_live_preference_totals(tmp_path):
         with urlopen(request) as response:
             changed = json.loads(response.read())
         assert changed["summary"]["a"] == 2 and changed["summary"]["tie"] == 0
+        with urlopen(f"http://127.0.0.1:{server.server_port}/api/evaluations") as response:
+            experiments = json.loads(response.read())
+        assert experiments[0]["side_by_side_reviews"] == [{
+            "variant_a": "版本甲", "variant_b": "版本乙", "summary": changed["summary"],
+        }]
         reloaded = SideBySideReviewStore(storage).get_review(evaluation, "版本甲", "版本乙")
         assert reloaded["summary"] == changed["summary"]
         assert {row["case_id"]: row["preference"]["choice"] for row in reloaded["rows"]} == {

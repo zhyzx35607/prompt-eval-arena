@@ -272,8 +272,28 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
             "candidates": aggregate_evaluation(evaluation, prices),
         }
 
+    def side_by_side_summaries(evaluation: dict[str, Any]) -> list[dict[str, Any]]:
+        variants = [
+            item for item in evaluation.get("variants", [])
+            if isinstance(item, dict) and isinstance(item.get("name"), str)
+        ]
+        summaries = []
+        for index, first in enumerate(variants):
+            for second in variants[index + 1:]:
+                try:
+                    review = side_by_side_review.get_review(evaluation, first["name"], second["name"])
+                except ValueError:
+                    # A pair without shared samples must not hide other pairs' votes.
+                    continue
+                summaries.append({
+                    "variant_a": first["name"], "variant_b": second["name"],
+                    "summary": review["summary"],
+                })
+        return summaries
+
     def evaluation_with_cost_report(evaluation: dict[str, Any]) -> dict[str, Any]:
         result = dict(evaluation)
+        result["side_by_side_reviews"] = side_by_side_summaries(evaluation)
         result["manual_reviews"] = [
             item for item in review_queue.list_for_evaluation(evaluation["id"])
             if item.get("status") == "done"
@@ -706,7 +726,11 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                 else:
                     self._json(404, {"error": "找不到提示词改写结果"})
             elif path == "/api/evaluations":
-                self._json(200, runner.list_evaluations())
+                summaries = runner.list_evaluations()
+                for summary in summaries:
+                    evaluation = runner.get_evaluation(summary["id"])
+                    summary["side_by_side_reviews"] = side_by_side_summaries(evaluation) if evaluation else []
+                self._json(200, summaries)
             elif path.startswith("/api/experiment-scorecards/evaluations/"):
                 evaluation_id = path.removeprefix("/api/experiment-scorecards/evaluations/").strip("/")
                 evaluation = runner.get_evaluation(evaluation_id)
@@ -1086,26 +1110,7 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
             elif path.startswith("/api/evaluations/"):
                 evaluation = runner.get_evaluation(path.rsplit("/", 1)[-1])
                 if evaluation:
-                    result = evaluation_with_cost_report(evaluation)
-                    variants = evaluation.get("variants", [])
-                    if isinstance(variants, list) and len(variants) >= 2:
-                        try:
-                            result["side_by_side_reviews"] = [
-                                {
-                                    "variant_a": first.get("name"),
-                                    "variant_b": second.get("name"),
-                                    "summary": side_by_side_review.get_review(
-                                        evaluation, first.get("name"), second.get("name"),
-                                    )["summary"],
-                                }
-                                for index, first in enumerate(variants)
-                                if isinstance(first, dict) and isinstance(first.get("name"), str)
-                                for second in variants[index + 1:]
-                                if isinstance(second, dict) and isinstance(second.get("name"), str)
-                            ]
-                        except ValueError:
-                            pass
-                    self._json(200, result)
+                    self._json(200, evaluation_with_cost_report(evaluation))
                 else:
                     self._json(404, {"error": "Evaluation not found"})
             elif path == "/" or path.startswith("/"):
@@ -1594,6 +1599,7 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     result = runner.run(variants, case_snapshots=cases, dataset_id=dataset_id)
                 else:
                     result = runner.run(variants, payload.get("case_ids"), payload.get("tags"), payload.get("tag_match", "any"))
+                result["side_by_side_reviews"] = side_by_side_summaries(result)
                 self._json(201, result)
             except (ValueError, KeyError, json.JSONDecodeError) as error:
                 self._json(400, {"error": str(error)})

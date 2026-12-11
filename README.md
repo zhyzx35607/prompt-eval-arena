@@ -39,18 +39,20 @@ uv run prompt-arena serve --config examples/ollama.yaml
 
 ## 逐条比较两个提示词的真实回答
 
-1. 在工作台为同一数据集设置两个提示词版本并运行评测，也可以打开包含两个以上版本的已保存实验。使用内置模板时，可直接运行：
+1. 对同一数据集运行两个提示词版本。使用内置六条发票样例和 Ollama 时，可先启动 Ollama 并下载 `llama3.2`，再运行：
 
    ```sh
    uv run prompt-arena run --config examples/ollama.yaml \
      --template "Extract Concise" --template "Extract Careful"
    ```
 
-2. 在实验结果中点击“A/B 并排审阅”，选择要对照的 A、B 版本。也可从顶部导航进入，或打开 <http://127.0.0.1:8000/side-by-side-review> 后选择实验。
-3. 逐条核对原始输入、左右两个真实回答和各自的自动评分，再点击“A 更好”“B 更好”或“持平”。判断会立即保存，页面继续显示下一条未审阅的样本，顶部统计同步更新。
-4. 使用“上一条”“下一条”或样本选择框返回某条回答并修改判断。同一条样本只计一票，改判会更新原记录。点击“返回实验汇总”，即可查看该版本对的已审数量、A 获选数、B 获选数和持平数；重新打开实验后仍保留。
+   只想先审阅三条时，可重复指定样本编号，例如添加 `--case-id invoice-2041 --case-id invoice-7780 --case-id invoice-99015`。命令会打印评测编号；结果保存在 `examples/ollama.yaml` 配置的 `.prompt-arena/results/` 目录。
 
-人工偏好按实验和无序版本对保存到结果目录下的 `.side-by-side-review/`，尚未判断的样本不计票。审阅只读取已保存的实验回答，不会重新调用模型，也不会改变已有自动评分。
+2. 在工作台打开刚保存的实验，或从顶部“并排审阅”入口进入；也可打开 <http://127.0.0.1:8000/side-by-side-review> 并选择该实验及两个不同版本。A、B 的左右位置由所选顺序决定。
+3. 每条样本会显示实际输入、可用的参考内容、两版真实回答、已有自动评分和各项评分检查。选择“A 更好”“两者持平”或“B 更好”后，偏好会立即保存，并跳到下一条未审阅样本，页面统计随即更新。
+4. 可用样本选择框或“上一条 / 下一条”返回并改判。每个样本在该实验的版本对中只计一票，改判会替换旧结论。页面顶部显示已审数量、A 获选数、B 获选数及持平数；人工偏好也会显示在实验汇总中。刷新审阅页会恢复当前样本和已保存判断。
+
+人工偏好按实验和无序版本对保存在结果目录下的 `.side-by-side-review/`，切换 A、B 的左右顺序仍读取同一组记录。尚未判断的样本不计票。审阅只读取已保存的实验回答，不会重新调用模型，也不会改变已有自动评分。
 
 ## 导出离线分享报告
 
@@ -348,11 +350,11 @@ uv run --with pytest pytest -q
 uv build
 ```
 
-A/B 审阅的浏览器冒烟验证会启动真实 Web 应用，通过配置的 OpenAI 兼容服务运行同一数据集的两个提示词版本，再逐条选择 A、B 和持平，检查统计即时更新、改判以及重新打开实验后的记录。先设置 `OPENAI_API_KEY`，按需设置 `OPENAI_BASE_URL` 和 `OPENAI_MODEL`，再运行：
+A/B 审阅的浏览器冒烟验证会启动真实 Web 应用，通过配置的 OpenAI 兼容服务运行同一数据集的两个提示词版本，再逐条选择 A、B 和持平，检查统计即时更新、改判以及重新打开实验后的记录。先设置 `OPENAI_API_KEY`，按需设置 `OPENAI_BASE_URL` 和 `OPENAI_MODEL`，并安装 Chromium：
 
 ```sh
-UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" PLAYWRIGHT_BROWSERS_PATH=.prompt-arena/playwright-browsers uv run --with playwright python -m playwright install chromium
-UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" PLAYWRIGHT_BROWSERS_PATH=.prompt-arena/playwright-browsers uv run --with playwright python scripts/smoke_side_by_side_review.py
+UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" PLAYWRIGHT_BROWSERS_PATH=.prompt-arena/playwright-browsers uv run --with playwright python -m playwright install chromium --only-shell
+UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" PLAYWRIGHT_BROWSERS_PATH=.prompt-arena/playwright-browsers uv run --with playwright python scripts/smoke_side_by_side_review.py --config examples/openai-compatible.yaml --case-count 3
 ```
 
 提示词改写功能的端到端烟测会启动临时工作台，通过配置的真实模型服务运行三条基线样例，再在结果页只重跑其中两条，并检查实际请求记录、页面刷新、默认版本和对照报告。先设置 `OPENAI_API_KEY`，兼容服务可同时设置 `OPENAI_BASE_URL`；也可以用 `--model` 指定服务中的模型。安装浏览器并运行烟测：

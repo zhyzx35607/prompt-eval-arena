@@ -1,4 +1,4 @@
-"""Keep pairwise human preferences beside immutable evaluation results."""
+"""按真实实验样本对齐回答，独立保存人工偏好。"""
 
 from datetime import datetime, timezone
 import json
@@ -40,13 +40,16 @@ class SideBySideReviewStore:
         a, b = variants[names.index(a_name)], variants[names.index(b_name)]
         a_rows = {row["case_id"]: row for row in a["rows"] if isinstance(row, dict) and isinstance(row.get("case_id"), str)}
         b_rows = {row["case_id"]: row for row in b["rows"] if isinstance(row, dict) and isinstance(row.get("case_id"), str)}
-        # Keep the experiment's original sample order when the reviewer swaps A and B.
-        first_variant_rows = variants[0]["rows"]
-        case_ids = list(dict.fromkeys(
-            row["case_id"] for row in first_variant_rows
+        # 优先沿用数据集顺序；旧结果从各版本补全，切换 A/B 也不改变样本位置。
+        sample_order = list(evaluation.get("selected_case_ids") or [])
+        sample_order.extend(
+            row["case_id"] for variant in variants for row in variant["rows"]
             if isinstance(row, dict) and isinstance(row.get("case_id"), str)
-            and row["case_id"] in a_rows and row["case_id"] in b_rows
-            and a_rows[row["case_id"]].get("input") == b_rows[row["case_id"]].get("input")
+        )
+        case_ids = list(dict.fromkeys(
+            case_id for case_id in sample_order
+            if isinstance(case_id, str) and case_id in a_rows and case_id in b_rows
+            and a_rows[case_id].get("input") == b_rows[case_id].get("input")
         ))
         if not case_ids:
             raise ValueError("这两个版本没有可并排审阅的共同样本")

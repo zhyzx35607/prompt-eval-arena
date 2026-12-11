@@ -35,6 +35,9 @@ from prompt_eval_arena.failure_workbench import (
 )
 from prompt_eval_arena.cost_report import aggregate_evaluation, validate_prices
 from prompt_eval_arena.dataset_sampling import preview_sample, save_sampled_dataset
+from prompt_eval_arena.experiment_compare import build_comparison as build_experiment_comparison
+from prompt_eval_arena.experiment_compare import export_csv as export_experiment_comparison_csv
+from prompt_eval_arena.experiment_compare import filter_comparison as filter_experiment_comparison
 from prompt_eval_arena.experiment_scorecard import build_scorecard
 from prompt_eval_arena.model_value_map import export_csv, filter_candidates
 from prompt_eval_arena.multiturn_cases import (
@@ -116,7 +119,7 @@ def export_report(evaluation: dict[str, Any]) -> str:
 
     leaderboard = "".join(
         f"<tr><td>{escape(item['name'])}</td><td>{item['passed_cases']}/{item['case_count']} ({item['pass_rate']:.0%})</td>"
-        f"<td>{latency(item['avg_latency_ms'])}</td></tr>"
+        f"<td>{latency(item.get('avg_latency_ms'))}</td></tr>"
         for item in evaluation["leaderboard"]
     )
     templates = "".join(
@@ -143,15 +146,15 @@ def export_report(evaluation: dict[str, Any]) -> str:
         for variant, indexed in zip(evaluation["variants"], rows_by_variant):
             row = indexed[case["case_id"]]
             checks = "".join(
-                f"<li class={'pass' if check['passed'] else 'fail'}>{'通过' if check['passed'] else '未通过'} · "
-                f"{escape(check['type'])}: {escape(check['detail'])}</li>" for check in row["checks"]
+                f"<li class={'pass' if check.get('passed') else 'fail'}>{'通过' if check.get('passed') else '未通过'} · "
+                f"{escape(str(check.get('type', '评分项')))}: {escape(str(check.get('detail', '')))}</li>" for check in row.get("checks", [])
             )
             error = f"<p class='fail'>{escape(row['error'])}</p>" if row.get("error") else ""
             prompt = f"<details><summary>渲染后的提示词</summary><pre>{escape(row['prompt'])}</pre></details>" if "prompt" in row else ""
             answer_model = row.get("model") or variant.get("model") or evaluation.get("model", "")
             answers.append(f"<article><h3>{escape(variant['name'])} — {'通过' if row['passed'] else '未通过'}</h3>"
-                           f"<p>模型：{escape(answer_model)} · 响应时间：{latency(row['latency_ms'])}</p>{error}"
-                           f"<h4>实际回答</h4><pre>{escape(row['response'])}</pre><ul>{checks}</ul>{prompt}</article>")
+                           f"<p>模型：{escape(answer_model)} · 响应时间：{latency(row.get('latency_ms'))}</p>{error}"
+                           f"<h4>实际回答</h4><pre>{escape(str(row.get('response', '')))}</pre><ul>{checks}</ul>{prompt}</article>")
         sections.append(f"<section><h2>{escape(case['case_id'])}</h2>{image_preview}{question_block}<div class='comparison'>"
                         f"<div><h4>输入</h4><pre>{escape(json.dumps(case.get('input'), ensure_ascii=False, indent=2))}</pre></div>"
                         f"<div><h4>参考答案</h4><pre>{escape(json.dumps(case.get('expected'), ensure_ascii=False, indent=2))}</pre></div></div>"
@@ -265,6 +268,109 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
     scenarios = load_conversation_scenarios(config["conversation_scenarios_path"])
     scenarios_by_id = {scenario["id"]: scenario for scenario in scenarios}
     model_value_map_lock = threading.Lock()
+    experiment_compare_import_lock = threading.Lock()
+
+    def experiment_categories(evaluation: dict[str, Any], variant_name: str | None) -> dict[str, str]:
+        variants = evaluation.get("variants", [])
+        if not variant_name and len(variants) == 1 and isinstance(variants[0], dict):
+            variant_name = variants[0].get("name")
+        if not isinstance(variant_name, str) or not variant_name:
+            return {}
+        assignments = error_bucket_store.get(evaluation["id"]).get("assignments", {})
+        return {
+            row["case_id"]: assignments[key]
+            for row in next((item.get("rows", []) for item in variants
+                             if isinstance(item, dict) and item.get("name") == variant_name), [])
+            if isinstance(row, dict) and isinstance(row.get("case_id"), str)
+            and (key := ErrorBucketStore.assignment_key(row["case_id"], variant_name)) in assignments
+        }
+
+    def normalize_imported_evaluation(value: Any) -> dict[str, Any]:
+        if not isinstance(value, dict):
+            raise ValueError("评测结果必须是 JSON 对象")
+        evaluation = json.loads(json.dumps(value, ensure_ascii=False))
+        evaluation_id = evaluation.get("id")
+        try:
+            normalized_id = str(uuid.UUID(evaluation_id))
+        except (ValueError, TypeError, AttributeError):
+            raise ValueError("评测编号必须是标准 UUID") from None
+        if normalized_id != evaluation_id:
+            raise ValueError("评测编号必须使用小写标准 UUID")
+        if not isinstance(evaluation.get("created_at"), str) or not isinstance(evaluation.get("model"), str):
+            raise ValueError("评测结果缺少创建时间或模型名称")
+        variants = evaluation.get("variants")
+        if not isinstance(variants, list) or not variants:
+            raise ValueError("评测结果至少需要一个提示词版本")
+        names: set[str] = set()
+        rows_by_variant: list[list[dict[str, Any]]] = []
+        leaderboard = []
+        for variant in variants:
+            if not isinstance(variant, dict):
+                raise ValueError("提示词版本格式无效")
+            name = variant.get("name")
+            if not isinstance(name, str) or not name.strip() or name in names:
+                raise ValueError("提示词版本名称不能为空且不能重复")
+            names.add(name)
+            if not isinstance(variant.get("template", ""), str):
+                raise ValueError("提示词模板必须是文本")
+            variant.setdefault("template", "")
+            rows = variant.get("rows")
+            if not isinstance(rows, list):
+                raise ValueError("提示词版本缺少样本结果")
+            seen_cases: set[str] = set()
+            passed_cases = 0
+            for row in rows:
+                if not isinstance(row, dict):
+                    raise ValueError("样本结果格式无效")
+                case_id = row.get("case_id")
+                if not isinstance(case_id, str) or not case_id.strip() or case_id in seen_cases:
+                    raise ValueError("样本编号不能为空且不能重复")
+                seen_cases.add(case_id)
+                if not isinstance(row.get("passed"), bool):
+                    raise ValueError(f"样本 {case_id} 缺少通过状态")
+                if not isinstance(row.get("response", ""), str):
+                    raise ValueError(f"样本 {case_id} 的回答必须是文本")
+                row.setdefault("response", "")
+                if not isinstance(row.get("checks", []), list):
+                    raise ValueError(f"样本 {case_id} 的评分项格式无效")
+                row.setdefault("checks", [])
+                for check in row["checks"]:
+                    if not isinstance(check, dict) or not isinstance(check.get("passed"), bool):
+                        raise ValueError(f"样本 {case_id} 的评分项格式无效")
+                    check.setdefault("type", "评分项")
+                    check.setdefault("detail", "")
+                case = row.get("case")
+                if case is not None and not isinstance(case, dict):
+                    raise ValueError(f"样本 {case_id} 的原始案例格式无效")
+                if case is None:
+                    case = {"id": case_id, "input": row.get("input"), "expected": row.get("expected")}
+                    row["case"] = case
+                row.setdefault("input", case.get("input"))
+                row.setdefault("expected", case.get("expected"))
+                passed_cases += int(row["passed"])
+            row_count = len(rows)
+            variant["case_count"] = row_count
+            variant["passed_cases"] = passed_cases
+            variant["pass_rate"] = passed_cases / row_count if row_count else 0
+            variant.setdefault("model", evaluation["model"])
+            variant.setdefault("avg_latency_ms", None)
+            for row in rows:
+                row.setdefault("latency_ms", None)
+            rows_by_variant.append(rows)
+            leaderboard.append({
+                "name": name,
+                "passed_cases": passed_cases,
+                "case_count": row_count,
+                "pass_rate": variant["pass_rate"],
+                "avg_latency_ms": variant.get("avg_latency_ms"),
+            })
+        evaluation["case_count"] = max((len(rows) for rows in rows_by_variant), default=0)
+        evaluation.setdefault("selected_case_ids", list(dict.fromkeys(
+            row["case_id"] for rows in rows_by_variant for row in rows
+        )))
+        evaluation.setdefault("provider", "导入评测")
+        evaluation["leaderboard"] = leaderboard
+        return evaluation
 
     def model_value_map_data(evaluation: dict[str, Any]) -> dict[str, Any]:
         saved = evaluation.get("model_value_map")
@@ -893,6 +999,60 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                         self._json(200, calibration)
                 except ValueError as error:
                     self._json(400, {"error": str(error)})
+            elif path == "/api/experiment-compare/evaluations":
+                summaries = []
+                for evaluation in runner.list_saved_evaluations():
+                    variants = evaluation.get("variants", [])
+                    if not isinstance(variants, list) or not variants:
+                        continue
+                    summaries.append({
+                        "id": evaluation.get("id"),
+                        "created_at": evaluation.get("created_at", ""),
+                        "model": evaluation.get("model", ""),
+                        "dataset_id": evaluation.get("dataset_id"),
+                        "case_count": evaluation.get("case_count", 0),
+                        "variants": [
+                            {
+                                "name": variant.get("name", ""),
+                                "model": variant.get("model", evaluation.get("model", "")),
+                                "case_count": variant.get("case_count", len(variant.get("rows", []))),
+                                "pass_rate": variant.get("pass_rate", 0),
+                            }
+                            for variant in variants if isinstance(variant, dict)
+                        ],
+                    })
+                self._json(200, summaries)
+            elif path in {"/api/experiment-compare", "/api/experiment-compare/export.csv"}:
+                query = parse_qs(parsed.query, keep_blank_values=True)
+                baseline_id = query.get("baseline_id", [""])[-1]
+                candidate_id = query.get("candidate_id", [""])[-1]
+                baseline = runner.get_evaluation(baseline_id)
+                candidate = runner.get_evaluation(candidate_id)
+                if baseline is None or candidate is None:
+                    self._json(404, {"error": "找不到基线或候选评测"})
+                    return
+                baseline_variant = query.get("baseline_variant", [None])[-1] or None
+                candidate_variant = query.get("candidate_variant", [None])[-1] or None
+                filter_by = query.get("filter", ["all"])[-1]
+                try:
+                    comparison = build_experiment_comparison(
+                        baseline,
+                        candidate,
+                        baseline_variant,
+                        candidate_variant,
+                        baseline_categories=experiment_categories(baseline, baseline_variant),
+                        candidate_categories=experiment_categories(candidate, candidate_variant),
+                        baseline_ratings=judge_calibration.list_ratings(baseline_id),
+                        candidate_ratings=judge_calibration.list_ratings(candidate_id),
+                    )
+                    if path.endswith(".csv"):
+                        body = export_experiment_comparison_csv(comparison, filter_by).encode("utf-8-sig")
+                        self._send(200, body, "text/csv; charset=utf-8",
+                                   f"experiment-differences-{baseline_id}-{candidate_id}.csv")
+                    else:
+                        self._json(200, filter_experiment_comparison(comparison, filter_by))
+                except (ValueError, KeyError, TypeError) as error:
+                    self._json(400, {"error": str(error)})
             elif path == "/api/regression-report/evaluations":
                 summaries = []
                 for evaluation in runner.list_saved_evaluations():
@@ -1240,6 +1400,55 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
             parsed = urlparse(self.path)
             path = unquote(parsed.path)
             raw_path = parsed.path
+            if path == "/api/experiment-compare/import":
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if not isinstance(payload, dict):
+                        raise ValueError("导入内容必须是 JSON 对象")
+                    evaluation = normalize_imported_evaluation(payload.get("evaluation", payload))
+                    evaluation_id = evaluation["id"]
+                    evaluation_path = runner.storage_dir / f"{evaluation_id}.json"
+                    content = json.dumps(evaluation, ensure_ascii=False, indent=2)
+                    canonical_content = json.dumps(evaluation, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+                    with experiment_compare_import_lock:
+                        if evaluation_path.exists():
+                            try:
+                                existing = normalize_imported_evaluation(
+                                    json.loads(evaluation_path.read_text(encoding="utf-8"))
+                                )
+                            except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                                existing = None
+                            existing_content = (
+                                json.dumps(existing, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+                                if existing is not None else None
+                            )
+                            if existing_content != canonical_content:
+                                self._json(409, {"error": "该评测编号已存在，但内容不同"})
+                                return
+                            reused = True
+                        else:
+                            pending_path = evaluation_path.with_suffix(".tmp")
+                            pending_path.write_text(content, encoding="utf-8")
+                            pending_path.replace(evaluation_path)
+                            reused = False
+                    self._json(200 if reused else 201, {
+                        "id": evaluation_id,
+                        "reused": reused,
+                        "created_at": evaluation.get("created_at", ""),
+                        "dataset_id": evaluation.get("dataset_id"),
+                        "case_count": evaluation.get("case_count", 0),
+                        "variants": [{
+                            "name": variant["name"],
+                            "model": variant.get("model", evaluation.get("model", "")),
+                            "case_count": variant.get("case_count", len(variant.get("rows", []))),
+                            "pass_rate": variant.get("pass_rate", 0),
+                        } for variant in evaluation["variants"]],
+                    })
+                except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+                    self._json(400, {"error": str(error)})
+                except OSError:
+                    self._json(500, {"error": "评测结果保存失败，请重试"})
+                return
             if path in {"/api/dataset-sampling/preview", "/api/dataset-sampling/datasets"}:
                 try:
                     payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))

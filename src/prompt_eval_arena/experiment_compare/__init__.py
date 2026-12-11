@@ -1,0 +1,363 @@
+"""Compare saved prompt experiments one sample at a time."""
+
+from __future__ import annotations
+
+import csv
+import difflib
+from io import StringIO
+from typing import Any
+
+
+FILTERS = {"all", "score", "failure_category", "answer"}
+
+
+def build_comparison(
+    baseline_eval: dict[str, Any],
+    candidate_eval: dict[str, Any],
+    baseline_variant: str | None = None,
+    candidate_variant: str | None = None,
+    *,
+    baseline_categories: dict[str, str] | None = None,
+    candidate_categories: dict[str, str] | None = None,
+    baseline_ratings: list[dict[str, Any]] | None = None,
+    candidate_ratings: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Build an aligned comparison for two runs of the same dataset.
+
+    Category maps are optional case-id to category mappings from the existing
+    error-bucket store. Evaluation rows remain useful without manual labels and
+    failed, unlabelled samples are reported as ``未分类``.
+    """
+    if not isinstance(baseline_eval, dict) or not isinstance(candidate_eval, dict):
+        raise ValueError("请选择有效的两次实验")
+    baseline = _select_variant(baseline_eval, baseline_variant, "基线")
+    candidate = _select_variant(candidate_eval, candidate_variant, "候选")
+    _validate_same_dataset(baseline_eval, candidate_eval, baseline, candidate)
+    baseline = _apply_ratings(baseline, baseline_ratings or [])
+    candidate = _apply_ratings(candidate, candidate_ratings or [])
+
+    baseline_rows = _rows_by_id(baseline)
+    candidate_rows = _rows_by_id(candidate)
+    case_ids = list(baseline_rows)
+    case_ids.extend(case_id for case_id in candidate_rows if case_id not in baseline_rows)
+    samples = [
+        _compare_sample(
+            case_id,
+            baseline_eval,
+            candidate_eval,
+            baseline,
+            candidate,
+            baseline_rows.get(case_id),
+            candidate_rows.get(case_id),
+            baseline_categories or {},
+            candidate_categories or {},
+        )
+        for case_id in case_ids
+    ]
+
+    baseline_info = _experiment_info(baseline_eval, baseline)
+    candidate_info = _experiment_info(candidate_eval, candidate)
+    total = len(samples)
+    score_deltas = [sample["score_delta"] for sample in samples if sample["score_delta"] is not None]
+    summary = {
+        "total_cases": total,
+        "matched_cases": sum(sample["baseline"] is not None and sample["candidate"] is not None for sample in samples),
+        "added_cases": sum(sample["status"] == "新增样本" for sample in samples),
+        "removed_cases": sum(sample["status"] == "移除样本" for sample in samples),
+        "improved_cases": sum(sample["status"] == "改进" for sample in samples),
+        "regressed_cases": sum(sample["status"] == "退化" for sample in samples),
+        "unchanged_cases": sum(sample["status"] == "无变化" for sample in samples),
+        "new_failures": sum(sample["new_failure"] for sample in samples),
+        "score_changes": sum(sample["score_changed"] for sample in samples),
+        "failure_category_changes": sum(sample["failure_category_changed"] for sample in samples),
+        "answer_changes": sum(sample["answer_changed"] for sample in samples),
+        "input_changes": sum(sample["input_changed"] for sample in samples),
+        "average_score_delta": round(sum(score_deltas) / len(score_deltas), 1) if score_deltas else 0.0,
+    }
+    return {
+        "baseline": baseline_info,
+        "candidate": candidate_info,
+        "dataset_id": baseline_eval.get("dataset_id") or candidate_eval.get("dataset_id"),
+        "total_cases": total,
+        "summary": summary,
+        "samples": samples,
+    }
+
+
+def filter_comparison(comparison: dict[str, Any], filter_by: str = "all") -> dict[str, Any]:
+    """Return a copy of a comparison containing only the selected changes."""
+    if filter_by not in FILTERS:
+        raise ValueError("筛选类型必须是 all、score、failure_category 或 answer")
+    result = dict(comparison)
+    if filter_by == "all":
+        selected = comparison.get("samples", [])
+    else:
+        selected = [sample for sample in comparison.get("samples", []) if _matches_filter(sample, filter_by)]
+    result["filter"] = filter_by
+    result["samples"] = selected
+    result["filtered_cases"] = len(selected)
+    return result
+
+
+def export_csv(comparison: dict[str, Any], filter_by: str = "all") -> str:
+    """Render the selected comparison rows as a spreadsheet-friendly CSV."""
+    filtered = filter_comparison(comparison, filter_by)
+    output = StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow((
+        "样本编号", "变化", "基线评分", "候选评分", "评分变化", "基线通过", "候选通过",
+        "基线失败类别", "候选失败类别", "回答是否变化", "基线回答", "候选回答",
+    ))
+    for sample in filtered["samples"]:
+        old, new = sample["baseline"], sample["candidate"]
+        writer.writerow((
+            sample["case_id"], sample["status"], _cell(old, "score"), _cell(new, "score"),
+            sample["score_delta"], _passed_label(old), _passed_label(new),
+            "、".join(old["failure_categories"]) if old else "",
+            "、".join(new["failure_categories"]) if new else "",
+            "是" if sample["answer_changed"] else "否",
+            _cell(old, "response"), _cell(new, "response"),
+        ))
+    return output.getvalue()
+
+
+def _compare_sample(
+    case_id: str,
+    baseline_eval: dict[str, Any],
+    candidate_eval: dict[str, Any],
+    baseline_variant: dict[str, Any],
+    candidate_variant: dict[str, Any],
+    old_row: dict[str, Any] | None,
+    new_row: dict[str, Any] | None,
+    baseline_categories: dict[str, str],
+    candidate_categories: dict[str, str],
+) -> dict[str, Any]:
+    old = _sample_side(old_row, case_id, baseline_eval, baseline_variant, baseline_categories.get(case_id))
+    new = _sample_side(new_row, case_id, candidate_eval, candidate_variant, candidate_categories.get(case_id))
+    old_response = old["response"] if old else ""
+    new_response = new["response"] if new else ""
+    answer_changed = old is None or new is None or old_response != new_response
+    score_changed = old is not None and new is not None and old["score"] != new["score"]
+    input_changed = old is not None and new is not None and old["input"] != new["input"]
+    old_categories = old["failure_categories"] if old else []
+    new_categories = new["failure_categories"] if new else []
+    category_changed = old_categories != new_categories
+    score_delta = round(new["score"] - old["score"], 1) if old is not None and new is not None else None
+
+    if old is None:
+        status = "新增样本"
+    elif new is None:
+        status = "移除样本"
+    elif old["passed"] != new["passed"]:
+        status = "改进" if new["passed"] else "退化"
+    elif score_delta is not None and score_delta > 0:
+        status = "改进"
+    elif score_delta is not None and score_delta < 0:
+        status = "退化"
+    else:
+        status = "无变化"
+
+    return {
+        "case_id": case_id,
+        "status": status,
+        "sample_presence": "两侧均运行" if old is not None and new is not None else (
+            "候选缺失" if new is None else "基线缺失"
+        ),
+        "baseline": old,
+        "candidate": new,
+        "score_delta": score_delta,
+        "score_changed": score_changed,
+        "failure_category_changed": category_changed,
+        "answer_changed": answer_changed,
+        "input_changed": input_changed,
+        "new_failure": new is not None and not new["passed"] and (old is None or old["passed"]),
+        "diff": _text_diff(old_response, new_response),
+    }
+
+
+def _sample_side(
+    row: dict[str, Any] | None,
+    case_id: str,
+    evaluation: dict[str, Any],
+    variant: dict[str, Any],
+    assigned_category: str | None,
+) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    checks = row.get("checks") if isinstance(row.get("checks"), list) else []
+    checks = [check for check in checks if isinstance(check, dict)]
+    error = row.get("error") if isinstance(row.get("error"), str) else ""
+    passed = False if error else (
+        all(check.get("passed") is True for check in checks) if checks else row.get("passed") is True
+    )
+    score = 0.0 if error else (
+        round(100 * sum(check.get("passed") is True for check in checks) / len(checks), 1)
+        if checks else (100.0 if passed else 0.0)
+    )
+    case = row.get("case") if isinstance(row.get("case"), dict) else {}
+    raw_input = row.get("input", case.get("input"))
+    raw_expected = row.get("expected", case.get("expected"))
+    response = row.get("response", "")
+    if not isinstance(response, str):
+        response = str(response)
+    categories = _failure_categories(row, case, checks, passed, error, assigned_category)
+    return {
+        "evaluation_id": evaluation.get("id"),
+        "variant_name": variant.get("name", ""),
+        "input": raw_input,
+        "case": case,
+        "expected": raw_expected,
+        "response": response,
+        "score": score,
+        "passed": passed,
+        "error": error,
+        "checks": checks,
+        "failure_categories": categories,
+    }
+
+
+def _failure_categories(
+    row: dict[str, Any],
+    case: dict[str, Any],
+    checks: list[dict[str, Any]],
+    passed: bool,
+    error: str,
+    assigned_category: str | None,
+) -> list[str]:
+    if passed:
+        return []
+    if isinstance(assigned_category, str) and assigned_category.strip():
+        return [assigned_category.strip()]
+
+    categories: list[str] = []
+    for source in (row, case):
+        for key in ("failure_categories", "failure_category", "category"):
+            value = source.get(key)
+            values = value if isinstance(value, list) else [value]
+            categories.extend(item.strip() for item in values if isinstance(item, str) and item.strip())
+    definitions = case.get("checks") if isinstance(case.get("checks"), list) else []
+    for index, check in enumerate(checks):
+        if check.get("passed") is True:
+            continue
+        criterion = definitions[index] if index < len(definitions) else {}
+        if isinstance(criterion, dict):
+            label = next((criterion.get(key) for key in ("failure_category", "category", "title", "name")
+                          if isinstance(criterion.get(key), str) and criterion[key].strip()), None)
+            if label:
+                categories.append(label.strip())
+    if not categories:
+        categories.append("运行错误" if error else "未分类")
+    return list(dict.fromkeys(categories))
+
+
+def _text_diff(old: str, new: str) -> list[dict[str, str]]:
+    """Return equal/removed/added spans based on individual characters."""
+    old_units, new_units = list(old), list(new)
+    matcher = difflib.SequenceMatcher(None, old_units, new_units, autojunk=False)
+    spans = []
+    for tag, old_start, old_end, new_start, new_end in matcher.get_opcodes():
+        if tag in {"equal", "delete", "replace"}:
+            text = "".join(old_units[old_start:old_end])
+            if text:
+                spans.append({"kind": "equal" if tag == "equal" else "removed", "text": text})
+        if tag in {"insert", "replace"}:
+            text = "".join(new_units[new_start:new_end])
+            if text:
+                spans.append({"kind": "added", "text": text})
+    return spans
+
+
+def _apply_ratings(variant: dict[str, Any], ratings: list[dict[str, Any]]) -> dict[str, Any]:
+    overrides = {
+        (rating.get("case_id"), rating.get("check_index")): rating["human_passed"]
+        for rating in ratings
+        if isinstance(rating, dict)
+        if rating.get("variant_name") == variant.get("name")
+        and isinstance(rating.get("case_id"), str)
+        and isinstance(rating.get("check_index"), int)
+        and not isinstance(rating.get("check_index"), bool)
+        and isinstance(rating.get("human_passed"), bool)
+    }
+    if not overrides:
+        return variant
+    rows = []
+    for row in variant["rows"]:
+        if not isinstance(row, dict) or not isinstance(row.get("checks"), list):
+            rows.append(row)
+            continue
+        checks = [
+            {**check, "passed": overrides.get((row.get("case_id"), index), check.get("passed"))}
+            if isinstance(check, dict) else check
+            for index, check in enumerate(row["checks"])
+        ]
+        rows.append({**row, "checks": checks})
+    return {**variant, "rows": rows}
+
+
+def _validate_same_dataset(
+    old_eval: dict[str, Any], new_eval: dict[str, Any], old_variant: dict[str, Any], new_variant: dict[str, Any]
+) -> None:
+    old_dataset, new_dataset = old_eval.get("dataset_id"), new_eval.get("dataset_id")
+    if old_dataset and new_dataset and old_dataset != new_dataset:
+        raise ValueError("只能比较同一数据集上的两次实验")
+    old_ids = set(_rows_by_id(old_variant))
+    new_ids = set(_rows_by_id(new_variant))
+    if not old_ids.intersection(new_ids):
+        raise ValueError("两次实验没有可对齐的共同样本")
+
+
+def _select_variant(evaluation: dict[str, Any], name: str | None, side: str) -> dict[str, Any]:
+    variants = evaluation.get("variants")
+    if not isinstance(variants, list) or not variants:
+        raise ValueError(f"{side}实验没有可比较的提示词版本")
+    variants = [item for item in variants if isinstance(item, dict)]
+    if name:
+        selected = next((item for item in variants if item.get("name") == name), None)
+        if selected is None:
+            raise ValueError(f"找不到{side}实验的提示词版本")
+        return selected
+    if len(variants) != 1:
+        raise ValueError(f"{side}实验包含多个提示词版本，请先选择版本")
+    return variants[0]
+
+
+def _rows_by_id(variant: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    rows = variant.get("rows")
+    if not isinstance(rows, list):
+        raise ValueError("实验结果缺少样本数据")
+    result: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get("case_id"), str):
+            continue
+        if row["case_id"] in result:
+            raise ValueError(f"样本编号重复：{row['case_id']}")
+        result[row["case_id"]] = row
+    return result
+
+
+def _experiment_info(evaluation: dict[str, Any], variant: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": evaluation.get("id"),
+        "created_at": evaluation.get("created_at", ""),
+        "model": variant.get("model") or evaluation.get("model", ""),
+        "variant": variant.get("name", ""),
+    }
+
+
+def _matches_filter(sample: dict[str, Any], filter_by: str) -> bool:
+    return {
+        "score": sample["score_changed"],
+        "failure_category": sample["failure_category_changed"],
+        "answer": sample["answer_changed"],
+    }[filter_by]
+
+
+def _cell(side: dict[str, Any] | None, key: str) -> Any:
+    return side.get(key, "") if side else ""
+
+
+def _passed_label(side: dict[str, Any] | None) -> str:
+    return "" if side is None else ("通过" if side["passed"] else "失败")
+
+
+__all__ = ["FILTERS", "build_comparison", "filter_comparison", "export_csv"]

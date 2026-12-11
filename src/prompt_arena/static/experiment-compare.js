@@ -1,0 +1,218 @@
+const $ = (selector) => document.querySelector(selector);
+const sides = ["baseline", "candidate"];
+const state = { evaluations: [], comparison: null, busy: false };
+const initialQuery = new URLSearchParams(location.search);
+
+function node(tag, className, text) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (text != null) element.textContent = text;
+  return element;
+}
+
+function display(value) {
+  return value == null || value === "" ? "（无）" : typeof value === "string" ? value : JSON.stringify(value, null, 2);
+}
+
+function score(value) { return value == null ? "未评分" : `${Number(value).toFixed(1)} 分`; }
+function delta(value) { return value == null ? "不适用" : `${value > 0 ? "+" : ""}${Number(value).toFixed(1)} 分`; }
+function showError(error) { $("#page-error").textContent = error.message; $("#page-error").hidden = false; }
+function selection(side) { return state.evaluations.find((item) => item.id === $(`#${side}-evaluation`).value); }
+
+async function api(url, options) {
+  const response = await fetch(url, options);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || `请求失败（${response.status}）`);
+  return data;
+}
+
+function updateControls() {
+  const ready = sides.every((side) => $(`#${side}-evaluation`).value && $(`#${side}-variant`).value);
+  const baseline = selection("baseline");
+  const candidate = selection("candidate");
+  const mismatch = baseline?.dataset_id && candidate?.dataset_id && baseline.dataset_id !== candidate.dataset_id;
+  const same = baseline && candidate && baseline.id === candidate.id;
+  $("#compare-button").disabled = state.busy || !ready || Boolean(mismatch) || Boolean(same);
+  $("#compare-button").textContent = state.busy ? "正在处理…" : "开始对比";
+  $("#import-evaluation").disabled = state.busy;
+  for (const side of sides) {
+    $(`#${side}-evaluation`).disabled = state.busy || !state.evaluations.length;
+    $(`#${side}-variant`).disabled = state.busy || !selection(side)?.variants?.length;
+  }
+  if (!state.busy) $("#page-status").textContent = mismatch ? "请选择同一数据集上的两次实验。"
+    : same ? "请选择两次不同的实验。" : ready ? "已选择两次实验，可以开始对比。"
+      : state.evaluations.length ? "请选择基线、候选实验和提示词版本。" : "暂无已保存实验，请先导入评测 JSON 或回到工作台运行评测。";
+}
+
+function updateVariants(side, desired = "") {
+  const select = $(`#${side}-variant`);
+  select.replaceChildren();
+  for (const variant of selection(side)?.variants || []) {
+    select.append(new Option(`${variant.name} · ${variant.model || "模型未知"}`, variant.name));
+  }
+  if ([...select.options].some((option) => option.value === desired)) select.value = desired;
+}
+
+function clearComparison() {
+  state.comparison = null;
+  $("#comparison-result").hidden = true;
+  $("#page-error").hidden = true;
+  updateControls();
+}
+
+async function loadEvaluations(preferred = {}) {
+  state.evaluations = await api("/api/experiment-compare/evaluations");
+  for (const side of sides) {
+    const select = $(`#${side}-evaluation`);
+    const desired = preferred[side] || select.value || initialQuery.get(`${side}_id`);
+    const variant = $(`#${side}-variant`).value || initialQuery.get(`${side}_variant`);
+    select.replaceChildren(new Option("请选择实验", ""));
+    for (const item of state.evaluations) {
+      const date = item.created_at ? new Date(item.created_at).toLocaleString("zh-CN") : "时间未知";
+      select.append(new Option(`${date} · ${item.id} · ${item.case_count} 条${item.dataset_id ? ` · ${item.dataset_id}` : ""}`, item.id));
+    }
+    if ([...select.options].some((option) => option.value === desired)) select.value = desired;
+    updateVariants(side, variant);
+  }
+  $("#evaluation-count").textContent = `已保存 ${state.evaluations.length} 次实验`;
+  updateControls();
+}
+
+function query() {
+  return new URLSearchParams({ baseline_id: $("#baseline-evaluation").value, candidate_id: $("#candidate-evaluation").value,
+    baseline_variant: $("#baseline-variant").value, candidate_variant: $("#candidate-variant").value, filter: $("#change-filter").value });
+}
+
+function metric(label, value, detail, tone = "") {
+  const card = node("article", `metric ${tone}`);
+  card.append(node("span", "metric-label", label), node("strong", "metric-value", value), node("span", "metric-detail", detail));
+  return card;
+}
+
+function context(side, label) {
+  const box = node("section", "context-box");
+  box.append(node("strong", "", `${label}输入`), node("pre", "", side ? display(side.input) : "此实验未运行该样本"));
+  if (side && side.expected != null && side.expected !== "") box.append(node("strong", "", "参考答案"), node("pre", "", display(side.expected)));
+  return box;
+}
+
+function answer(sample, sideName, label) {
+  const side = sample[sideName];
+  const column = node("section", "answer-column");
+  const heading = node("h4", "", `${label}回答`);
+  const meta = node("div", "answer-meta");
+  meta.append(node("span", `score-value ${side && !side.passed ? "failed" : ""}`, score(side?.score)), node("span", "", side ? side.passed ? "通过" : "未通过" : "未运行"));
+  if (side) {
+    const link = node("a", "sample-detail-link", "原始样本详情 ↗");
+    link.href = `/#${new URLSearchParams({ evaluation: side.evaluation_id, variant_name: side.variant_name, case_id: sample.case_id })}`;
+    link.target = "_blank";
+    link.rel = "noopener";
+    meta.append(link);
+  }
+  const response = node("pre", "answer-text");
+  for (const part of sample.diff || []) {
+    if ((sideName === "baseline" && part.kind === "added") || (sideName === "candidate" && part.kind === "removed")) continue;
+    response.append(node(part.kind === "added" ? "ins" : part.kind === "removed" ? "del" : "span", part.kind === "equal" ? "" : `diff-${part.kind}`, part.text));
+  }
+  if (!response.textContent) response.textContent = side ? "（无回答内容）" : "此实验未运行该样本";
+  column.append(heading, meta, response);
+  if (side?.error) column.append(node("p", "generation-error", `生成失败：${side.error}`));
+  column.append(node("div", "failure-categories", `失败类别：${side ? side.failure_categories.join("、") || "无" : "未运行"}`));
+  const checks = node("div", "checks");
+  for (const check of side?.checks || []) checks.append(node("span", check.passed ? "pass" : "fail", `${check.passed ? "✓" : "×"} ${display(check.detail || check.type || "评分项")}`));
+  column.append(checks);
+  return column;
+}
+
+function renderSample(sample) {
+  const tone = sample.status === "退化" ? "regression" : sample.status === "改进" ? "improvement" : "unchanged";
+  const card = node("article", `comparison-case is-${tone}`);
+  card.dataset.caseId = sample.case_id;
+  const header = node("header", "case-header");
+  const title = node("div", "comparison-summary");
+  title.append(node("h3", "case-title", sample.case_id), node("span", `badge ${tone}`, sample.status));
+  if (sample.new_failure) title.append(node("span", "badge new-failure", "新增失败"));
+  if (!sample.baseline || !sample.candidate) title.append(node("span", "badge coverage", sample.sample_presence));
+  header.append(title, node("span", "case-delta", `评分变化 ${delta(sample.score_delta)}`));
+  const inputs = node("div", "case-context");
+  inputs.append(context(sample.baseline, "基线"), context(sample.candidate, "候选"));
+  const answers = node("div", "answers");
+  answers.append(answer(sample, "baseline", "基线"), answer(sample, "candidate", "候选"));
+  card.append(header, inputs, answers);
+  const flags = [sample.score_changed && "评分变化", sample.failure_category_changed && "失败类别变化", sample.answer_changed && "回答文本变化", sample.input_changed && "输入变化"].filter(Boolean);
+  if (flags.length) card.append(node("div", "case-flags", flags.join(" · ")));
+  return card;
+}
+
+function renderCases() {
+  if (!state.comparison) return;
+  const filter = $("#change-filter").value;
+  const key = { score: "score_changed", failure_category: "failure_category_changed", answer: "answer_changed" }[filter];
+  const samples = state.comparison.samples.filter((sample) => !key || sample[key]);
+  $("#comparison-cases").replaceChildren(...samples.map(renderSample));
+  if (!samples.length) $("#comparison-cases").append(node("p", "empty", "没有符合当前筛选条件的样本。"));
+  $("#case-count-label").textContent = `当前显示 ${samples.length} / ${state.comparison.total_cases} 条样本`;
+  $("#export-csv").href = `/api/experiment-compare/export.csv?${query()}`;
+  history.replaceState(null, "", `${location.pathname}?${query()}`);
+}
+
+async function compare() {
+  clearComparison();
+  state.busy = true;
+  updateControls();
+  $("#page-status").textContent = "正在对齐样本并计算回答差异…";
+  try {
+    const params = query();
+    params.set("filter", "all");
+    const result = await api(`/api/experiment-compare?${params}`);
+    state.comparison = result;
+    const summary = result.summary;
+    $("#comparison-meta").textContent = `${result.baseline.variant} → ${result.candidate.variant} · ${result.dataset_id || "按共同样本对齐"} · 平均评分变化 ${delta(summary.average_score_delta)}`;
+    $("#comparison-summary").replaceChildren(
+      metric("对齐样本", summary.matched_cases, `新增 ${summary.added_cases} · 移除 ${summary.removed_cases}`),
+      metric("改进", summary.improved_cases, "候选评分或通过状态提升", "delta positive"),
+      metric("退化", summary.regressed_cases, `其中新增失败 ${summary.new_failures} 条`, "delta negative"),
+      metric("评分变化", summary.score_changes, "共同样本的评分变化"),
+      metric("失败类别变化", summary.failure_category_changes, "两侧失败分类不同"),
+      metric("回答文本变化", summary.answer_changes, `输入变化 ${summary.input_changes} 条`),
+    );
+    renderCases();
+    $("#comparison-result").hidden = false;
+    const requestedCase = initialQuery.get("case_id");
+    if (requestedCase) [...$("#comparison-cases").children].find((item) => item.dataset.caseId === requestedCase)?.scrollIntoView({ block: "center" });
+  } catch (error) { showError(error); }
+  finally { state.busy = false; updateControls(); }
+}
+
+$("#import-evaluation").addEventListener("change", async (event) => {
+  const files = [...event.target.files];
+  if (!files.length) return;
+  clearComparison();
+  state.busy = true;
+  updateControls();
+  const imported = [];
+  try {
+    for (const file of files) {
+      $("#import-status").textContent = `正在导入 ${file.name}…`;
+      let evaluation;
+      try { evaluation = JSON.parse(await file.text()); }
+      catch { throw new Error(`${file.name} 不是有效的评测 JSON 文件。`); }
+      imported.push(await api("/api/experiment-compare/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ evaluation }) }));
+    }
+    await loadEvaluations({ baseline: imported[0]?.id, candidate: imported[1]?.id || $("#candidate-evaluation").value });
+    $("#import-status").textContent = `已导入 ${imported.length} 次实验，可以选择提示词版本并开始对比。`;
+  } catch (error) {
+    if (imported.length) await loadEvaluations({ baseline: imported[0].id });
+    $("#import-status").textContent = `已导入 ${imported.length} 次实验；其余文件导入失败。`;
+    showError(error);
+  } finally { state.busy = false; event.target.value = ""; updateControls(); }
+});
+
+for (const side of sides) {
+  $(`#${side}-evaluation`).addEventListener("change", () => { updateVariants(side); clearComparison(); });
+  $(`#${side}-variant`).addEventListener("change", clearComparison);
+}
+$("#compare-button").addEventListener("click", compare);
+$("#change-filter").addEventListener("change", renderCases);
+if (["all", "score", "failure_category", "answer"].includes(initialQuery.get("filter"))) $("#change-filter").value = initialQuery.get("filter");
+loadEvaluations().then(() => { if (initialQuery.get("baseline_id") && initialQuery.get("candidate_id")) compare(); }).catch(showError);

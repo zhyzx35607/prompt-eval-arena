@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>实验对比 — Prompt Arena</title>
+  <link rel="stylesheet" href="/regression-report.css">
+  <link rel="stylesheet" href="/experiment-compare.css">
+  <script src="/experiment-compare.js" defer></script>
+</head>
+<body>
+  <header class="report-topbar">
+    <a href="/" class="brand"><span class="brand-mark">P</span><span>prompt arena</span></a>
+    <nav aria-label="主导航"><a href="/">提示词评测</a><a href="/regression-report.html">版本报告</a><a href="/failure-workbench.html">失败复盘</a></nav>
+  </header>
+  <main class="page">
+    <section class="intro">
+      <p class="eyebrow">逐条检查提示词修改</p>
+      <h1>并排比较两次实验的回答差异</h1>
+      <p>选择同一数据集的两次实验，检查输入、评分和逐字差异，快速定位改进、退化与新增失败。</p>
+    </section>
+
+    <section class="panel selection" aria-labelledby="selection-title">
+      <div class="section-title"><div><p class="eyebrow">01 / 选择实验</p><h2 id="selection-title">基线与候选实验</h2></div><span id="evaluation-count" class="subtle"></span></div>
+      <div class="evaluation-import">
+        <label for="import-evaluation">导入已保存评测 JSON<input id="import-evaluation" type="file" accept=".json,application/json" multiple></label>
+        <p id="import-status" class="status" role="status" aria-live="polite">可一次选择两份评测结果；导入后即可对比。</p>
+      </div>
+      <div class="run-grid">
+        <fieldset><legend>基线 · 修改前</legend>
+          <label for="baseline-evaluation">实验</label><select id="baseline-evaluation" disabled><option value="">正在加载已保存实验…</option></select>
+          <label for="baseline-variant">提示词版本</label><select id="baseline-variant" disabled></select>
+        </fieldset>
+        <fieldset><legend>候选 · 修改后</legend>
+          <label for="candidate-evaluation">实验</label><select id="candidate-evaluation" disabled><option value="">正在加载已保存实验…</option></select>
+          <label for="candidate-variant">提示词版本</label><select id="candidate-variant" disabled></select>
+        </fieldset>
+      </div>
+      <div class="selection-actions"><p id="page-status" class="status" role="status" aria-live="polite">正在读取已保存实验…</p><button id="compare-button" class="primary" type="button" disabled>开始对比</button></div>
+      <div id="page-error" class="error" role="alert" hidden></div>
+      <details class="comparison-help"><summary>如何读取对比结果</summary><p>使用原始样本编号对齐两次实验。没有数据集标识的旧评测需包含共同样本；仅一侧运行的样本会单独标记。评分按通过的检查项折算为 0–100 分，包含已保存的人工复核结论。失败类别优先使用失败复盘中的分类。</p><p>左侧红色删除线表示移除内容，右侧绿色背景表示新增内容。筛选只保留所选类型有变化的样本；导出 CSV 与当前筛选一致。每侧的“原始样本详情”可查看完整评分卡和原始报告。</p></details>
+    </section>
+
+    <section id="comparison-result" hidden>
+      <div class="section-title result-heading"><div><p class="eyebrow">02 / 对比结果</p><h2>变化概览</h2><p id="comparison-meta" class="subtle"></p></div></div>
+      <div id="comparison-summary" class="metrics" aria-live="polite"></div>
+      <section class="panel cases-panel" aria-labelledby="cases-title">
+        <div class="cases-heading"><div><p class="eyebrow">03 / 样本明细</p><h2 id="cases-title">逐条回答与评分</h2><p id="case-count-label" class="subtle" role="status" aria-live="polite"></p></div>
+          <div class="case-actions"><label for="change-filter">查看范围<select id="change-filter"><option value="all">全部样本</option><option value="score">仅评分变化</option><option value="failure_category">仅失败类别变化</option><option value="answer">仅回答文本变化</option></select></label><a id="export-csv" class="secondary" href="#" download>导出当前差异清单</a></div>
+        </div>
+        <div class="diff-legend"><span><del class="diff-removed">基线移除</del></span><span><ins class="diff-added">候选新增</ins></span><span>评分变化以候选减基线计算</span></div>
+        <div id="comparison-cases" class="cases"></div>
+      </section>
+    </section>
+  </main>
+</body>
+</html>

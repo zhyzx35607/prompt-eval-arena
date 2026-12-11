@@ -868,7 +868,34 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                 cases = [case for case in runner.cases if case.get("case_type") != "multiturn"]
                 self._json(200, {"cases": cases, "evaluations": runner.list_saved_evaluations()})
             elif path == "/api/failure-workbench/datasets":
-                self._json(200, list_datasets(config["failure_workbench_path"]))
+                datasets = list_datasets(config["failure_workbench_path"])
+                for dataset in datasets:
+                    try:
+                        saved = load_dataset(config["failure_workbench_path"], dataset["id"])
+                    except ValueError:
+                        dataset["processed_sources"] = []
+                        continue
+                    sources = []
+                    seen_sources = set()
+                    for case in saved["cases"]:
+                        source = case.get("source")
+                        if not isinstance(source, dict):
+                            continue
+                        evaluation_id = source.get("evaluation_id")
+                        variant = source.get("variant")
+                        case_id = source.get("case_id")
+                        identity = (evaluation_id, variant, case_id)
+                        if (not all(isinstance(value, str) and value for value in identity)
+                                or identity in seen_sources):
+                            continue
+                        seen_sources.add(identity)
+                        sources.append({
+                            "evaluation_id": evaluation_id,
+                            "variant": variant,
+                            "case_id": case_id,
+                        })
+                    dataset["processed_sources"] = sources
+                self._json(200, datasets)
             elif path.startswith("/api/failure-workbench/datasets/"):
                 dataset_route = path.removeprefix("/api/failure-workbench/datasets/")
                 try:

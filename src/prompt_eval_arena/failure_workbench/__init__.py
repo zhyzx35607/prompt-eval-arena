@@ -11,6 +11,12 @@ from typing import Any
 from prompt_arena.dataset import write_cases
 from prompt_arena.runner import load_cases
 
+_CATEGORY_LABELS = {
+    "missing_detail": "缺少细节",
+    "wrong_format": "格式错误",
+    "unsupported_claim": "缺乏依据的说法",
+}
+
 
 def build_repair_cases(evaluation: dict[str, Any], reviews: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Build validated Arena cases from reviewed rows in a saved evaluation."""
@@ -49,7 +55,18 @@ def build_repair_cases(evaluation: dict[str, Any], reviews: list[dict[str, Any]]
         if (not isinstance(categories, list) or not categories
                 or any(not isinstance(category, str) or not category.strip() for category in categories)):
             raise ValueError("Choose at least one nonempty failure category for each review")
-        categories = list(dict.fromkeys(category.strip() for category in categories))
+        categories = list(dict.fromkeys(
+            _CATEGORY_LABELS.get(category.strip(), category.strip()) for category in categories
+        ))
+        source_category = review.get("source_category")
+        if source_category is not None and not isinstance(source_category, str):
+            raise TypeError("Original error category must be text")
+        source_category = source_category.strip() if isinstance(source_category, str) else ""
+        added_tags = review.get("tags", [])
+        if (not isinstance(added_tags, list)
+                or any(not isinstance(tag, str) or not tag.strip() for tag in added_tags)):
+            raise ValueError("Additional tags must be a list of nonempty tag names")
+        added_tags = list(dict.fromkeys(tag.strip() for tag in added_tags))
         notes = review.get("notes", "")
         if not isinstance(notes, str):
             raise TypeError("Review notes must be text")
@@ -69,12 +86,14 @@ def build_repair_cases(evaluation: dict[str, Any], reviews: list[dict[str, Any]]
         if not isinstance(tags, list) or any(not isinstance(tag, str) or not tag.strip() for tag in tags):
             tags = []
         category_tags = [f"failure:{_category_slug(category)}" for category in categories]
+        input_value = review.get("input", row.get("input", original_case.get("input")))
         cases.append({
             "id": f"repair-{uuid.uuid4().hex[:12]}",
-            "input": copy.deepcopy(row.get("input", original_case.get("input"))),
+            "input": copy.deepcopy(input_value),
+            **({"image": copy.deepcopy(original_case["image"])} if original_case.get("image") else {}),
             "expected": expected,
             "checks": [{"type": "exact", "expected": expected}],
-            "tags": list(dict.fromkeys([*tags, *category_tags])),
+            "tags": list(dict.fromkeys([*tags, *category_tags, *added_tags])),
             "failure_categories": categories,
             "notes": notes,
             "source": {
@@ -82,9 +101,39 @@ def build_repair_cases(evaluation: dict[str, Any], reviews: list[dict[str, Any]]
                 "variant": variant_name,
                 "case_id": case_id,
                 "observed_answer": row["response"],
+                **({"error_category": source_category} if source_category else {}),
             },
         })
     return cases
+
+
+def processed_lookup(directory: Path, evaluation_id: str) -> dict[tuple[str, str], list[dict[str, str]]]:
+    """Index saved repair datasets that already contain a source answer.
+
+    Keys are ``(variant_name, original_case_id)`` pairs for one experiment;
+    values identify every repair dataset containing that source sample.
+    """
+    if not isinstance(evaluation_id, str) or not evaluation_id:
+        raise ValueError("The saved evaluation has no id")
+    processed: dict[tuple[str, str], list[dict[str, str]]] = {}
+    for dataset in list_datasets(directory):
+        try:
+            saved = load_dataset(directory, dataset["id"])
+        except ValueError:
+            continue
+        for case in saved["cases"]:
+            source = case.get("source")
+            if not isinstance(source, dict) or source.get("evaluation_id") != evaluation_id:
+                continue
+            variant = source.get("variant")
+            case_id = source.get("case_id")
+            if not isinstance(variant, str) or not isinstance(case_id, str):
+                continue
+            processed.setdefault((variant, case_id), []).append({
+                "dataset_id": dataset["id"],
+                "dataset_name": dataset["name"],
+            })
+    return processed
 
 
 def save_dataset(directory: Path, name: str, cases: list[dict[str, Any]]) -> dict[str, Any]:
@@ -151,7 +200,7 @@ def dataset_path(directory: Path, dataset_id: str) -> Path:
 
 
 def _category_slug(category: str) -> str:
-    slug = re.sub(r"[^a-z0-9]+", "-", category.casefold()).strip("-")
+    slug = re.sub(r"[\W_]+", "-", category.casefold(), flags=re.UNICODE).strip("-")
     return slug or "other"
 
 
@@ -180,4 +229,4 @@ def _write_metadata(path: Path, metadata: dict[str, Any]) -> None:
         pending.unlink(missing_ok=True)
 
 
-__all__ = ["build_repair_cases", "dataset_path", "list_datasets", "load_dataset", "save_dataset"]
+__all__ = ["build_repair_cases", "dataset_path", "list_datasets", "load_dataset", "processed_lookup", "save_dataset"]

@@ -203,6 +203,46 @@ function scorecardReturnLink(evaluationId, variantName, caseId, dimension) {
   return `/#${params}`;
 }
 
+function failureWorkbenchLink(evaluationId, category) {
+  const params = new URLSearchParams({ evaluation: evaluationId });
+  if (category) params.set('category', category);
+  return `/failure-workbench.html?${params}`;
+}
+
+function renderErrorBuckets(data) {
+  const host = $('#error-buckets-summary');
+  const categories = Array.isArray(data?.categories) ? data.categories : [];
+  const failureCount = Number(data?.failure_count || 0);
+  const unassigned = categories.find((item) => item.name === '未分类');
+  $('#error-buckets-meta').textContent = `本次评测共 ${failureCount} 条失败样本。按类型筛选后可直接生成下一轮数据集。`;
+  $('#error-buckets-unassigned-link').href = failureWorkbenchLink(data.evaluation_id, '未分类');
+  if (!failureCount) {
+    host.innerHTML = '<p class="empty-inline">本次评测没有失败样本。</p>';
+    return;
+  }
+  const assignedCategories = categories.filter((item) => item.name !== '未分类' && Number(item.count) > 0);
+  host.innerHTML = `
+    <p class="empty-inline">未分类 ${Number(unassigned?.count || 0)} 条；已分组 ${failureCount - Number(unassigned?.count || 0)} 条。</p>
+    ${assignedCategories.length ? `<ul>${assignedCategories.map((item) => `<li><a class="text-button" href="${escapeHTML(failureWorkbenchLink(data.evaluation_id, item.name))}">${escapeHTML(item.name)} · ${Number(item.count)} 条，进入复盘 ›</a></li>`).join('')}</ul>` : '<p class="empty-inline">暂无已分组的失败样本。</p>'}`;
+}
+
+async function loadErrorBuckets(evaluationId) {
+  const host = $('#error-buckets-summary');
+  host.innerHTML = '<p class="loading-line">正在读取失败样本…</p>';
+  $('#error-buckets-meta').textContent = '按失败回答分类，统计范围为本次评测。';
+  $('#error-buckets-unassigned-link').href = failureWorkbenchLink(evaluationId, '未分类');
+  try {
+    const data = await api(`/api/error-buckets/evaluations/${encodeURIComponent(evaluationId)}`);
+    if (state.result?.id !== evaluationId) return;
+    state.errorBuckets = data;
+    renderErrorBuckets(data);
+  } catch (error) {
+    if (state.result?.id !== evaluationId) return;
+    state.errorBuckets = null;
+    host.innerHTML = `<p class="empty-inline">无法读取失败问题类型：${escapeHTML(error.message)}</p>`;
+  }
+}
+
 function renderScorecard(data) {
   const host = $('#scorecard-content');
   if (!data) {
@@ -1362,6 +1402,17 @@ function renderResult(result) {
   $('#saved-evaluation').value = result.id;
   $('#model-value-map-link').href = `/model-value-map.html?evaluation_id=${encodeURIComponent(result.id)}`;
   $('#review-board-link').href = `/review-board.html?evaluation_id=${encodeURIComponent(result.id)}`;
+  let failureDatasetLink = $('#failure-dataset-link');
+  if (!failureDatasetLink) {
+    failureDatasetLink = document.createElement('a');
+    failureDatasetLink.id = 'failure-dataset-link';
+    failureDatasetLink.className = 'secondary-button';
+    failureDatasetLink.textContent = '生成下一轮数据集';
+    $('#model-value-map-link').parentElement.append(failureDatasetLink);
+  }
+  failureDatasetLink.href = failureWorkbenchLink(result.id);
+  state.errorBuckets = null;
+  loadErrorBuckets(result.id);
   const reviewButton = $('#blind-review-button');
   reviewButton.hidden = (result.variants || []).length < 2;
   reviewButton.href = `/blind-review?evaluation_id=${encodeURIComponent(result.id)}`;

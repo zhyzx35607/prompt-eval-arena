@@ -4,7 +4,10 @@ const categories = [
   ['wrong_format', '格式错误'],
   ['unsupported_claim', '缺乏依据的说法'],
 ];
-const state = { evaluations: [], evaluation: null, datasets: [], answers: [], reviews: new Map() };
+const state = {
+  evaluations: [], evaluation: null, datasets: [], answers: [], reviews: new Map(),
+  errorBuckets: { category_names: [], assignments: [], items: [] }, bucketCategories: new Map(), bucketFailures: new Set(),
+};
 
 function escapeHTML(value) {
   return String(value ?? '').replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
@@ -27,6 +30,16 @@ function reviewKey(answer) {
   return JSON.stringify([answer.variantName, answer.caseId]);
 }
 
+function bucketCategory(answer) {
+  return state.bucketCategories.get(reviewKey(answer));
+}
+
+function sourceBucketCategory(answer) {
+  const category = bucketCategory(answer);
+  if (category) return category;
+  return state.bucketFailures.has(reviewKey(answer)) ? '未分类' : '';
+}
+
 function answerScore(answer) {
   const checks = Array.isArray(answer.row.checks) ? answer.row.checks : [];
   if (!checks.length) return answer.row.passed ? 1 : 0;
@@ -34,8 +47,31 @@ function answerScore(answer) {
 }
 
 function answerInputText(answer) {
-  const input = answer.row.input ?? answer.row.case?.input ?? {};
-  return typeof input === 'string' ? input : JSON.stringify(input);
+  const input = answer.row.input ?? answer.row.case?.input;
+  if (input === undefined) return '';
+  return typeof input === 'string' ? input : JSON.stringify(input, null, 2);
+}
+
+function sourceInput(answer) {
+  return answer.row.input ?? answer.row.case?.input;
+}
+
+function editedInput(answer, text) {
+  const source = sourceInput(answer);
+  if (typeof source === 'string' || source === undefined) return text;
+  try {
+    return JSON.parse(text);
+  } catch (_) {
+    throw new Error(`${answer.caseId} 的结构化输入必须是有效 JSON。`);
+  }
+}
+
+function sourceDatasetsFor(answer) {
+  const evaluationId = state.evaluation?.id;
+  return state.datasets.filter((dataset) => (dataset.processed_sources || dataset.sources || []).some((source) =>
+    source.evaluation_id === evaluationId
+      && (source.variant === answer.variantName || source.variant_name === answer.variantName)
+      && source.case_id === answer.caseId));
 }
 
 function labelForCategory(category) {
@@ -46,11 +82,14 @@ function reviewFor(answer) {
   const key = reviewKey(answer);
   if (!state.reviews.has(key)) {
     const sourceCase = answer.row.case || {};
+    const sourceCategory = bucketCategory(answer);
     state.reviews.set(key, {
       selected: !answer.row.passed || Boolean(answer.row.error),
+      input: answerInputText(answer),
       expected: sourceCase.expected ?? answer.row.expected ?? '',
       notes: '',
-      categories: [],
+      categories: sourceCategory ? [sourceCategory] : [],
+      tags: Array.isArray(sourceCase.tags) ? sourceCase.tags.join('\n') : '',
     });
   }
   return state.reviews.get(key);
@@ -79,8 +118,16 @@ function filteredAnswers() {
     if (status === 'passed' && !passed) return false;
     if (minimum !== null && score < minimum) return false;
     if (model && answer.model !== model) return false;
-    if (category === '__unassigned' && review.categories.length) return false;
-    if (category && category !== '__unassigned' && !review.categories.includes(category)) return false;
+    if (category.startsWith('bucket:')) {
+      const bucket = category.slice('bucket:'.length);
+      const key = reviewKey(answer);
+      if (bucket === '__unassigned'
+        ? !state.bucketFailures.has(key) || bucketCategory(answer) !== undefined
+        : bucketCategory(answer) !== bucket) return false;
+    } else if (category.startsWith('review:')) {
+      const reviewCategory = category.slice('review:'.length);
+      if (reviewCategory === '__unassigned' ? review.categories.length > 0 : !review.categories.includes(reviewCategory)) return false;
+    }
     return true;
   });
 }
@@ -103,11 +150,18 @@ function renderAnswers() {
     const passed = Boolean(answer.row.passed) && !answer.row.error;
     const checks = Array.isArray(answer.row.checks) ? answer.row.checks : [];
     const sourceUrl = `/#evaluation=${encodeURIComponent(state.evaluation.id)}&case_id=${encodeURIComponent(answer.caseId)}`;
-    const categoryChoices = categories.map(([value, label]) => `<label class="failure-category"><input type="checkbox" data-field="category" value="${value}" ${review.categories.includes(value) ? 'checked' : ''}><span>${label}</span></label>`).join('');
+    const sourceCategory = bucketCategory(answer);
+    const processedIn = sourceDatasetsFor(answer);
+    const categoryOptions = [...categories];
+    const originalCategory = bucketCategory(answer);
+    if (originalCategory && !categoryOptions.some(([value]) => value === originalCategory)) {
+      categoryOptions.unshift([originalCategory, `原实验分组：${originalCategory}`]);
+    }
+    const categoryChoices = categoryOptions.map(([value, label]) => `<label class="failure-category"><input type="checkbox" data-field="category" value="${escapeHTML(value)}" ${review.categories.includes(value) ? 'checked' : ''}><span>${escapeHTML(label)}</span></label>`).join('');
     return `<article class="failure-answer ${passed ? 'pass' : 'fail'}" data-answer-key="${escapeHTML(reviewKey(answer))}">
       <div class="failure-answer-head">
         <label class="failure-select"><input type="checkbox" data-field="selected" ${review.selected ? 'checked' : ''}><span>纳入数据集</span></label>
-        <div class="failure-answer-title"><strong>${escapeHTML(sourceCase.name || answer.caseId)}</strong><span>案例 <a href="${sourceUrl}" target="_blank" rel="noopener">${escapeHTML(answer.caseId)}</a> · ${escapeHTML(answer.variantName)}</span></div>
+        <div class="failure-answer-title"><strong>${escapeHTML(sourceCase.name || answer.caseId)}</strong><span>来源实验 <a href="${sourceUrl}" target="_blank" rel="noopener">${escapeHTML(state.evaluation.id)}</a> · ${escapeHTML(answer.variantName)} · 案例 ${escapeHTML(answer.caseId)} · 原错误分组 ${escapeHTML(sourceCategory || '未分类')}</span><span class="failure-processed ${processedIn.length ? 'is-processed' : ''}">${processedIn.length ? `已纳入 ${processedIn.length} 个数据集` : '尚未纳入数据集'}</span></div>
         <div class="failure-answer-score"><span class="status-pill ${passed ? 'pass' : 'fail'}">${passed ? '通过' : answer.row.error ? '错误' : '未通过'}</span><strong>${(score * 100).toFixed(0)}%</strong></div>
       </div>
       ${answer.row.error ? `<p class="failure-provider-error">${escapeHTML(answer.row.error)}</p>` : ''}
@@ -117,7 +171,9 @@ function renderAnswers() {
       </div>
       <div class="failure-review-fields">
         <fieldset><legend>失败原因</legend><div class="failure-categories">${categoryChoices}</div></fieldset>
+        <label>下一轮输入<textarea data-field="input" rows="4" spellcheck="false" placeholder="填写此样本的输入；结构化输入请保留 JSON 格式">${escapeHTML(review.input)}</textarea></label>
         <label>正确的参考答案<textarea data-field="expected" rows="4" spellcheck="false">${escapeHTML(review.expected)}</textarea></label>
+        <label>补充标签<textarea data-field="tags" rows="2" placeholder="每行一个标签，也可用逗号分隔">${escapeHTML(review.tags)}</textarea></label>
         <label>复盘备注<textarea data-field="notes" rows="2" placeholder="需要改进什么？">${escapeHTML(review.notes)}</textarea></label>
       </div>
       <div class="failure-checks">${checks.length ? checks.map((check) => `<span class="${check.passed ? 'check-pass' : 'check-fail'}">${check.passed ? '✓' : '×'} ${escapeHTML(check.detail || check.type)}</span>`).join('') : '<span class="check-fail">没有记录评分检查项</span>'}</div>
@@ -136,9 +192,25 @@ function renderModelFilter() {
 function renderCategoryFilter() {
   const select = $('#filter-category');
   const previous = select.value;
+  const bucketNames = state.errorBuckets.category_names || [];
   const assigned = [...new Set(state.answers.flatMap((answer) => reviewFor(answer).categories))];
-  select.innerHTML = `<option value="">全部类别</option><option value="__unassigned">未分类</option>${assigned.map((category) => `<option value="${escapeHTML(category)}">${escapeHTML(labelForCategory(category))}</option>`).join('')}`;
+  const bucketOptions = [...bucketNames, '未分类'].map((category) => {
+    const value = category === '未分类' ? '__unassigned' : category;
+    return `<option value="bucket:${escapeHTML(value)}">实验分组：${escapeHTML(category)}</option>`;
+  }).join('');
+  const reviewOptions = ['<option value="review:__unassigned">复盘标签：未分类</option>', ...assigned.map((category) => `<option value="review:${escapeHTML(category)}">复盘标签：${escapeHTML(labelForCategory(category))}</option>`)].join('');
+  select.innerHTML = `<option value="">全部类别</option><optgroup label="原实验错误分组">${bucketOptions}</optgroup><optgroup label="工作台复盘标签">${reviewOptions}</optgroup>`;
   if ([...select.options].some((option) => option.value === previous)) select.value = previous;
+}
+
+function requestedCategory(evaluationId) {
+  const params = new URLSearchParams(location.search);
+  if (params.get('evaluation') !== evaluationId) return '';
+  const value = params.get('category') || '';
+  if (['未分类', '__unassigned', 'unassigned'].includes(value)) return 'bucket:__unassigned';
+  const match = categories.find(([key, label]) => key === value || label === value);
+  if ((state.errorBuckets.category_names || []).includes(value)) return `bucket:${value}`;
+  return match ? `review:${match[0]}` : '';
 }
 
 function collectAnswers(evaluation) {
@@ -170,7 +242,15 @@ async function openRun(evaluationId) {
   try {
     const evaluation = await api(`/api/evaluations/${encodeURIComponent(evaluationId)}`);
     state.evaluation = evaluation;
+    state.errorBuckets = await api(`/api/error-buckets/evaluations/${encodeURIComponent(evaluationId)}`);
+    state.bucketCategories = new Map((state.errorBuckets.assignments || []).map((item) => [
+      JSON.stringify([item.variant_name, item.case_id]), item.category,
+    ]));
+    state.bucketFailures = new Set((state.errorBuckets.items || []).map((item) => JSON.stringify([item.variant_name, item.case_id])));
     collectAnswers(evaluation);
+    const category = requestedCategory(evaluationId);
+    $('#filter-category').value = category;
+    renderAnswers();
   } catch (error) {
     $('#failure-answer-list').innerHTML = '<div class="empty-inline">无法加载这项已保存的评测。</div>';
     setError(`无法打开已保存的评测：${error.message}`);
@@ -181,6 +261,7 @@ async function loadDatasets() {
   try {
     state.datasets = await api('/api/failure-workbench/datasets');
     renderDatasets();
+    if (state.evaluation) renderAnswers();
   } catch (error) {
     $('#saved-dataset-list').innerHTML = `<p class="empty-inline">无法加载数据集：${escapeHTML(error.message)}</p>`;
   }
@@ -190,7 +271,7 @@ function renderDatasets() {
   const host = $('#saved-dataset-list');
   host.innerHTML = state.datasets.length ? state.datasets.map((dataset) => `
     <article class="saved-dataset-row">
-      <div><strong>${escapeHTML(dataset.name)}</strong><span>${dataset.case_count} 条案例</span></div>
+      <div><strong>${escapeHTML(dataset.name)}</strong><span>${dataset.case_count} 条案例</span>${dataset.processed_sources?.length ? `<span>来源 ${[...new Set(dataset.processed_sources.map((source) => source.evaluation_id).filter(Boolean))].map((id) => escapeHTML(id)).join('、')}</span>` : ''}</div>
       <div class="saved-dataset-actions"><a class="secondary-button" href="/api/failure-workbench/datasets/${encodeURIComponent(dataset.id)}.jsonl" download>导出 JSONL</a><a class="primary-button" href="/?dataset=${encodeURIComponent(dataset.id)}">评测此数据集</a></div>
     </article>`).join('') : '<div class="empty-inline">还没有修复数据集。</div>';
 }
@@ -198,13 +279,22 @@ function renderDatasets() {
 async function saveDataset() {
   setError();
   const name = $('#dataset-name').value.trim();
-  const reviews = state.answers.filter((answer) => reviewFor(answer).selected).map((answer) => ({
-    case_id: answer.caseId,
-    variant_name: answer.variantName,
-    expected: reviewFor(answer).expected,
-    categories: reviewFor(answer).categories,
-    notes: reviewFor(answer).notes,
-  }));
+  const selectedAnswers = state.answers.filter((answer) => reviewFor(answer).selected);
+  let reviews;
+  try {
+    reviews = selectedAnswers.map((answer) => ({
+      case_id: answer.caseId,
+      variant_name: answer.variantName,
+      source_category: sourceBucketCategory(answer),
+      input: editedInput(answer, reviewFor(answer).input),
+      expected: reviewFor(answer).expected,
+      categories: reviewFor(answer).categories,
+      tags: reviewFor(answer).tags.split(/[\n,，]/).map((tag) => tag.trim()).filter(Boolean),
+      notes: reviewFor(answer).notes,
+    }));
+  } catch (error) {
+    return setError(error.message);
+  }
   if (!state.evaluation) return setError('请先打开一项已保存的评测。');
   if (!name) return setError('请填写修复数据集名称。');
   if (!reviews.length) return setError('请至少选择一条回答。');
@@ -226,7 +316,7 @@ async function saveDataset() {
     setError(`无法保存修复数据集：${error.message}`);
   } finally {
     button.disabled = state.answers.filter((answer) => reviewFor(answer).selected).length === 0;
-    button.textContent = '保存修复数据集';
+    button.textContent = '生成下一轮数据集';
   }
 }
 
@@ -236,8 +326,10 @@ function updateReviewsFromCard(card, event) {
   const review = reviewFor(answer);
   const field = event.target.dataset.field;
   if (field === 'selected') review.selected = event.target.checked;
+  if (field === 'input') review.input = event.target.value;
   if (field === 'expected') review.expected = event.target.value;
   if (field === 'notes') review.notes = event.target.value;
+  if (field === 'tags') review.tags = event.target.value;
   if (field === 'category') {
     if (event.target.checked && !review.categories.includes(event.target.value)) review.categories.push(event.target.value);
     if (!event.target.checked) review.categories = review.categories.filter((category) => category !== event.target.value);
@@ -279,6 +371,10 @@ async function load() {
 $('#open-failure-run').addEventListener('click', () => openRun($('#failure-run').value));
 $('#failure-run').addEventListener('change', () => openRun($('#failure-run').value));
 $('#save-failure-dataset').addEventListener('click', saveDataset);
+$('#filter-case').addEventListener('input', renderAnswers);
+['#filter-score', '#filter-min-score', '#filter-model', '#filter-category'].forEach((selector) => {
+  $(selector).addEventListener('change', renderAnswers);
+});
 $('#failure-answer-list').addEventListener('input', handleAnswerEdit);
 $('#failure-answer-list').addEventListener('change', handleAnswerEdit);
 for (const selector of ['#filter-case', '#filter-score', '#filter-min-score', '#filter-model', '#filter-category']) {

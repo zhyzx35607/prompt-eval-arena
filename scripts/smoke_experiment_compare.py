@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -52,23 +53,34 @@ def main() -> None:
         description="在本地网页导入两次已保存评测，比较逐条回答，筛选差异并下载 CSV。"
     )
     parser.add_argument("--timeout", type=int, default=30, help="等待本地网页启动的秒数")
+    parser.add_argument("--baseline", type=Path, default=EXAMPLES / "base.json", help="基线已保存评测 JSON")
+    parser.add_argument("--candidate", type=Path, default=EXAMPLES / "candidate.json", help="候选已保存评测 JSON")
+    parser.add_argument("--output", type=Path, help="保留运行摘要、CSV 和服务日志的目录")
     args = parser.parse_args()
     try:
         from playwright.sync_api import expect, sync_playwright
     except ModuleNotFoundError:
         parser.error("缺少 Playwright，请运行 uv run --with playwright python -m playwright install chromium")
 
-    evaluation_paths = [EXAMPLES / "base.json", EXAMPLES / "candidate.json"]
+    evaluation_paths = [args.baseline.resolve(), args.candidate.resolve()]
     for path in evaluation_paths:
         if not path.is_file():
-            parser.error(f"找不到仓库自带的已保存评测：{path}")
+            parser.error(f"找不到已保存评测：{path}")
     evaluations = [json.loads(path.read_text(encoding="utf-8")) for path in evaluation_paths]
+    sys.path.insert(0, str(ROOT / "src"))
+    from prompt_eval_arena.experiment_compare import build_comparison, filter_comparison
+
+    variant_names = [evaluation["variants"][0]["name"] for evaluation in evaluations]
+    comparison = build_comparison(*evaluations, *variant_names)
 
     temp_root = ROOT / ".prompt-arena"
     temp_root.mkdir(exist_ok=True)
-    output = Path(tempfile.mkdtemp(prefix="experiment-compare-smoke-", dir=temp_root))
+    output = args.output.resolve() if args.output else Path(
+        tempfile.mkdtemp(prefix="experiment-compare-smoke-", dir=temp_root)
+    )
+    output.mkdir(parents=True, exist_ok=True)
     storage = output / "results"
-    storage.mkdir()
+    storage.mkdir(exist_ok=True)
     log_path = output / "server.log"
     config_path = output / "config.json"
     port = free_port()
@@ -101,66 +113,82 @@ def main() -> None:
             with sync_playwright() as playwright:
                 browser = playwright.chromium.launch()
                 context = browser.new_context(accept_downloads=True)
-                page = context.new_page()
                 page_errors = []
-                page.on("pageerror", lambda error: page_errors.append(str(error)))
+                context.on("page", lambda opened: opened.on("pageerror", lambda error: page_errors.append(str(error))))
+                page = context.new_page()
                 page.goto(base_url + "/experiment-compare.html", wait_until="networkidle")
 
                 # 通过真实文件输入和应用 API 导入原始已保存评测，不预置结果目录。
                 page.locator("#import-evaluation").set_input_files([str(path) for path in evaluation_paths])
                 import_status = page.locator("#import-status")
-                expect(import_status).to_contain_text("2")
+                expect(import_status).to_contain_text("已导入 2 次实验")
                 baseline_id, candidate_id = (evaluation["id"] for evaluation in evaluations)
                 page.locator("#baseline-evaluation").select_option(baseline_id)
                 page.locator("#candidate-evaluation").select_option(candidate_id)
-                page.locator("#baseline-variant").select_option(evaluations[0]["variants"][0]["name"])
-                page.locator("#candidate-variant").select_option(evaluations[1]["variants"][0]["name"])
+                page.locator("#baseline-variant").select_option(variant_names[0])
+                page.locator("#candidate-variant").select_option(variant_names[1])
                 page.locator("#compare-button").click()
 
                 expect(page.locator("#comparison-result")).to_be_visible()
                 cases = page.locator("#comparison-cases .comparison-case")
-                expect(cases).to_have_count(3)
-                invoice = page.locator('.comparison-case[data-case-id="invoice-number"]')
-                expect(invoice).to_contain_text("Invoice A-17")
-                expect(invoice).to_contain_text("A-17")
-                expect(invoice).to_contain_text("Invoice number A-17")
-                expect(invoice.locator(".comparison-summary")).to_contain_text("退化")
-                expect(invoice.locator(".score-value")).to_have_count(2)
-                expect(invoice.locator(".diff-added")).to_contain_text("Invoice number")
-                total_due = page.locator('.comparison-case[data-case-id="total-due"]')
-                expect(total_due.locator(".comparison-summary")).to_contain_text("改进")
-                expect(total_due.locator(".diff-removed")).to_contain_text("40")
-                expect(total_due.locator(".diff-added")).to_contain_text("42")
-                expect(page.locator('.comparison-case[data-case-id="currency"]')).to_contain_text("无变化")
+                expect(cases).to_have_count(comparison["total_cases"])
+                for index, sample in enumerate(comparison["samples"]):
+                    card = cases.nth(index)
+                    assert card.get_attribute("data-case-id") == sample["case_id"]
+                    expect(card.locator(".comparison-summary")).to_contain_text(sample["status"])
+                    for side_index, side_name in enumerate(("baseline", "candidate")):
+                        side = sample[side_name]
+                        expected_answer = (side["response"] or "（无回答内容）") if side else "此实验未运行该样本"
+                        assert card.locator(".answer-text").nth(side_index).text_content() == expected_answer
+                        expected_score = f'{side["score"]:.1f} 分' if side else "未评分"
+                        expect(card.locator(".score-value").nth(side_index)).to_have_text(expected_score)
+                        if side:
+                            value = side["input"]
+                            expected_input = "（无）" if value is None or value == "" else (
+                                value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, indent=2)
+                            )
+                            assert card.locator(".context-box").nth(side_index).locator("pre").first.text_content() == expected_input
+                    for kind in ("removed", "added"):
+                        assert card.locator(f".diff-{kind}").all_text_contents() == [
+                            part["text"] for part in sample["diff"] if part["kind"] == kind
+                        ]
 
                 filter_control = page.locator("#change-filter")
-                for filter_name, expected_ids in (
-                    ("score", {"invoice-number", "total-due"}),
-                    ("failure_category", {"invoice-number", "total-due"}),
-                    ("answer", {"invoice-number", "total-due"}),
-                ):
+                filter_counts = {}
+                for filter_name in ("all", "score", "failure_category", "answer"):
+                    expected_samples = filter_comparison(comparison, filter_name)["samples"]
+                    expected_ids = [sample["case_id"] for sample in expected_samples]
                     filter_control.select_option(filter_name)
-                    visible_ids = set(page.locator("#comparison-cases .comparison-case").evaluate_all(
+                    expect(cases).to_have_count(len(expected_samples))
+                    visible_ids = cases.evaluate_all(
                         "items => items.map(item => item.dataset.caseId)"
-                    ))
+                    )
                     assert visible_ids == expected_ids, (filter_name, visible_ids)
-
-                # 当前回答变化筛选导出两条记录，CSV 与列表内容一致。
-                with page.expect_download() as download_info:
-                    page.locator("#export-csv").click()
-                download = download_info.value
-                csv_path = output / download.suggested_filename
-                download.save_as(str(csv_path))
-                with csv_path.open(encoding="utf-8-sig", newline="") as csv_file:
-                    rows = list(csv.DictReader(csv_file))
-                assert len(rows) == 2, f"回答变化 CSV 应含两条记录，实际为 {len(rows)}"
-                by_id = {row["样本编号"]: row for row in rows}
-                assert set(by_id) == {"invoice-number", "total-due"}, by_id
-                assert by_id["invoice-number"]["基线回答"] == "A-17", by_id
-                assert by_id["invoice-number"]["候选回答"] == "Invoice number A-17", by_id
+                    if not expected_samples:
+                        expect(page.locator("#comparison-cases .empty")).to_be_visible()
+                    with page.expect_download() as download_info:
+                        page.locator("#export-csv").click()
+                    csv_path = output / f"comparison-{filter_name}.csv"
+                    download_info.value.save_as(str(csv_path))
+                    with csv_path.open(encoding="utf-8-sig", newline="") as csv_file:
+                        reader = csv.DictReader(csv_file)
+                        assert reader.fieldnames and "候选回答" in reader.fieldnames
+                        rows = list(reader)
+                    assert [row["样本编号"] for row in rows] == expected_ids
+                    for row, sample in zip(rows, expected_samples):
+                        assert row["变化"] == sample["status"]
+                        for label, side_name in (("基线", "baseline"), ("候选", "candidate")):
+                            side = sample[side_name]
+                            assert row[f"{label}回答"] == (side["response"] if side else "")
+                            assert row[f"{label}评分"] == (str(side["score"]) if side else "")
+                    filter_counts[filter_name] = len(rows)
 
                 # 从比较卡跳转到候选评测的原始样本详情并确认已打开对应案例。
-                detail = invoice.locator(f'.sample-detail-link[href*="{candidate_id}"]').first
+                filter_control.select_option("all")
+                detail_index, detail_sample = next(
+                    (index, sample) for index, sample in enumerate(comparison["samples"]) if sample["candidate"]
+                )
+                detail = cases.nth(detail_index).locator(".answer-column").nth(1).locator(".sample-detail-link")
                 expect(detail).to_be_visible()
                 detail_target = detail.get_attribute("target")
                 if detail_target == "_blank":
@@ -171,31 +199,39 @@ def main() -> None:
                     detail.click()
                     detail_page = page
                 expect(detail_page.locator("#results-section")).to_be_visible()
-                expect(detail_page.locator("#inspect-case")).to_have_value("invoice-number")
-                expect(detail_page.locator("#answer-grid")).to_contain_text("Invoice number A-17")
+                expect(detail_page.locator("#inspect-case")).to_have_value(detail_sample["case_id"])
+                expect(detail_page.locator("#answer-grid")).to_contain_text(detail_sample["candidate"]["response"])
                 expect(detail_page.locator("#scorecard-content")).to_contain_text("综合得分")
 
                 # 原有报告入口仍可用且生成报告页面可正常打开。
                 report_href = detail_page.locator("#view-report-link").get_attribute("href")
                 assert report_href and candidate_id in report_href, report_href
                 report_page = context.new_page()
-                report_page.on("pageerror", lambda error: page_errors.append(str(error)))
                 report_page.goto(urljoin(base_url + "/", report_href), wait_until="load")
                 expect(report_page.get_by_role("heading", name="模型评测对比报告")).to_be_visible()
-                expect(report_page.locator("table").first).to_contain_text("Invoice number A-17")
+                report_samples = report_page.locator(".case").evaluate_all(
+                    "items => items.map(item => ({case_id: item.dataset.caseId, "
+                    "response: item.querySelector('.grid > div:nth-child(2) pre').textContent}))"
+                )
+                assert {"case_id": detail_sample["case_id"], "response": detail_sample["candidate"]["response"]} in report_samples
                 assert not page_errors, page_errors
 
                 summary = {
-                    "已保存评测来源": [str(path.relative_to(ROOT)) for path in evaluation_paths],
+                    "已保存评测来源": [os.path.relpath(path, ROOT) for path in evaluation_paths],
+                    "来源 SHA256": [hashlib.sha256(path.read_bytes()).hexdigest() for path in evaluation_paths],
+                    "提示词版本": variant_names,
                     "网页导入次数": len(evaluations),
-                    "对齐样本数": 3,
+                    "对齐样本数": comparison["summary"]["matched_cases"],
+                    "逐条样本数": comparison["total_cases"],
                     "回答差异高亮": "已验证",
                     "评分变化": "已验证",
-                    "变化筛选": ["score", "failure_category", "answer"],
-                    "回答变化 CSV 行数": len(rows),
+                    "变化筛选与 CSV 行数": filter_counts,
+                    "实际对比摘要": comparison["summary"],
                     "原始样本详情跳转": "已验证",
                     "原评分卡与报告": "已打开",
+                    "浏览器脚本错误": page_errors,
                 }
+                (output / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
                 browser.close()
         finally:
             server.terminate()
@@ -204,7 +240,8 @@ def main() -> None:
             except subprocess.TimeoutExpired:
                 server.kill()
                 server.wait(timeout=5)
-            shutil.rmtree(output, ignore_errors=True)
+            if not args.output:
+                shutil.rmtree(output, ignore_errors=True)
     print(json.dumps(summary, ensure_ascii=False, indent=2))
 
 

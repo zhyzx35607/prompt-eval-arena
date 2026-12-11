@@ -1,0 +1,3 @@
+{"sample_id":"willow-101","question":"At the fictional Willow Station, the blue parcel is stored in locker 17. Which locker holds the blue parcel?","reference_answer":"Locker 17"}
+{"sample_id":"willow-102","question":"At Willow Station, the noon dispatch leaves at 12:40. What time does the noon dispatch leave?","reference_answer":"12:40"}
+{"sample_id":"willow-103","question":"","reference_answer":"No answer"}

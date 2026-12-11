@@ -2575,7 +2575,7 @@ async function load() {
     const providerName = [config.provider, config.model].filter(Boolean).join(' · ');
     $('#provider-label').textContent = providerName || '评测服务已连接';
     const datasetBadge = state.datasetSource === 'dataset_import'
-      ? ` · 已载入 CSV 数据集（${state.cases.length} 条）`
+      ? ` · 已载入导入数据集（${state.cases.length} 条）`
       : state.datasetId ? ' · 已载入复盘数据集' : '';
     $('#config-summary').innerHTML = `<span class="config-badge">${escapeHTML(config.provider || '服务提供方')} / ${escapeHTML(config.model || '模型')}${escapeHTML(datasetBadge)}</span>`;
     $('#vision-model-help').textContent = Array.isArray(config.vision_models) && config.vision_models.length

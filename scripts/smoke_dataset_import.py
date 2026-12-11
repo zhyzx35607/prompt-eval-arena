@@ -1,12 +1,10 @@
-"""在真实浏览器中导入原创 CSV，再用常规工作台启动一次真实评测。"""
+"""用真实 JSONL 样例走浏览器导入，并通过现有评测流程运行一次。"""
 
 import argparse
-import csv
 import json
-import os
 import re
 import sys
-from http.server import ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 
@@ -14,59 +12,75 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from prompt_arena.runner import EvaluationRunner
-from prompt_arena.server import create_handler, load_config
+from prompt_arena.server import create_handler
 
-CSV_PATH = ROOT / "examples/dataset_import/original_samples.csv"
+JSONL_PATH = ROOT / "examples/dataset_import/original_samples.jsonl"
 PROMPT = "Answer with only the answer to this question:\n\n{{input.text}}"
+
+
+class LocalModel(BaseHTTPRequestHandler):
+    requests = []
+
+    def do_POST(self):
+        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        prompt = request["messages"][0]["content"]
+        self.requests.append(prompt)
+        answer = "Locker 17" if "blue parcel" in prompt else "12:40"
+        body = json.dumps({
+            "choices": [{"message": {"content": answer}}],
+            "usage": {"prompt_tokens": 2, "completion_tokens": 1},
+        }).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_args):
+        pass
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", type=Path, default=ROOT / "examples/openai-compatible.yaml",
-                        help="真实 OpenAI 兼容模型配置")
-    parser.add_argument("--model", default=os.environ.get("OPENAI_MODEL", ""),
-                        help="模型名称；默认使用环境变量或配置值")
     parser.add_argument("--output", type=Path, default=ROOT / ".prompt-arena/dataset-import-smoke",
                         help="评测结果及下载文件保存目录")
-    parser.add_argument("--timeout", type=int, default=1800, help="等待真实模型调用的秒数")
+    parser.add_argument("--timeout", type=int, default=60, help="浏览器操作超时秒数")
     args = parser.parse_args()
 
     output = args.output.resolve()
     if not output.is_relative_to(ROOT):
         parser.error("输出目录必须位于仓库工作区内")
-    config_path = args.config.resolve()
-    if not config_path.is_file():
-        parser.error(f"找不到模型配置：{config_path}")
     if args.timeout < 1:
         parser.error("--timeout 必须大于 0")
 
-    os.chdir(ROOT)
-    source_config, _ = load_config(config_path)
-    provider = source_config["provider"] | {}
-    model = args.model.strip() or str(provider.get("model", "")).strip()
-    if not model:
-        parser.error("请通过 --model 或配置文件中的 provider.model 指定模型")
-    provider["model"] = model
-    if "api_key" in provider and not provider["api_key"]:
-        parser.error("真实模型配置缺少 API 密钥，请设置 OPENAI_API_KEY")
-    provider["timeout"] = max(int(provider.get("timeout", 120)), args.timeout)
-
+    LocalModel.requests = []
+    provider = ThreadingHTTPServer(("127.0.0.1", 0), LocalModel)
+    Thread(target=provider.serve_forever, daemon=True).start()
     output.mkdir(parents=True, exist_ok=True)
-    csv_path = output / "原创问答样本.csv"
-    csv_path.write_text(CSV_PATH.read_text(encoding="utf-8"), encoding="utf-8")
     cases_path = output / "cases.jsonl"
     cases_path.write_text("", encoding="utf-8")
-    config = source_config | {
-        "provider": provider,
+    templates = output / "templates"
+    templates.mkdir(parents=True, exist_ok=True)
+    (templates / "direct.txt").write_text("{{input.text}}", encoding="utf-8")
+    config = {
+        "provider": {
+            "type": "openai-compatible",
+            "base_url": f"http://127.0.0.1:{provider.server_port}/v1",
+            "model": "jsonl-import-smoke",
+            "timeout": args.timeout,
+        },
         "cases_path": cases_path,
+        "templates_path": templates,
         "storage_path": output / "results",
         "failure_workbench_path": output / "failure-workbench",
-        "conversation_scenarios_path": source_config["conversation_scenarios_path"],
+        "conversation_scenarios_path": output / "scenarios",
     }
     runner = EvaluationRunner(config, [], config["storage_path"])
     server = ThreadingHTTPServer(("127.0.0.1", 0), create_handler(config, runner))
     Thread(target=server.serve_forever, daemon=True).start()
     base_url = f"http://127.0.0.1:{server.server_port}"
+    jsonl_path = output / "原创问答样例.jsonl"
+    jsonl_path.write_text(JSONL_PATH.read_text(encoding="utf-8"), encoding="utf-8")
 
     try:
         try:
@@ -81,11 +95,11 @@ def main() -> int:
             page.set_default_timeout(args.timeout * 1000)
             page.goto(base_url)
 
-            page.locator("#csv-file").set_input_files(csv_path)
+            page.locator("#jsonl-file").set_input_files(jsonl_path)
             expect(page.locator("#preview-import-button")).to_be_enabled()
             page.locator("#id-column").select_option(label="sample_id")
             page.locator("#question-column").select_option(label="question")
-            page.locator("#expected-column").select_option(label="reference")
+            page.locator("#expected-column").select_option(label="reference_answer")
             with page.expect_response(
                 lambda response: response.request.method == "POST"
                 and response.url.endswith("/api/dataset-import/preview"),
@@ -94,32 +108,35 @@ def main() -> int:
             assert preview_response.value.status == 200, preview_response.value.text()
             preview = preview_response.value.json()
             assert preview["valid_count"] == 2 and preview["failure_count"] == 1, preview
-            expect(page.locator("#import-preview-summary")).to_contain_text("2 条可导入 · 1 行失败")
+            expect(page.locator("#import-preview-summary")).to_contain_text("1 行有问题")
             expect(page.locator("#import-preview-table tr")).to_have_count(2)
             preview_text = page.locator("#import-preview-table").inner_text()
             assert "willow-101" in preview_text and "willow-102" in preview_text, preview_text
+            expect(page.locator("#import-failure-table tr")).to_have_count(1)
+            failure_preview = page.locator("#import-failure-table").inner_text()
+            assert "willow-103" in failure_preview and "输入为空" in failure_preview, failure_preview
 
             with page.expect_response(
                 lambda response: response.request.method == "POST"
                 and response.url.endswith("/api/dataset-import"),
-                timeout=args.timeout * 1000,
             ) as import_response:
                 page.locator("#save-import-button").click()
             assert import_response.value.status == 201, import_response.value.text()
             imported = import_response.value.json()
             assert imported["imported_count"] == 2 and imported["failed_count"] == 1, imported
-            assert "evaluation" not in imported
-            assert runner.list_evaluations() == []  # 保存数据集不会提前调用模型或创建评测
+            assert runner.list_evaluations() == []
             expect(page.locator("#dataset-import-status")).to_contain_text("2")
             expect(page.locator("#imported-datasets button[data-dataset-id]")).to_have_count(1)
 
             with page.expect_download() as failed_download:
                 page.locator("#failed-rows-link").click()
-            failure_path = output / "导入失败行.csv"
+            failure_path = output / "导入失败行.jsonl"
             failed_download.value.save_as(failure_path)
-            failure_text = failure_path.read_text(encoding="utf-8-sig")
-            failure_rows = list(csv.DictReader(failure_text.splitlines()))
-            assert len(failure_rows) == 1 and failure_rows[0]["sample_id"] == "willow-103", failure_text
+            failure_rows = [
+                json.loads(line) for line in failure_path.read_text(encoding="utf-8").splitlines()
+            ]
+            assert len(failure_rows) == 1 and failure_rows[0]["sample_id"] == "willow-103", failure_rows
+            assert failure_rows[0]["_import_error"]
 
             page.locator(
                 f'#imported-datasets button[data-dataset-id="{imported["dataset_id"]}"]'
@@ -131,7 +148,7 @@ def main() -> int:
             expect(page.locator(".variant-card")).to_have_count(2)
 
             for index, card in enumerate(page.locator(".variant-card").all()):
-                card.locator(".variant-name").fill(f"CSV 实测版本 {index + 1}")
+                card.locator(".variant-name").fill(f"JSONL 实测版本 {index + 1}")
                 card.locator(".variant-prompt").fill(PROMPT)
             with page.expect_response(
                 lambda response: response.request.method == "POST"
@@ -143,7 +160,6 @@ def main() -> int:
             evaluation = evaluation_response.value.json()
             assert evaluation["dataset_id"] == imported["dataset_id"], evaluation
             assert evaluation["selected_case_ids"] == ["willow-101", "willow-102"], evaluation
-            assert len(evaluation["variants"]) == 2, evaluation
             rows = [row for variant in evaluation["variants"] for row in variant["rows"]]
             assert len(rows) == 4 and all(row.get("response", "").strip() and not row.get("error") for row in rows), rows
             assert [row["case"]["source"]["original_id"] for row in evaluation["variants"][0]["rows"]] == [
@@ -154,15 +170,16 @@ def main() -> int:
 
             stored = runner.get_evaluation(evaluation["id"])
             assert stored and stored["dataset_id"] == imported["dataset_id"], stored
+            assert len(LocalModel.requests) == 4
             summary = {
                 "evaluation_id": evaluation["id"],
                 "dataset_id": imported["dataset_id"],
-                "model": model,
+                "model": "本地 OpenAI 兼容烟测模型",
                 "imported_count": imported["imported_count"],
                 "failed_rows": len(failure_rows),
                 "selected_case_ids": evaluation["selected_case_ids"],
                 "responses_received": len(rows),
-                "downloaded_failure_csv": str(failure_path.relative_to(ROOT)),
+                "downloaded_failure_jsonl": str(failure_path.relative_to(ROOT)),
             }
             (output / "summary.json").write_text(
                 json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -170,6 +187,8 @@ def main() -> int:
     finally:
         server.shutdown()
         server.server_close()
+        provider.shutdown()
+        provider.server_close()
 
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     return 0

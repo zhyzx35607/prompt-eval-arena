@@ -25,6 +25,9 @@
 .import-preview-table th, .import-preview-table td { max-width: 260px; padding: 8px; border-bottom: 1px solid #edf0eb; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
 .import-preview-table th { color: #657064; background: #f8faf7; font-weight: 700; white-space: nowrap; }
 .import-preview-table tr:last-child td { border-bottom: 0; }
+.import-failures { margin-top: 14px; }
+.import-failures .import-preview-heading { margin-bottom: 7px; }
+.import-failures .import-preview-heading strong { color: #9e4c31; }
 .import-download { display: inline-flex; margin-top: 10px; }
 .import-run-step .field-hint { margin: -5px 0 13px; }
 .import-result { display: grid; justify-items: start; gap: 7px; margin-top: 15px; padding: 13px; border: 1px solid #dceadf; border-radius: 8px; background: #f4faf5; }

@@ -6,7 +6,7 @@ Prompt Arena 是一款本地运行的提示词与模型评测工作台。它可�
 
 - 用自定义案例和提示词模板运行真实模型评测，并查看逐题评分与响应时间。
 - 在真实实验中逐条并排比较两个提示词版本的回答与自动评分，选择 A 更好、B 更好或持平，保存后继续下一条，并在实验汇总查看人工偏好统计。
-- 上传现有 CSV，映射问题、参考答案及可选样本编号和标签，预览并确认保存数据集；再从导入列表载入评测工作台并启动评测。
+- 上传现有 JSONL 问答数据，映射问题、期望答案及可选样本标识，预览并确认保存数据集；再从导入列表载入评测工作台并启动评测。
 - 在实验结果中按模型汇总输入、输出令牌用量和费用估算，并按提示词版本比较成本；导出的实验报告也包含这些信息。
 - 对同一模型和问题按多个温度重复生成回答，按温度查看回答、耗时和输出长度分布。
 - 在模型选型页对照成功调用数、平均得分、实际耗时和按真实 token 用量估算的费用，并按最低得分、最高耗时与预算筛选。
@@ -92,7 +92,7 @@ UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run --with playwright python sc
 
 ## 查看实验能力得分卡
 
-在工作台打开已保存实验，并从实验结果进入“提示词能力得分卡”。选择提示词版本后，可查看综合得分、通过率、样本数量、各标签维度得分和代表性失败样本。评测样本可填写多个标签，同一条样本会分别计入对应的各个维度；导入 CSV 时也可以映射标签列。
+在工作台打开已保存实验，并从实验结果进入“提示词能力得分卡”。选择提示词版本后，可查看综合得分、通过率、样本数量、各标签维度得分和代表性失败样本。评测样本可填写多个标签，同一条样本会分别计入对应的各个维度。
 
 点击某个维度卡片可查看该标签下的真实样本、模型回答、评分和失败的评分项。点击样本旁的“人工复核”会打开评分校准页，并预选当前评测、版本和样本。逐项选择人工“通过”或“未通过”并保存，再使用页面中的返回入口回到原实验，即可在原样本处查看更新后的得分卡统计。人工结论会替换对应的自动评分项，并同步影响综合得分、维度得分和通过状态。人工复核队列中的胜者 / 平局结论及审阅状态不参与得分卡统计。此流程复用已保存实验，不会重新调用模型。
 
@@ -264,32 +264,26 @@ Ollama 示例支持 `PROMPT_ARENA_PROVIDER`、`PROMPT_ARENA_BASE_URL`、`PROMPT_
 
 使用其他数据集时，复制 `examples/ollama.yaml`，将 `cases` 指向 JSONL 文件，并将 `templates_dir` 指向模板目录。相对路径以启动 Prompt Arena 时所在目录为基准。默认结果以 JSON 保存到 `.prompt-arena/results`，HTML 报告为自包含文件。
 
-## 从 CSV 导入并运行评测
+## 从 JSONL 导入并运行评测
 
-启动工作台后，在首页顶部点击“导入 CSV”。文件需为带表头的 UTF-8 CSV；问题列和参考答案列必填，样本标识列可选，列名可自行命名。标准 CSV 引号规则可用于包含逗号、引号或换行的问题和答案。示例：
+启动工作台后，在首页点击“导入 JSONL”。文件使用 UTF-8 编码，每个非空行必须是一个独立的 JSON 对象；不要在文件外再包一层数组。对象字段名可按已有数据命名，导入时再映射到“输入”和“期望答案”，并可选映射“样本标识”。例如：
 
-可直接上传仓库中的 [examples/dataset_import/original_samples.csv](examples/dataset_import/original_samples.csv) 试用，其中两条样本有效，另一条留空问题用于演示预览和下载失败行。
-
-```csv
-sample_id,question,reference_answer
-invoice-01,"请提取发票编号：发票编号 A-17，金额 39 元。",A-17
-math-01,"只返回 12 加 5 的结果。",17
+```jsonl
+{"sample_id":"willow-101","question":"At the fictional Willow Station, the blue parcel is stored in locker 17. Which locker holds the blue parcel?","reference_answer":"Locker 17"}
+{"sample_id":"willow-102","question":"At Willow Station, the noon dispatch leaves at 12:40. What time does the noon dispatch leave?","reference_answer":"12:40"}
 ```
 
-选择文件后，把 CSV 列映射到必填的“问题”和“参考答案”，也可映射可选的“原始样本标识”和“标签”。列名相似时页面会自动建议映射，仍可手动调整；未映射标识时会按 CSV 行号生成样本编号。标签列可用逗号、分号或竖线分隔多个标签。点击“预览字段映射”后，核对样本内容、字段对应关系和可导入数量，再确认保存数据集。导入列表会显示每份数据集的样本数量；无效行不会保存为样本，失败行可下载后修正并重新导入。
+可直接上传仓库中的 [examples/dataset_import/original_samples.jsonl](examples/dataset_import/original_samples.jsonl) 试用。文件包含两条有效样本和一条空问题样本，便于查看预览、错误原因和问题行下载。问题字段可为文本、对象或数组，期望答案可按 JSON 值填写。
 
-保存后，在导入数据集列表选择该数据集并载入现有评测工作台。工作台会显示导入的样本及其标签；按现有流程选择提示词版本、模型和模板，再手动启动评测。提示词可用 `{{input.text}}` 插入 CSV 中的问题。已导入的数据集可以多次载入和复用，每次运行都会保存为常规评测，之后可在结果页查看回答与评分。
+选择文件后，页面会显示 JSON 对象字段和样本预览。将已有字段映射到必填的“输入”和“期望答案”，并按需映射“样本标识”；字段名相似时页面会给出建议，仍可手动选择。未映射样本标识时会按 JSONL 行号自动生成编号。点击“预览字段映射”后核对字段对应关系、有效样本和失败行，再确认导入。空输入、空期望答案、空或重复样本标识，以及无效 JSON 行都会列出行号与原因；可以下载问题行修正后重新导入，其他有效样本仍可继续使用。
 
-问题、参考答案或已映射的样本标识为空、样本标识重复，以及字段数量与表头不符的行会列为失败项，不会写入数据集。导入前的预览会显示失败数量和原因；确认保存后也可下载失败行 CSV，修正后重新导入。模型调用错误会按常规方式显示在已保存的评测结果中。
+保存后，在导入数据集列表中选择数据集并载入现有评测工作台。按平常流程选择模型和提示词版本，再启动评测；提示词可用 `{{input.text}}` 插入映射的问题。导入样本会进入常规实验运行流程，实验结果可在结果页查看、复核和导出。一个数据集可以重复载入和评测，每次运行都会保存为常规评测。
 
-可用仓库中的浏览器烟测在真实页面导入原创 CSV、预览两条有效样本和一条无效样本、确认保存数据集、从导入列表载入现有评测工作台并启动真实模型评测，再检查已保存回答及失败行下载。先设置服务凭据和所用模型，再安装 Chromium 并运行：
+以下浏览器烟测会在真实网页中上传 JSONL、预览两条有效样本和一条无效样本、确认导入、载入数据集，并通过现有评测运行器完成评测。烟测使用本地 OpenAI 兼容测试端点返回固定回答，无需外部服务凭据；它还会检查保存的回答和问题行下载。安装 Chromium 后运行：
 
 ```sh
-export OPENAI_API_KEY='你的服务密钥'
-export OPENAI_MODEL='服务支持的模型名称'
-# 兼容服务按需设置：export OPENAI_BASE_URL='https://服务地址/v1'
 PLAYWRIGHT_BROWSERS_PATH=.prompt-arena/playwright-browsers UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run --with playwright python -m playwright install chromium --only-shell
-PLAYWRIGHT_BROWSERS_PATH=.prompt-arena/playwright-browsers UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run --with playwright python scripts/smoke_dataset_import.py --config examples/openai-compatible.yaml --model "$OPENAI_MODEL"
+PLAYWRIGHT_BROWSERS_PATH=.prompt-arena/playwright-browsers UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run --with playwright python scripts/smoke_dataset_import.py
 ```
 
 ## 图片题与视觉模型对比

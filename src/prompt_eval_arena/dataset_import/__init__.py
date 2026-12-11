@@ -1,9 +1,214 @@
-"""CSV helpers for importing question and reference-answer datasets."""
+"""CSV and JSONL helpers for importing question and reference-answer datasets."""
 
 import csv
 import io
+import json
 import re
 from typing import Any
+
+
+def _reject_json_constant(value: str) -> None:
+    raise ValueError(f"{value} 不是有效 JSON 值")
+
+
+def _read_jsonl(content: str) -> tuple[list[str], list[dict[str, Any]]]:
+    """Read JSONL records while retaining malformed rows for a useful report."""
+    if not isinstance(content, str) or not content.strip():
+        raise ValueError("JSONL 文件为空")
+
+    headers: list[str] = []
+    seen_headers: set[str] = set()
+    records: list[dict[str, Any]] = []
+    for row_number, raw_line in enumerate(content.removeprefix("\ufeff").splitlines(), 1):
+        if not raw_line.strip():
+            continue
+        try:
+            value = json.loads(raw_line, parse_constant=_reject_json_constant)
+        except (json.JSONDecodeError, ValueError) as error:
+            message = error.msg if isinstance(error, json.JSONDecodeError) else str(error)
+            records.append({
+                "row_number": row_number,
+                "record": {},
+                "raw": raw_line,
+                "parse_error": f"JSON 格式错误：{message}",
+            })
+            continue
+        if not isinstance(value, dict):
+            records.append({
+                "row_number": row_number,
+                "record": {},
+                "raw": raw_line,
+                "parse_error": "每行必须是 JSON 对象",
+            })
+            continue
+        for key in value:
+            if key not in seen_headers:
+                headers.append(key)
+                seen_headers.add(key)
+        records.append({"row_number": row_number, "record": value, "raw": raw_line})
+
+    if not records:
+        raise ValueError("JSONL 文件没有数据行")
+    return headers, records
+
+
+def inspect_jsonl(content: str, preview_limit: int = 8) -> dict[str, Any]:
+    """Return JSON object fields and a small preview without modifying data."""
+    if not isinstance(preview_limit, int) or preview_limit < 0:
+        raise ValueError("preview_limit 必须是非负整数")
+    headers, records = _read_jsonl(content)
+    return {
+        "headers": headers,
+        "preview": [
+            {"row_number": item["row_number"], "values": item["record"],
+             **({"error": item["parse_error"]} if item.get("parse_error") else {})}
+            for item in records[:preview_limit]
+        ],
+        "row_count": len(records),
+    }
+
+
+def _is_empty_import_value(value: Any) -> bool:
+    return value is None or (isinstance(value, str) and not value.strip()) or value == [] or value == {}
+
+
+def map_jsonl(content: str, mapping: dict[str, Any],
+              existing_ids: list[str] | set[str] | None = None) -> dict[str, Any]:
+    """Map JSONL fields into Arena cases and report individual rows that cannot import."""
+    if not isinstance(mapping, dict):
+        raise TypeError("请提供字段映射")
+    required = ("input", "expected")
+    if any(not isinstance(mapping.get(key), str) or not mapping[key] for key in required):
+        raise ValueError("请映射输入和期望答案字段")
+    id_field = mapping.get("id")
+    if id_field is not None and id_field != "" and not isinstance(id_field, str):
+        raise ValueError("样本标识映射必须是 JSON 字段名")
+    id_field = id_field or None
+    mapped_fields = [mapping[key] for key in required] + ([id_field] if id_field else [])
+    if len(set(mapped_fields)) != len(mapped_fields):
+        raise ValueError("样本标识、输入和期望答案必须使用不同的字段")
+    if existing_ids is not None and (
+        not isinstance(existing_ids, (list, set))
+        or any(not isinstance(item, str) for item in existing_ids)
+    ):
+        raise ValueError("existing_ids 必须是样本 ID 列表")
+
+    headers, records = _read_jsonl(content)
+    missing = [field for field in mapped_fields if field not in headers]
+    if missing:
+        raise ValueError(f"找不到映射字段：{', '.join(missing)}")
+
+    occupied_ids = set(existing_ids or [])
+    reserved_source_ids = set()
+    if id_field:
+        for item in records:
+            value = item["record"].get(id_field)
+            if isinstance(value, (str, int, float)) and not isinstance(value, bool) and str(value).strip():
+                reserved_source_ids.add(str(value).strip())
+
+    cases: list[dict[str, Any]] = []
+    failures: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    for item in records:
+        record = item["record"]
+        row_number = item["row_number"]
+        if item.get("parse_error"):
+            failures.append({
+                "row_number": row_number,
+                "reason": item["parse_error"],
+                "record": record,
+                "raw": item["raw"],
+            })
+            continue
+
+        reasons: list[str] = []
+        absent_fields = [field for field in mapped_fields if field not in record]
+        if absent_fields:
+            reasons.append(f"缺少字段：{', '.join(absent_fields)}")
+        input_value = record.get(mapping["input"])
+        expected = record.get(mapping["expected"])
+        if mapping["input"] in record and _is_empty_import_value(input_value):
+            reasons.append("输入为空")
+        elif mapping["input"] in record and not isinstance(input_value, (str, dict, list, int, float, bool)):
+            reasons.append("输入必须是文本、对象、数组或数字/布尔值")
+        if mapping["expected"] in record and _is_empty_import_value(expected):
+            reasons.append("期望答案为空")
+
+        original_id = record.get(id_field) if id_field else None
+        if id_field:
+            if id_field in record and (original_id is None or isinstance(original_id, bool)
+                                       or not isinstance(original_id, (str, int, float))
+                                       or not str(original_id).strip()):
+                reasons.append("样本标识为空或格式不正确")
+            sample_id = str(original_id).strip() if isinstance(original_id, (str, int, float)) and not isinstance(original_id, bool) else ""
+        else:
+            sample_id = f"jsonl-row-{row_number}"
+            suffix = 2
+            while sample_id in reserved_source_ids or sample_id in seen_ids or sample_id in occupied_ids:
+                sample_id = f"jsonl-row-{row_number}-{suffix}"
+                suffix += 1
+        if sample_id and (sample_id in seen_ids or sample_id in occupied_ids):
+            reasons.append(f"样本标识重复：{sample_id}")
+        if reasons:
+            failures.append({
+                "row_number": row_number,
+                "reason": "；".join(reasons),
+                "record": record,
+                "raw": item["raw"],
+            })
+            continue
+
+        seen_ids.add(sample_id)
+        if isinstance(input_value, str):
+            case_input: Any = {"text": input_value}
+        elif isinstance(input_value, dict):
+            case_input = input_value
+        elif isinstance(input_value, list):
+            case_input = {"text": json.dumps(input_value, ensure_ascii=False)}
+        else:
+            case_input = {"text": str(input_value)}
+        check_expected = expected if isinstance(expected, str) else json.dumps(expected, ensure_ascii=False)
+        cases.append({
+            "id": sample_id,
+            "input": case_input,
+            "expected": expected,
+            "checks": [{"type": "exact", "expected": check_expected}],
+            "tags": [],
+            "source": {"type": "jsonl", "row_number": row_number,
+                       "original_id": str(original_id) if original_id is not None else None},
+        })
+    return {"cases": cases, "failures": failures, "headers": headers}
+
+
+def failures_jsonl(failures: list[dict[str, Any]]) -> str:
+    """Render rejected JSONL rows with their import reason as downloadable JSONL."""
+    source_keys = {
+        key for failure in failures
+        for key in (failure.get("record") if isinstance(failure.get("record"), dict) else {})
+    }
+    metadata_keys: set[str] = set()
+
+    def unique_metadata_key(name: str) -> str:
+        candidate = name
+        suffix = 2
+        while candidate in source_keys or candidate in metadata_keys:
+            candidate = f"{name}_{suffix}"
+            suffix += 1
+        metadata_keys.add(candidate)
+        return candidate
+
+    row_number_key = unique_metadata_key("_row_number")
+    error_key = unique_metadata_key("_import_error")
+    raw_key = unique_metadata_key("_raw_line")
+    output = io.StringIO()
+    for failure in failures:
+        item = dict(failure.get("record", {})) if isinstance(failure.get("record"), dict) else {}
+        item[row_number_key] = failure.get("row_number")
+        item[error_key] = failure.get("reason", "导入失败")
+        if isinstance(failure.get("raw"), str):
+            item[raw_key] = failure["raw"]
+        output.write(json.dumps(item, ensure_ascii=False) + "\n")
+    return output.getvalue()
 
 
 def _read_csv(content: str) -> tuple[list[str], list[dict[str, Any]]]:
@@ -191,4 +396,6 @@ def failures_csv(failures: list[dict[str, Any]], headers: list[str] | None = Non
     return output.getvalue()
 
 
-__all__ = ["failures_csv", "inspect_csv", "map_csv"]
+__all__ = [
+    "failures_csv", "failures_jsonl", "inspect_csv", "inspect_jsonl", "map_csv", "map_jsonl",
+]

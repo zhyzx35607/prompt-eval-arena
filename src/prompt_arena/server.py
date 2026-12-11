@@ -24,8 +24,9 @@ from prompt_eval_arena.blind_judging import BlindJudgingStore, render_blind_repo
 from prompt_eval_arena.blind_review import BlindReviewStore, render_report
 from prompt_eval_arena.dataset_import import (
     failures_csv as export_dataset_import_failures,
+    failures_jsonl as export_dataset_import_failures_jsonl,
 )
-from prompt_eval_arena.dataset_import import inspect_csv, map_csv
+from prompt_eval_arena.dataset_import import inspect_csv, inspect_jsonl, map_csv, map_jsonl
 from prompt_eval_arena.error_buckets import DEFAULT_CATEGORIES, ErrorBucketStore
 from prompt_eval_arena.failure_workbench import (
     build_repair_cases,
@@ -688,7 +689,7 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
         return selected
 
     def save_import_artifacts(dataset_id: str, cases: list[dict[str, Any]], failures: list[dict[str, Any]],
-                              headers: list[str]) -> str | None:
+                              headers: list[str], format: str = "csv") -> str | None:
         dataset_import_dir.mkdir(parents=True, exist_ok=True)
         dataset_path = import_dataset_path(dataset_id)
         if cases:
@@ -697,11 +698,18 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
             pending_path.replace(dataset_path)
         if not failures:
             return None
-        failure_path = dataset_import_dir / f"{dataset_id}-failed.csv"
+        if format == "jsonl":
+            failure_path = dataset_import_dir / f"{dataset_id}-failed.jsonl"
+            failure_content = export_dataset_import_failures_jsonl(failures)
+            download_url = f"/api/dataset-import/failed/{dataset_id}.jsonl"
+        else:
+            failure_path = dataset_import_dir / f"{dataset_id}-failed.csv"
+            failure_content = export_dataset_import_failures(failures, headers)
+            download_url = f"/api/dataset-import/failed/{dataset_id}.csv"
         failure_pending_path = failure_path.with_suffix(".tmp")
-        failure_pending_path.write_text(export_dataset_import_failures(failures, headers), encoding="utf-8-sig")
+        failure_pending_path.write_text(failure_content, encoding="utf-8-sig" if format == "csv" else "utf-8")
         failure_pending_path.replace(failure_path)
-        return f"/api/dataset-import/failed/{dataset_id}.csv"
+        return download_url
 
     def import_dataset_path(dataset_id: str) -> Path:
         """Resolve a UUID-named imported dataset while keeping it inside storage."""
@@ -891,19 +899,21 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     self._json(404, {"error": "找不到导入数据集"})
                 else:
                     self._json(200, {"id": str(uuid.UUID(dataset_id)), "cases": cases})
-            elif path.startswith("/api/dataset-import/failed/") and path.endswith(".csv"):
-                dataset_id = path.removeprefix("/api/dataset-import/failed/").removesuffix(".csv")
+            elif path.startswith("/api/dataset-import/failed/") and path.endswith((".csv", ".jsonl")):
+                extension = ".jsonl" if path.endswith(".jsonl") else ".csv"
+                dataset_id = path.removeprefix("/api/dataset-import/failed/").removesuffix(extension)
                 try:
-                    uuid.UUID(dataset_id)
+                    dataset_id = str(uuid.UUID(dataset_id))
                 except ValueError:
                     self._json(404, {"error": "找不到导入失败清单"})
                     return
-                failure_path = dataset_import_dir / f"{dataset_id}-failed.csv"
+                failure_path = dataset_import_dir / f"{dataset_id}-failed{extension}"
                 if not failure_path.is_file():
                     self._json(404, {"error": "找不到导入失败清单"})
                 else:
-                    self._send(200, failure_path.read_bytes(), "text/csv; charset=utf-8",
-                               f"dataset-import-{dataset_id}-failed.csv")
+                    content_type = "application/x-ndjson; charset=utf-8" if extension == ".jsonl" else "text/csv; charset=utf-8"
+                    self._send(200, failure_path.read_bytes(), content_type,
+                               f"dataset-import-{dataset_id}-failed{extension}")
             elif path == "/api/cases":
                 self._json(200, [case for case in runner.cases if case.get("case_type") != "multiturn"])
             elif path == "/api/multiturn-cases":
@@ -1618,23 +1628,41 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
                     if not isinstance(payload, dict):
                         raise TypeError("请求内容必须是 JSON 对象")
-                    content = payload.get("csv_text")
-                    inspected = inspect_csv(content)
                     mapping = payload.get("mapping")
-                    if mapping is not None:
-                        mapped = map_csv(content, dataset_mapping(payload))
-                        case_rows = [
-                            {"id": case["id"], "question": case["input"]["text"],
-                             "expected": case["expected"], "tags": case["tags"],
-                             "row_number": case["source"]["row_number"]}
-                            for case in mapped["cases"][:8]
-                        ]
-                        inspected.update({
-                            "valid_count": len(mapped["cases"]),
-                            "failure_count": len(mapped["failures"]),
-                            "cases": case_rows,
-                            "failures": mapped["failures"][:8],
-                        })
+                    if "jsonl_text" in payload:
+                        content = payload.get("jsonl_text")
+                        inspected = inspect_jsonl(content)
+                        if mapping is not None:
+                            mapped = map_jsonl(content, dataset_mapping(payload))
+                            case_rows = [
+                                {"id": case["id"], "input": case["input"],
+                                 "expected": case["expected"],
+                                 "source_row_number": case["source"]["row_number"]}
+                                for case in mapped["cases"][:8]
+                            ]
+                            inspected.update({
+                                "valid_count": len(mapped["cases"]),
+                                "failure_count": len(mapped["failures"]),
+                                "cases": case_rows,
+                                "failures": mapped["failures"][:8],
+                            })
+                    else:
+                        content = payload.get("csv_text")
+                        inspected = inspect_csv(content)
+                        if mapping is not None:
+                            mapped = map_csv(content, dataset_mapping(payload))
+                            case_rows = [
+                                {"id": case["id"], "question": case["input"]["text"],
+                                 "expected": case["expected"], "tags": case["tags"],
+                                 "row_number": case["source"]["row_number"]}
+                                for case in mapped["cases"][:8]
+                            ]
+                            inspected.update({
+                                "valid_count": len(mapped["cases"]),
+                                "failure_count": len(mapped["failures"]),
+                                "cases": case_rows,
+                                "failures": mapped["failures"][:8],
+                            })
                     self._json(200, inspected)
                 except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
                     self._json(400, {"error": str(error)})
@@ -1644,30 +1672,33 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
                     if not isinstance(payload, dict):
                         raise TypeError("请求内容必须是 JSON 对象")
-                    content = payload.get("csv_text")
-                    mapped = map_csv(content, dataset_mapping(payload))
+                    is_jsonl = "jsonl_text" in payload
+                    content = payload.get("jsonl_text" if is_jsonl else "csv_text")
+                    mapped = (map_jsonl(content, dataset_mapping(payload)) if is_jsonl
+                              else map_csv(content, dataset_mapping(payload)))
                     cases, failures = mapped["cases"], mapped["failures"]
+                    failed_url_key = "failed_jsonl_url" if is_jsonl else "failed_csv_url"
+                    failed_url = save_import_artifacts(dataset_id := str(uuid.uuid4()), cases, failures,
+                                                      mapped["headers"], "jsonl" if is_jsonl else "csv")
                     if not cases:
-                        dataset_id = str(uuid.uuid4())
-                        failed_csv_url = save_import_artifacts(dataset_id, cases, failures, mapped["headers"])
-                        self._json(422, {
+                        result = {
                             "error": "没有可导入的有效样本",
                             "dataset_id": dataset_id,
                             "imported_count": 0,
                             "failed_count": len(failures),
                             "failed_rows": failures,
-                            "failed_csv_url": failed_csv_url,
-                        })
+                        }
+                        result[failed_url_key] = failed_url
+                        self._json(422, result)
                         return
-                    dataset_id = str(uuid.uuid4())
-                    failed_csv_url = save_import_artifacts(dataset_id, cases, failures, mapped["headers"])
-                    self._json(201, {
+                    result = {
                         "dataset_id": dataset_id,
                         "imported_count": len(cases),
                         "failed_count": len(failures),
                         "failed_rows": failures,
-                        "failed_csv_url": failed_csv_url,
-                    })
+                    }
+                    result[failed_url_key] = failed_url
+                    self._json(201, result)
                 except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
                     self._json(400, {"error": str(error)})
                 return

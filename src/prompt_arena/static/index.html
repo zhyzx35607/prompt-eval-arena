@@ -14,7 +14,7 @@
 <body>
   <header class="topbar">
     <a class="brand" href="/" aria-label="Prompt Arena 首页"><span class="brand-mark">P</span><span>prompt arena</span></a>
-    <div class="top-meta"><span class="live-dot"></span><span id="provider-label">正在连接评测服务…</span><span class="top-divider"></span><nav class="workflow-nav" aria-label="评测模式"><button class="mode-button active" id="show-shootouts" type="button">提示词评测</button><button class="mode-button" id="show-sweeps" type="button">措辞组合</button><button class="mode-button" id="show-conversations" type="button">多轮对话</button></nav><a href="#dataset-import">导入 CSV</a><a href="/answer-variation.html">回答变化</a><a href="/model-value-map.html">模型选型</a><a href="/review-board.html">并排审阅</a><a href="/side-by-side-review">逐样本 A/B</a><a href="/judge-calibration.html">评分校准</a><a href="/regression-report.html">版本对比</a><a href="/blind-review">答案盲评</a><a href="/failure-workbench.html">失败复盘</a><a href="#budget-picker">预算筛选</a></div>
+    <div class="top-meta"><span class="live-dot"></span><span id="provider-label">正在连接评测服务…</span><span class="top-divider"></span><nav class="workflow-nav" aria-label="评测模式"><button class="mode-button active" id="show-shootouts" type="button">提示词评测</button><button class="mode-button" id="show-sweeps" type="button">措辞组合</button><button class="mode-button" id="show-conversations" type="button">多轮对话</button></nav><a href="#dataset-import">导入 JSONL</a><a href="/answer-variation.html">回答变化</a><a href="/model-value-map.html">模型选型</a><a href="/review-board.html">并排审阅</a><a href="/side-by-side-review">逐样本 A/B</a><a href="/judge-calibration.html">评分校准</a><a href="/regression-report.html">版本对比</a><a href="/blind-review">答案盲评</a><a href="/failure-workbench.html">失败复盘</a><a href="#budget-picker">预算筛选</a></div>
   </header>
 
   <main>
@@ -29,22 +29,25 @@
 
     <section class="panel dataset-import-panel" id="dataset-import">
       <div class="section-head">
-        <div><p class="eyebrow">CSV / 导入评测样本</p><h2>从现有问答数据开始</h2><p class="subtle">上传 CSV，映射样本标识、问题、参考答案和标签。确认后保存为数据集，再载入现有工作台启动评测。</p></div>
+        <div><p class="eyebrow">JSONL / 导入评测样本</p><h2>从现有问答数据开始</h2><p class="subtle">上传一行一个 JSON 对象的问答文件，选择样本标识、输入和期望答案字段。确认后保存为数据集，再载入现有工作台启动评测。</p></div>
       </div>
       <div class="dataset-import-steps">
         <section class="import-step" aria-labelledby="import-file-title">
-          <div class="import-step-title"><span>01</span><div><h3 id="import-file-title">选择 CSV 和字段</h3><p>保留原始样本标识，结果中可按题目核对回答与评分。</p></div></div>
-          <label class="import-field import-file-field" for="csv-file">CSV 文件<input id="csv-file" type="file" accept=".csv,text/csv" aria-describedby="import-file-summary"></label>
+          <div class="import-step-title"><span>01</span><div><h3 id="import-file-title">选择 JSONL 和字段</h3><p>保留原始样本标识，结果中可按输入核对回答与评分。</p></div></div>
+          <label class="import-field import-file-field" for="jsonl-file">JSONL 文件<input id="jsonl-file" type="file" accept=".jsonl,.ndjson,application/json,text/plain" aria-describedby="import-file-summary"></label>
           <div class="import-mapping-grid">
-            <label class="import-field" for="id-column">原始样本标识<select id="id-column" disabled><option value="">先选择 CSV 文件</option></select></label>
-            <label class="import-field" for="question-column">问题<select id="question-column" disabled><option value="">先选择 CSV 文件</option></select></label>
-            <label class="import-field" for="expected-column">参考答案<select id="expected-column" disabled><option value="">先选择 CSV 文件</option></select></label>
-            <label class="import-field" for="tags-column">标签（可选）<select id="tags-column" disabled><option value="">不导入标签</option></select></label>
+            <label class="import-field" for="id-column">样本标识（可选）<select id="id-column" disabled><option value="">自动生成（按 JSONL 行号）</option></select></label>
+            <label class="import-field" for="question-column">输入字段<select id="question-column" disabled><option value="">先选择 JSONL 文件</option></select></label>
+            <label class="import-field" for="expected-column">期望答案字段<select id="expected-column" disabled><option value="">先选择 JSONL 文件</option></select></label>
           </div>
-          <div class="import-actions"><button class="secondary-button" id="preview-import-button" type="button" disabled>预览字段映射</button><span class="run-note" id="import-file-summary" role="status" aria-live="polite">CSV 文件中的列名会在此处显示。</span></div>
+          <div class="import-actions"><button class="secondary-button" id="preview-import-button" type="button" disabled>预览字段映射</button><span class="run-note" id="import-file-summary" role="status" aria-live="polite">JSONL 对象中的字段会在此处显示。</span></div>
           <div class="import-preview" id="import-preview" hidden>
             <div class="import-preview-heading"><strong>样本映射预览</strong><span id="import-preview-summary"></span></div>
-            <div class="import-table-scroll"><table class="import-preview-table"><thead><tr><th>行</th><th>原始标识</th><th>问题</th><th>参考答案</th><th>标签</th></tr></thead><tbody id="import-preview-table"></tbody></table></div>
+            <div class="import-table-scroll"><table class="import-preview-table"><thead><tr><th>行</th><th>样本标识</th><th>输入</th><th>期望答案</th></tr></thead><tbody id="import-preview-table"></tbody></table></div>
+            <div class="import-failures" id="import-failures" hidden>
+              <div class="import-preview-heading"><strong>无法导入的行</strong><span id="import-failure-summary"></span></div>
+              <div class="import-table-scroll"><table class="import-preview-table"><thead><tr><th>行</th><th>原始数据</th><th>原因</th></tr></thead><tbody id="import-failure-table"></tbody></table></div>
+            </div>
             <a class="text-button import-download" id="failed-rows-link" href="#" hidden>↧ 下载失败行清单</a>
           </div>
         </section>

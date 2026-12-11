@@ -1,37 +1,18 @@
-import csv
-import io
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from threading import Thread
-from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from prompt_arena.runner import EvaluationRunner
 from prompt_arena.server import create_handler
-from prompt_eval_arena.dataset_import import failures_csv
 
 REQUEST_TIMEOUT = 30
 SERVER_POLL_INTERVAL = 0.01
+SAMPLE_PATH = Path(__file__).resolve().parents[1] / "examples/dataset_import/original_samples.jsonl"
 
 
-def test_failed_csv_keeps_source_headers_that_match_import_metadata():
-    output = failures_csv([{
-        "row_number": 3,
-        "reason": "问题为空",
-        "record": {"CSV 行号": "来源行号", "失败原因": "来源原因"},
-        "values": ["来源行号", "来源原因"],
-    }], ["CSV 行号", "失败原因"])
-    reader = csv.DictReader(io.StringIO(output))
-    row = next(reader)
-
-    assert len(reader.fieldnames) == len(set(reader.fieldnames))
-    assert row["CSV 行号（导入信息）"] == "3"
-    assert row["失败原因（导入信息）"] == "问题为空"
-    assert row["CSV 行号"] == "来源行号"
-    assert row["失败原因"] == "来源原因"
-
-
-def test_csv_import_saves_dataset_then_runs_it_and_downloads_failed_rows(tmp_path):
+def test_jsonl_import_runs_in_the_existing_evaluation_flow_and_exports_bad_rows(tmp_path):
     model_requests = []
 
     class LocalModel(BaseHTTPRequestHandler):
@@ -39,7 +20,7 @@ def test_csv_import_saves_dataset_then_runs_it_and_downloads_failed_rows(tmp_pat
             request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             prompt = request["messages"][0]["content"]
             model_requests.append(prompt)
-            answer = "4" if "2 + 2" in prompt else "Paris"
+            answer = "Locker 17" if "blue parcel" in prompt else "12:40"
             body = json.dumps({
                 "choices": [{"message": {"content": answer}}],
                 "usage": {"prompt_tokens": 2, "completion_tokens": 1},
@@ -58,6 +39,8 @@ def test_csv_import_saves_dataset_then_runs_it_and_downloads_failed_rows(tmp_pat
     templates = tmp_path / "templates"
     templates.mkdir()
     (templates / "direct.txt").write_text("{{input.text}}", encoding="utf-8")
+    cases_path = tmp_path / "cases.jsonl"
+    cases_path.write_text("", encoding="utf-8")
     config = {
         "provider": {
             "type": "openai-compatible",
@@ -65,24 +48,18 @@ def test_csv_import_saves_dataset_then_runs_it_and_downloads_failed_rows(tmp_pat
             "model": "local-smoke",
             "timeout": REQUEST_TIMEOUT,
         },
-        "cases_path": tmp_path / "cases.jsonl",
+        "cases_path": cases_path,
         "templates_path": templates,
         "storage_path": tmp_path / "results",
         "failure_workbench_path": tmp_path / "failure-workbench",
         "conversation_scenarios_path": tmp_path / "scenarios",
     }
-    config["cases_path"].write_text("", encoding="utf-8")
     runner = EvaluationRunner(config, [], config["storage_path"])
     app = ThreadingHTTPServer(("127.0.0.1", 0), create_handler(config, runner))
     Thread(target=app.serve_forever, kwargs={"poll_interval": SERVER_POLL_INTERVAL}, daemon=True).start()
     base_url = f"http://127.0.0.1:{app.server_port}"
-    csv_text = (
-        "sample_id,question,reference,labels\n"
-        "math-001,What is 2 + 2?,4,calculation;数学，calculation；核心、数学|精确\n"
-        "geo-002,What is the capital of France?,Paris,geography|places\n"
-        "bad-003,,Unknown,invalid,unexpected-one,unexpected-two\n"
-    )
-    mapping = {"id": "sample_id", "question": "question", "expected": "reference", "tags": "labels"}
+    jsonl_text = SAMPLE_PATH.read_text(encoding="utf-8")
+    mapping = {"id": "sample_id", "input": "question", "expected": "reference_answer"}
 
     def request_json(method, path, payload=None):
         data = json.dumps(payload).encode() if payload is not None else None
@@ -96,71 +73,58 @@ def test_csv_import_saves_dataset_then_runs_it_and_downloads_failed_rows(tmp_pat
             return json.loads(response.read())
 
     try:
-        try:
-            request_json("POST", "/api/dataset-import/preview", {
-                "csv_text": 'sample_id,"question,reference\n', "mapping": mapping,
-            })
-            raise AssertionError("畸形表头应返回 400")
-        except HTTPError as error:
-            assert error.code == 400
-            assert "CSV 格式错误" in json.loads(error.read())["error"]
-
-        try:
-            request_json("POST", "/api/dataset-import", {
-                "csv_text": "sample_id,question,reference,labels\nbad-004,,Unknown,invalid\n",
-                "mapping": mapping,
-            })
-            raise AssertionError("全行无效时应返回 422")
-        except HTTPError as error:
-            assert error.code == 422
-            rejected = json.loads(error.read())
-        with urlopen(base_url + rejected["failed_csv_url"], timeout=REQUEST_TIMEOUT) as response:
-            rejected_failures_csv = response.read().decode("utf-8-sig")
-
+        columns = request_json("POST", "/api/dataset-import/preview", {"jsonl_text": jsonl_text})
         preview = request_json("POST", "/api/dataset-import/preview", {
-            "csv_text": csv_text, "mapping": mapping,
+            "jsonl_text": jsonl_text, "mapping": mapping,
         })
         imported = request_json("POST", "/api/dataset-import", {
-            "csv_text": csv_text, "mapping": mapping,
+            "jsonl_text": jsonl_text, "mapping": mapping,
         })
-        assert model_requests == []  # 导入只保存样本，不运行评测
-        datasets = request_json("GET", "/api/dataset-import/datasets")
+        assert model_requests == []  # 导入只保存数据集，评测仍由现有工作台启动
+
         dataset = request_json("GET", f"/api/dataset-import/datasets/{imported['dataset_id']}")
-        assert len(datasets) == 1  # 全部无效的 CSV 不会留下空数据集
+        with urlopen(base_url + imported["failed_jsonl_url"], timeout=REQUEST_TIMEOUT) as response:
+            failed_lines = response.read().decode("utf-8").splitlines()
+        failed_rows = [json.loads(line) for line in failed_lines]
+
+        csv_text = "question,reference\n旧版有效问题,答案\n旧版问题, \n"
+        csv_mapping = {"question": "question", "expected": "reference"}
+        csv_preview = request_json("POST", "/api/dataset-import/preview", {
+            "csv_text": csv_text, "mapping": csv_mapping,
+        })
+        csv_import = request_json("POST", "/api/dataset-import", {
+            "csv_text": csv_text, "mapping": csv_mapping,
+        })
+        with urlopen(base_url + csv_import["failed_csv_url"], timeout=REQUEST_TIMEOUT) as response:
+            failed_csv = response.read().decode("utf-8-sig")
+
         evaluation = request_json("POST", "/api/evaluations", {
             "dataset_id": imported["dataset_id"],
             "dataset_source": "dataset_import",
             "variants": [{"name": "直接回答", "template": "{{input.text}}"}],
         })
         saved = runner.get_evaluation(evaluation["id"])
-        with urlopen(base_url + imported["failed_csv_url"], timeout=REQUEST_TIMEOUT) as response:
-            failures_csv = response.read().decode("utf-8-sig")
     finally:
         app.shutdown()
         app.server_close()
         provider.shutdown()
         provider.server_close()
 
-    assert preview["headers"] == ["sample_id", "question", "reference", "labels"]
-    assert preview["row_count"] == 3
-    assert preview["valid_count"] == 2
-    assert imported["imported_count"] == 2
-    assert imported["failed_count"] == 1
-    assert "bad-004" in rejected_failures_csv
-    assert "bad-003" in failures_csv
-    assert any(item["id"] == imported["dataset_id"] and item["imported_count"] == 2 for item in datasets)
+    assert columns["headers"] == ["sample_id", "question", "reference_answer"]
+    assert columns["row_count"] == 3
+    assert preview["valid_count"] == 2 and preview["failure_count"] == 1
+    assert imported["imported_count"] == 2 and imported["failed_count"] == 1
     assert dataset["id"] == imported["dataset_id"]
-    assert [case["id"] for case in dataset["cases"]] == ["math-001", "geo-002"]
-    assert dataset["cases"][0]["tags"] == ["calculation", "数学", "核心", "精确"]
-    assert dataset["cases"][1]["tags"] == ["geography", "places"]
+    assert [case["id"] for case in dataset["cases"]] == ["willow-101", "willow-102"]
+    assert [row["sample_id"] for row in failed_rows] == ["willow-103"]
+    assert failed_rows[0]["_import_error"]
+    assert csv_preview["valid_count"] == 1 and csv_preview["failure_count"] == 1
+    assert csv_import["imported_count"] == 1 and csv_import["failed_count"] == 1
+    assert "旧版问题" in failed_csv and "参考答案为空" in failed_csv
     assert evaluation["dataset_id"] == imported["dataset_id"]
-    assert len(model_requests) == 2
     rows = saved["variants"][0]["rows"]
     assert [(row["case_id"], row["response"], row["passed"]) for row in rows] == [
-        ("math-001", "4", True), ("geo-002", "Paris", True),
+        ("willow-101", "Locker 17", True), ("willow-102", "12:40", True),
     ]
-    assert [row["case"]["source"]["original_id"] for row in rows] == ["math-001", "geo-002"]
-    failed_row = list(csv.DictReader(io.StringIO(failures_csv)))[0]
-    assert failed_row["sample_id"] == "bad-003"
-    assert failed_row["超出表头字段 1"] == "unexpected-one"
-    assert failed_row["超出表头字段 2"] == "unexpected-two"
+    assert [row["case"]["source"]["original_id"] for row in rows] == ["willow-101", "willow-102"]
+    assert len(model_requests) == 2

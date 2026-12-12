@@ -1,4 +1,5 @@
 from prompt_eval_arena.experiment_scorecard import build_scorecard
+from prompt_eval_arena.judge_calibration import JudgeCalibrationStore
 
 
 def test_multitag_scorecard_reflects_human_check_rating():
@@ -46,3 +47,39 @@ def test_multitag_scorecard_reflects_human_check_rating():
     sample = next(item for item in reviewed["samples"] if item["case_id"] == "事实错误")
     assert sample["passed"] is True
     assert sample["reviewed_check_count"] == 1
+
+
+def test_revising_human_rating_restores_all_tag_scores_and_keeps_other_failures(tmp_path):
+    evaluation = {
+        "id": "123e4567-e89b-12d3-a456-426614174000",
+        "variants": [{
+            "name": "候选提示词",
+            "rows": [
+                {"case_id": "译名", "tags": ["事实准确", "中文表达"],
+                 "checks": [{"passed": True}, {"passed": True}]},
+                {"case_id": "病句", "tags": ["中文表达"], "checks": [{"passed": False}]},
+            ],
+        }],
+    }
+    store = JudgeCalibrationStore(tmp_path)
+
+    def rate(human_passed):
+        store.save_rating(evaluation["id"], "候选提示词", "译名", 0, human_passed)
+        return build_scorecard(evaluation, store.list_ratings(evaluation["id"]))
+
+    def dimensions(card):
+        return {
+            item["name"]: (item["score"], [row["case_id"] for row in item["representative_failures"]])
+            for item in card["dimensions"]
+        }
+
+    rejected = rate(False)
+    restored = rate(True)
+
+    assert rejected["overall"]["score"] == 25
+    assert restored["overall"]["score"] == 50
+    assert restored["overall"]["reviewed_samples"] == 1
+    assert dimensions(rejected) == {"事实准确": (50, ["译名"]), "中文表达": (25, ["病句", "译名"])}
+    assert dimensions(restored) == {"事实准确": (100, []), "中文表达": (50, ["病句"])}
+    unrelated = next(row for row in rejected["samples"] if row["case_id"] == "病句")
+    assert unrelated in restored["samples"]

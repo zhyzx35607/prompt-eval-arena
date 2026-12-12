@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>回答盲评 — Prompt Arena</title>
+  <link rel="stylesheet" href="/regression-report.css">
+  <link rel="stylesheet" href="/experiment-compare.css">
+  <link rel="stylesheet" href="/blind-preference.css">
+  <script src="/blind-preference.js" defer></script>
+</head>
+<body>
+  <header class="report-topbar">
+    <a href="/" class="brand"><span class="brand-mark">P</span><span>prompt arena</span></a>
+    <nav aria-label="主导航"><a href="/">提示词评测</a><a href="/experiment-compare.html">实验对比</a><a href="/blind-preference">回答盲评</a></nav>
+  </header>
+  <main class="page blind-page">
+    <section class="intro">
+      <p class="eyebrow">基于真实实验回答</p>
+      <h1>先读回答，再看来源</h1>
+      <p>选择两组已有实验结果，按共同样本逐题盲评。完成后揭晓模型与实验来源，并查看偏好分布。</p>
+    </section>
+
+    <section id="setup-panel" class="panel preference-setup" aria-labelledby="setup-title">
+      <div class="section-title">
+        <div><p class="eyebrow">01 / 选择实验</p><h2 id="setup-title">组成一组盲评</h2></div>
+        <span id="evaluation-count" class="subtle"></span>
+      </div>
+      <div class="run-grid preference-run-grid">
+        <fieldset>
+          <legend>回答来源 A</legend>
+          <label for="left-evaluation">实验结果</label><select id="left-evaluation" disabled><option value="">正在读取实验结果…</option></select>
+          <label for="left-variant">提示词版本</label><select id="left-variant" disabled><option value="">请先选择实验</option></select>
+        </fieldset>
+        <fieldset>
+          <legend>回答来源 B</legend>
+          <label for="right-evaluation">实验结果</label><select id="right-evaluation" disabled><option value="">正在读取实验结果…</option></select>
+          <label for="right-variant">提示词版本</label><select id="right-variant" disabled><option value="">请先选择实验</option></select>
+        </fieldset>
+      </div>
+      <div class="selection-actions">
+        <p id="setup-status" class="status" role="status" aria-live="polite">正在读取已保存实验…</p>
+        <button id="start-session" class="primary" type="button" disabled>开始盲评</button>
+      </div>
+      <div id="setup-error" class="error" role="alert" hidden></div>
+
+      <section class="saved-sessions" aria-labelledby="sessions-title">
+        <div class="sessions-heading"><div><p class="eyebrow">继续进行</p><h3 id="sessions-title">已保存的盲评</h3></div><button id="refresh-sessions" class="text-button" type="button">刷新</button></div>
+        <div id="saved-sessions" class="session-list" aria-live="polite"><p class="subtle">正在读取盲评记录…</p></div>
+      </section>
+    </section>
+
+    <section id="review-panel" class="panel review-panel" aria-labelledby="question-heading" hidden>
+      <div class="review-topline">
+        <div><p class="eyebrow">02 / 逐题选择</p><h2 id="question-heading">哪份回答更好？</h2></div>
+        <button id="leave-review" class="text-button" type="button">返回列表</button>
+      </div>
+      <div class="progress-summary"><span id="question-progress">第 1 / 1 题</span><span id="answered-progress">已完成 0 题</span></div>
+      <div class="progress-track" role="progressbar" aria-label="盲评进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="progress-fill" class="progress-fill"></span></div>
+      <div id="question-content" class="question-content">
+        <div id="question-prompt" class="question-prompt" hidden></div>
+        <div class="answer-grid">
+          <article class="preference-answer"><h3><span>左侧回答</span></h3><pre id="left-answer"></pre></article>
+          <article class="preference-answer"><h3><span>右侧回答</span></h3><pre id="right-answer"></pre></article>
+        </div>
+      </div>
+      <div id="question-actions" class="preference-actions" role="group" aria-label="选择更喜欢的回答">
+        <button type="button" data-choice="left" class="choice-button choice-left">左侧更好</button>
+        <button type="button" data-choice="tie" class="choice-button choice-tie">两者相当</button>
+        <button type="button" data-choice="right" class="choice-button choice-right">右侧更好</button>
+        <button type="button" data-choice="skip" class="skip-button">跳过此题</button>
+      </div>
+      <p id="review-status" class="review-status" role="status" aria-live="polite">每次选择都会自动保存，可随时退出后继续。</p>
+      <div id="review-error" class="error" role="alert" hidden></div>
+      <div id="complete-panel" class="complete-panel" hidden>
+        <span class="complete-mark" aria-hidden="true">✓</span><div><h3>题目已完成</h3><p>揭晓来源后可查看胜率、平局数量和每题选择。</p></div>
+        <button id="reveal-results" class="primary" type="button">揭晓来源与偏好结果</button>
+      </div>
+    </section>
+
+    <section id="result-panel" class="preference-results" aria-labelledby="result-title" hidden>
+      <div class="result-heading">
+        <div><p class="eyebrow">03 / 盲评结果</p><h2 id="result-title">偏好结果</h2><p id="result-meta" class="subtle"></p></div>
+        <button id="new-session" class="secondary" type="button">新建盲评</button>
+      </div>
+      <section class="panel source-mapping" aria-labelledby="source-title">
+        <div class="result-section-heading"><div><h3 id="source-title">回答来源</h3><p>每题的左右位置均独立打乱，以下映射按题目展示。</p></div></div>
+        <div id="source-summary" class="source-summary"></div>
+      </section>
+      <div id="result-metrics" class="metrics preference-metrics" aria-label="盲评统计"></div>
+      <section class="panel result-decisions" aria-labelledby="decisions-title">
+        <div class="result-section-heading"><div><h3 id="decisions-title">逐题选择与来源</h3><p>跳过的题目不计入胜率。</p></div></div>
+        <div id="decision-list" class="decision-list"></div>
+      </section>
+    </section>
+  </main>
+</body>
+</html>

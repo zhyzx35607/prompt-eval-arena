@@ -22,6 +22,7 @@ from prompt_eval_arena.answer_variation import (
 )
 from prompt_eval_arena.blind_judging import BlindJudgingStore, render_blind_report
 from prompt_eval_arena.blind_review import BlindReviewStore, render_report
+from prompt_eval_arena.blind_preference import BlindPreferenceStore, list_evaluation_sources
 from prompt_eval_arena.dataset_import import (
     failures_csv as export_dataset_import_failures,
     failures_jsonl as export_dataset_import_failures_jsonl,
@@ -259,6 +260,7 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
     error_bucket_store = ErrorBucketStore(config["storage_path"])
     blind_judging = BlindJudgingStore(config["storage_path"])
     blind_review = BlindReviewStore(config["storage_path"])
+    blind_preference = BlindPreferenceStore(config["storage_path"])
     prompt_revisions = PromptRevisionStore(config["storage_path"])
     review_board = ReviewBoardStore(config["storage_path"])
     side_by_side_review = SideBySideReviewStore(config["storage_path"])
@@ -1224,6 +1226,19 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     self._json(404, {"error": "找不到这份多轮评测"})
             elif path == "/api/conversations":
                 self._json(200, conversation_runner.list_conversations())
+            elif path == "/api/blind-preference/evaluations":
+                self._json(200, {
+                    "evaluations": list_evaluation_sources(runner.list_saved_evaluations()),
+                })
+            elif path == "/api/blind-preference/sessions":
+                self._json(200, {"sessions": blind_preference.list_sessions()})
+            elif path.startswith("/api/blind-preference/sessions/"):
+                session_id = path.removeprefix("/api/blind-preference/sessions/").strip("/")
+                session = blind_preference.get(session_id)
+                if session is None:
+                    self._json(404, {"error": "找不到盲评会话"})
+                else:
+                    self._json(200, session)
             elif path == "/api/blind-review/example":
                 example_path = Path.cwd() / "examples" / "blind_review" / "pairs.json"
                 if not example_path.is_file():
@@ -1386,6 +1401,8 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                 asset = path.lstrip("/")
                 if path in {"/blind-review", "/blind-review/"}:
                     asset = "blind-review.html"
+                elif path in {"/blind-preference", "/blind-preference/"}:
+                    asset = "blind-preference.html"
                 elif path in {"/side-by-side-review", "/side-by-side-review/", "/side-by-side-review.html"}:
                     asset = "side-by-side-review.html"
                 if not asset:
@@ -1410,6 +1427,68 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
             parsed = urlparse(self.path)
             path = unquote(parsed.path)
             raw_path = parsed.path
+            if path == "/api/blind-preference/sessions":
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if not isinstance(payload, dict):
+                        raise ValueError("盲评请求必须是 JSON 对象")
+                    source_values = (
+                        payload.get("left_evaluation_id"),
+                        payload.get("left_variant_name"),
+                        payload.get("right_evaluation_id"),
+                        payload.get("right_variant_name"),
+                    )
+                    if not all(isinstance(value, str) and value.strip() for value in source_values):
+                        raise ValueError("请选择两组实验结果及对应的提示词版本")
+                    left_evaluation_id, left_variant_name, right_evaluation_id, right_variant_name = source_values
+                    if left_evaluation_id == right_evaluation_id and left_variant_name == right_variant_name:
+                        raise ValueError("请选择两个不同的回答来源")
+                    evaluation_a = runner.get_evaluation(left_evaluation_id)
+                    evaluation_b = runner.get_evaluation(right_evaluation_id)
+                    if evaluation_a is None or evaluation_b is None:
+                        self._json(404, {"error": "找不到所选实验结果"})
+                        return
+                    session = blind_preference.create_from_evaluations(
+                        evaluation_a,
+                        evaluation_b,
+                        left_variant_name,
+                        right_variant_name,
+                    )
+                    self._json(201, session)
+                except json.JSONDecodeError:
+                    self._json(400, {"error": "JSON 格式有误，请检查请求内容"})
+                except (ValueError, KeyError, TypeError) as error:
+                    self._json(400, {"error": str(error)})
+                except OSError:
+                    self._json(500, {"error": "盲评会话保存失败，请重试"})
+                return
+            if path.startswith("/api/blind-preference/sessions/") and path.endswith("/votes"):
+                session_id = path.removeprefix("/api/blind-preference/sessions/").removesuffix("/votes").strip("/")
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if not isinstance(payload, dict):
+                        raise ValueError("选择内容必须是 JSON 对象")
+                    self._json(200, blind_preference.vote(
+                        session_id,
+                        payload.get("question_id"),
+                        payload.get("choice"),
+                    ))
+                except json.JSONDecodeError:
+                    self._json(400, {"error": "JSON 格式有误，请检查请求内容"})
+                except (ValueError, KeyError, TypeError) as error:
+                    self._json(400, {"error": str(error)})
+                except OSError:
+                    self._json(500, {"error": "盲评选择保存失败，请重试"})
+                return
+            if path.startswith("/api/blind-preference/sessions/") and path.endswith("/reveal"):
+                session_id = path.removeprefix("/api/blind-preference/sessions/").removesuffix("/reveal").strip("/")
+                try:
+                    self._json(200, blind_preference.reveal(session_id))
+                except ValueError as error:
+                    self._json(400, {"error": str(error)})
+                except OSError:
+                    self._json(500, {"error": "盲评结果读取失败，请重试"})
+                return
             if path == "/api/experiment-compare/import":
                 try:
                     payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))

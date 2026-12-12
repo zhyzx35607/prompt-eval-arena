@@ -351,12 +351,12 @@ async function loadExperimentScorecard(evaluationId, preferredVariant = '') {
 async function openEvaluation(evaluationId, caseId = '', variantName = '') {
   if (!evaluationId) return;
   $('#setup-error').hidden = true;
+  const savedParams = new URLSearchParams(location.hash.replace(/^#/, ''));
+  const dimension = savedParams.get('dimension') || '';
   try {
     const result = await api(`/api/evaluations/${encodeURIComponent(evaluationId)}`);
     renderResult(result);
     await loadExperimentScorecard(result.id, variantName);
-    const savedParams = new URLSearchParams(location.hash.replace(/^#/, ''));
-    const dimension = savedParams.get('dimension') || '';
     if (dimension && state.scorecard?.dimensions?.some((item) => item.name === dimension)) {
       state.scorecardDimension = dimension;
       renderScorecard(state.scorecard);
@@ -2965,9 +2965,13 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('storage', (event) => {
   if (event.key !== 'prompt-arena-review-updated' || !event.newValue || !state.result) return;
   try {
-    if (JSON.parse(event.newValue).evaluation_id === state.result.id) {
+    const update = JSON.parse(event.newValue);
+    if (update.evaluation_id === state.result.id) {
       loadSideBySideSummary(false);
       loadReviewNotesFilter();
+      if (update.kind === 'calibration-rating') {
+        loadExperimentScorecard(state.result.id, $('#scorecard-variant').value);
+      }
     }
   } catch (_) { /* 忽略其他窗口尚未写完的通知。 */ }
 });

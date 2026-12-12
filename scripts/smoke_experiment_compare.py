@@ -1,4 +1,4 @@
-"""在本地真实网页中导入两次已保存评测并核验逐条实验对比。"""
+"""在本地真实网页中核验逐条实验对比及得分卡人工复核联动。"""
 
 import argparse
 import csv
@@ -15,10 +15,12 @@ import time
 from urllib.error import URLError
 from urllib.parse import urljoin
 from urllib.request import urlopen
+from uuid import uuid4
 
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples" / "regression_baselines"
+SCORECARD_EXAMPLE = ROOT / "examples" / "failure_workbench" / "saved-results" / "11111111-2222-4333-8444-555555555555.json"
 
 
 class ChineseArgumentParser(argparse.ArgumentParser):
@@ -48,6 +50,46 @@ def wait_for_server(url: str, process: subprocess.Popen, log_path: Path, timeout
     raise TimeoutError(f"等待本地应用启动超时：{url}")
 
 
+def check_scorecard_review(page, base_url: str, expect) -> None:
+    evaluation = json.loads(SCORECARD_EXAMPLE.read_text(encoding="utf-8"))
+    evaluation["id"] = str(uuid4())
+    imported = page.request.post(f"{base_url}/api/experiment-compare/import", data={"evaluation": evaluation})
+    assert imported.ok, imported.text()
+    page.goto(f"{base_url}/#evaluation={evaluation['id']}")
+    expect(page.locator(".scorecard-total strong")).to_have_text("0 / 100")
+    expect(page.locator(".scorecard-sample-copy strong")).to_have_text("status-json · 代表性失败")
+    geography = '[data-scorecard-dimension="geography"]'
+    expect(page.locator(geography)).to_contain_text("0 通过 · 1 失败")
+    page.locator(geography).click()
+    expect(page.locator(".scorecard-sample-copy strong")).to_have_text("capital-answer · 代表性失败")
+    expect(page.locator(".scorecard-sample-copy > span")).to_have_text("0 分 · 未通过")
+    expect(page.locator("#inspect-case")).to_have_value("capital-answer")
+    expect(page.locator("#answer-grid")).to_contain_text("Paris.")
+
+    review = page.context.new_page()
+    assert page.evaluate("new URLSearchParams(location.hash.slice(1)).get('dimension')") == "geography", page.url
+    review.goto(page.url)
+    expect(review.locator(geography)).to_have_attribute("aria-pressed", "true")
+    review.locator(".scorecard-sample").get_by_role("link", name="人工复核").click()
+    expect(review.locator(".calibration-sample-heading h2")).to_have_text("capital-answer")
+    expect(review.locator("#calibration-variant")).to_have_value("Support prompt")
+    review.locator(".calibration-human-rating").select_option("true")
+    review.locator(".calibration-save").click()
+    expect(review.locator("#calibration-message")).to_contain_text("人工判断已保存")
+    expect(page.locator(geography)).to_contain_text("1 通过 · 0 失败")
+    expect(page.locator(".scorecard-sample-copy > span")).to_have_text("100 分 · 通过 · 已人工复核 1 项")
+
+    review.get_by_role("link", name="返回能力得分卡").click()
+    expect(review.locator(geography)).to_have_attribute("aria-pressed", "true")
+    expect(review.locator(geography)).to_contain_text("1 通过 · 0 失败")
+    expect(review.locator(geography)).to_contain_text("1 个样本含人工结论")
+    expect(review.locator('[data-scorecard-dimension="format"]')).to_contain_text("0 通过 · 1 失败")
+    expect(review.locator(".scorecard-total strong")).to_have_text("50 / 100")
+    expect(review.locator(".scorecard-sample-copy strong")).to_have_text("capital-answer")
+    expect(review.locator(".scorecard-sample-copy > span")).to_have_text("100 分 · 通过 · 已人工复核 1 项")
+    expect(review.locator("#inspect-case")).to_have_value("capital-answer")
+
+
 def main() -> None:
     parser = ChineseArgumentParser(
         description="在本地网页导入两次已保存评测，比较逐条回答，筛选差异并下载 CSV。"
@@ -73,10 +115,8 @@ def main() -> None:
     variant_names = [evaluation["variants"][0]["name"] for evaluation in evaluations]
     comparison = build_comparison(*evaluations, *variant_names)
 
-    temp_root = ROOT / ".prompt-arena"
-    temp_root.mkdir(exist_ok=True)
     output = args.output.resolve() if args.output else Path(
-        tempfile.mkdtemp(prefix="experiment-compare-smoke-", dir=temp_root)
+        tempfile.mkdtemp(prefix="experiment-compare-smoke-")
     )
     output.mkdir(parents=True, exist_ok=True)
     storage = output / "results"
@@ -223,6 +263,7 @@ def main() -> None:
                     "response: item.querySelector('.grid > div:nth-child(2) pre').textContent}))"
                 )
                 assert {"case_id": detail_sample["case_id"], "response": detail_sample["candidate"]["response"]} in report_samples
+                check_scorecard_review(page, base_url, expect)
                 assert not page_errors, page_errors
 
                 summary = {
@@ -238,6 +279,7 @@ def main() -> None:
                     "实际对比摘要": comparison["summary"],
                     "原始样本详情跳转": "已验证",
                     "原评分卡与报告": "已打开",
+                    "得分卡维度切换、人工改判、跨窗口更新及返回": "已验证",
                     "浏览器脚本错误": page_errors,
                 }
                 (output / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

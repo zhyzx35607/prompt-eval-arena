@@ -209,8 +209,14 @@ function renderDetail() {
   const preferenceNames = { a: 'A 更好', b: 'B 更好', tie: '持平' };
   const sampleNote = reviewState.sampleNotes.get(selected.caseId);
   const noteDraftKey = sampleNoteDraftKey(reviewState.evaluation.id, selected.caseId);
+  const hasSampleNoteDraft = reviewState.sampleNoteDrafts.has(noteDraftKey);
   const sampleNoteText = reviewState.sampleNoteDrafts.has(noteDraftKey)
     ? reviewState.sampleNoteDrafts.get(noteDraftKey) : sampleNote?.note || '';
+  const savedSampleNoteText = sampleNote?.note || '';
+  const sampleNoteIsDirty = sampleNoteText.trim() !== savedSampleNoteText;
+  const sampleNoteStatus = sampleNoteIsDirty ? '有尚未保存的修改。'
+    : hasSampleNoteDraft ? '与已保存的审阅备注一致。'
+      : sampleNote?.updated_at ? `上次保存：${new Date(sampleNote.updated_at).toLocaleString('zh-CN')}` : '备注独立保存，不会修改复核状态。';
   const queueVariants = availableQueueVariants(selected);
   const queueNames = queueVariants.map(({ variant }) => variant.name);
   const currentPair = reviewState.queueVariantNames.filter((name) => queueNames.includes(name));
@@ -246,7 +252,7 @@ function renderDetail() {
     </div>
     <section class="sample-review-note" aria-label="样本审阅备注">
       <label for="sample-review-note">审阅备注<textarea id="sample-review-note" maxlength="4000" placeholder="例如：事实正确但太啰嗦；需要专家复核">${escapeHTML(sampleNoteText)}</textarea></label>
-      <div class="sample-review-note-actions"><span id="sample-review-note-status" role="status" aria-live="polite">${sampleNote?.updated_at ? `上次保存：${escapeHTML(new Date(sampleNote.updated_at).toLocaleString('zh-CN'))}` : '备注独立保存，不会修改复核状态。'}</span><button class="secondary-button" id="save-sample-review-note" type="button">保存备注</button><button class="text-button" id="delete-sample-review-note" type="button" ${sampleNote?.note ? '' : 'disabled'}>删除备注</button></div>
+      <div class="sample-review-note-actions"><span id="sample-review-note-status" role="status" aria-live="polite">${escapeHTML(sampleNoteStatus)}</span><button class="secondary-button" id="save-sample-review-note" type="button">保存备注</button><button class="text-button" id="delete-sample-review-note" type="button" ${sampleNote?.note ? '' : 'disabled'}>删除备注</button></div>
     </section>
     <section class="review-queue-entry" aria-label="加入人工复核队列">
       <div class="review-queue-entry-heading"><h4>加入人工复核队列</h4><p>复用本次评测中已保存的回答；不会重新调用模型。</p></div>
@@ -334,9 +340,10 @@ function updateSampleNoteControls() {
   const deleteButton = $('#delete-sample-review-note', $('#review-detail'));
   if (!textarea || !saveButton || !deleteButton) return;
   const selectedId = reviewState.selectedCaseId;
-  const hasSavedNote = Boolean(reviewState.sampleNotes.get(selectedId)?.note);
+  const savedNote = reviewState.sampleNotes.get(selectedId)?.note || '';
+  const hasSavedNote = Boolean(savedNote);
   textarea.disabled = reviewState.savingSampleNote;
-  saveButton.disabled = reviewState.savingSampleNote || !textarea.value.trim();
+  saveButton.disabled = reviewState.savingSampleNote || !textarea.value.trim() || textarea.value.trim() === savedNote;
   deleteButton.disabled = reviewState.savingSampleNote || !hasSavedNote;
 }
 
@@ -512,7 +519,16 @@ $('#review-detail').addEventListener('click', (event) => {
 
 $('#review-detail').addEventListener('input', (event) => {
   if (event.target.id !== 'sample-review-note') return;
-  reviewState.sampleNoteDrafts.set(sampleNoteDraftKey(reviewState.evaluation.id, reviewState.selectedCaseId), event.target.value);
+  const caseId = reviewState.selectedCaseId;
+  const evaluationId = reviewState.evaluation.id;
+  const savedNote = reviewState.sampleNotes.get(caseId)?.note || '';
+  const currentNote = event.target.value.trim();
+  reviewState.sampleNoteDrafts.set(sampleNoteDraftKey(evaluationId, caseId), event.target.value);
+  const status = $('#sample-review-note-status', $('#review-detail'));
+  if (!currentNote && savedNote) status.textContent = '如需清除已有备注，请选择删除备注。';
+  else if (currentNote === savedNote) status.textContent = '与已保存的审阅备注一致。';
+  else if (currentNote) status.textContent = '有尚未保存的修改。';
+  else status.textContent = '备注独立保存，不会修改复核状态。';
   updateSampleNoteControls();
 });
 

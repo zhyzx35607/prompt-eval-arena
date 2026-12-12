@@ -91,3 +91,51 @@ def test_review_notes_save_filter_edit_delete_and_survive_server_restart(tmp_pat
         restarted_server.shutdown()
         restarted_server.server_close()
         restarted_thread.join(timeout=2)
+
+
+def test_review_notes_api_validates_notes_and_handles_missing_notes(tmp_path):
+    storage = tmp_path / "results"
+    storage.mkdir()
+    evaluation_id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+    evaluation = {
+        "id": evaluation_id,
+        "created_at": "2026-12-11T00:00:00+00:00",
+        "case_count": 1,
+        "variants": [{"name": "版本甲", "rows": [
+            {"case_id": "case-one", "input": "问题一", "response": "回答一"},
+        ]}],
+    }
+    (storage / f"{evaluation_id}.json").write_text(json.dumps(evaluation, ensure_ascii=False), encoding="utf-8")
+    collection_url = f"/api/review-notes/evaluations/{evaluation_id}"
+    case_url = f"{collection_url}/cases/case-one"
+    missing_case_url = f"{collection_url}/cases/not-in-evaluation"
+
+    server, thread, base_url = _serve_review_notes(storage, tmp_path)
+    try:
+        empty_note = _json_request(base_url + case_url)
+        assert empty_note == {
+            "evaluation_id": evaluation_id,
+            "case_id": "case-one",
+            "note": "",
+            "created_at": None,
+            "updated_at": None,
+        }
+
+        with pytest.raises(HTTPError) as error:
+            _json_request(base_url + case_url, "PUT", {"note": "   "})
+        assert error.value.code == 400
+
+        with pytest.raises(HTTPError) as error:
+            _json_request(base_url + missing_case_url, "PUT", {"note": "不应保存"})
+        assert error.value.code == 404
+
+        with pytest.raises(HTTPError) as error:
+            _json_request(base_url + collection_url + "?has_note=maybe")
+        assert error.value.code == 400
+
+        assert _json_request(base_url + case_url, "DELETE")["deleted"] is False
+        assert _json_request(base_url + case_url, "DELETE")["deleted"] is False
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)

@@ -203,7 +203,7 @@ async function createSession() {
 
 async function answerCurrentQuestion(choice) {
   const question = state.session?.current_question;
-  if (!question || state.busy) return;
+  if (!question) return;
   const sessionId = state.session.id;
   const response = await api(`/api/blind-preference/sessions/${encodeURIComponent(sessionId)}/votes`, {
     method: "POST",

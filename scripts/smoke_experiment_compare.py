@@ -67,6 +67,7 @@ def check_scorecard_review(page, base_url: str, expect) -> None:
     expect(page.locator("#answer-grid")).to_contain_text("Paris.")
 
     review = page.context.new_page()
+    assert page.evaluate("new URLSearchParams(location.hash.slice(1)).get('dimension')") == "geography", page.url
     review.goto(page.url)
     expect(review.locator(geography)).to_have_attribute("aria-pressed", "true")
     review.locator(".scorecard-sample").get_by_role("link", name="人工复核").click()

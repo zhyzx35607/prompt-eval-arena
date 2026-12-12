@@ -33,7 +33,7 @@ Prompt Arena 是一款本地运行的提示词与模型评测工作台。它可�
 ollama pull llama3.2
 ```
 
-在仓库根目录安装项目并启动网页工作台，一条命令即可完成依赖同步和服务启动：
+在仓库根目录先同步依赖，再启动网页工作台：
 
 ```sh
 export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"

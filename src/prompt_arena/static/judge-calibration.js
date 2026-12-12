@@ -49,6 +49,16 @@ function setMessage(message, tone = '') {
   element.dataset.tone = tone;
 }
 
+function notifyReviewUpdated(evaluationId) {
+  try {
+    localStorage.setItem('prompt-arena-review-updated', JSON.stringify({
+      evaluation_id: evaluationId,
+      kind: 'calibration-rating',
+      updated_at: Date.now(),
+    }));
+  } catch (_) {}
+}
+
 function criterionLabel(criterion, fallbackIndex = 0) {
   const type = criterion?.type || criterion?.kind || '';
   const description = criterion?.description || criterion?.name || criterion?.prompt || '';
@@ -303,6 +313,7 @@ async function saveRating(button) {
         notes: $('.calibration-human-note', card).value,
       }),
     });
+    notifyReviewUpdated(calibrationState.evaluation.id);
     await loadCalibration();
     setMessage(`样本 ${calibrationState.selectedCaseId} 的人工判断已保存。`, 'success');
   } catch (error) {

@@ -2965,9 +2965,13 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('storage', (event) => {
   if (event.key !== 'prompt-arena-review-updated' || !event.newValue || !state.result) return;
   try {
-    if (JSON.parse(event.newValue).evaluation_id === state.result.id) {
+    const update = JSON.parse(event.newValue);
+    if (update.evaluation_id === state.result.id) {
       loadSideBySideSummary(false);
       loadReviewNotesFilter();
+      if (update.kind === 'calibration-rating') {
+        loadExperimentScorecard(state.result.id, $('#scorecard-variant').value);
+      }
     }
   } catch (_) { /* 忽略其他窗口尚未写完的通知。 */ }
 });

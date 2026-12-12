@@ -300,6 +300,7 @@ function renderScorecardSamples(samples, representativeIds, data, dimension) {
     const reviewHref = scorecardCalibrationLink(data.evaluation_id, data.variant_name, sample.case_id, dimension);
     return `<article class="scorecard-sample" data-passed="${sample.passed}">
       <div class="scorecard-sample-copy"><strong>${escapeHTML(sample.case_id)}${representativeIds.has(sample.case_id) ? ' · 代表性失败' : ''}</strong><span>${sample.score} 分 · ${sample.passed ? '通过' : '未通过'}${sample.reviewed_check_count ? ` · 已人工复核 ${sample.reviewed_check_count} 项` : ''}</span>
+        ${sample.error_category ? `<a class="scorecard-category" href="${escapeHTML(failureWorkbenchLink(data.evaluation_id, sample.error_category))}">错误分组：${escapeHTML(sample.error_category)} ›</a>` : ''}
         ${failedChecks.length ? `<small>未通过：${failedChecks.map(escapeHTML).join('、')}</small>` : sample.error ? `<small>运行错误：${escapeHTML(sample.error)}</small>` : ''}
       </div>
       <div class="scorecard-sample-actions"><button class="text-button scorecard-inspect" type="button" data-case-id="${escapeHTML(sample.case_id)}">查看回答</button><a class="text-button" href="${escapeHTML(reviewHref)}">人工复核</a></div>

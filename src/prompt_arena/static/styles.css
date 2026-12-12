@@ -585,3 +585,64 @@ footer { display: flex; justify-content: space-between; color: #969c94; font-siz
 @media (max-width: 760px) { .cost-price-editor { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cost-price-model { grid-column: 1 / -1; } .cost-price-actions { grid-column: 1 / -1; padding: 0; } }
 @media (max-width: 520px) { .cost-report-panel { padding: 15px 11px; } .cost-report-heading { align-items: start; flex-direction: column; } .cost-report-table { min-width: 590px; } .cost-price-editor { grid-template-columns: 1fr; gap: 9px; } .cost-price-model, .cost-price-actions { grid-column: auto; } }
 @media (max-width: 650px) { .side-by-side-summary-panel { padding: 15px 12px; } .side-by-side-summary-heading { align-items: start; flex-direction: column; } .side-by-side-summary-heading .secondary-button { width: 100%; } .side-by-side-pair { display: grid; grid-template-columns: 1fr; } .side-by-side-pair label { justify-content: space-between; } .side-by-side-pair select { flex: 1; min-width: 0; } .side-by-side-summary-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.scorecard-panel { margin-bottom: 16px; padding: 20px; min-width: 0; }
+.scorecard-heading { align-items: center; }
+.scorecard-heading label { display: grid; gap: 5px; color: #737b71; font-size: 10px; font-weight: 700; }
+.scorecard-heading select { min-width: 170px; max-width: 250px; height: 34px; border: 1px solid var(--line); border-radius: 7px; padding: 0 9px; color: #30362f; background: white; font-size: 11px; }
+.scorecard-overview { display: grid; grid-template-columns: minmax(190px, 1.4fr) repeat(3, minmax(110px, 1fr)); gap: 9px; margin-bottom: 12px; }
+.scorecard-total, .scorecard-stat { min-width: 0; min-height: 90px; display: flex; flex-direction: column; justify-content: center; border: 1px solid #e7ebe5; border-radius: 9px; padding: 12px 14px; background: #fbfcfa; }
+.scorecard-total { border-color: #d8e9dd; background: #f0f7f2; }
+.scorecard-total > span:first-child, .scorecard-stat > span { color: #6f786e; font-size: 10px; }
+.scorecard-total > strong { margin: 2px 0; color: var(--green); font: 600 27px/1.1 'Space Grotesk', sans-serif; letter-spacing: -.04em; }
+.scorecard-total > strong small { color: #6b786e; font: 500 11px 'DM Sans', sans-serif; letter-spacing: 0; }
+.scorecard-total > span:last-child { color: #597361; font-size: 10px; }
+.scorecard-stat strong { margin-bottom: 4px; font: 600 20px/1.1 'Space Grotesk', sans-serif; }
+.scorecard-dimensions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr)); gap: 8px; }
+.scorecard-dimension { min-width: 0; display: grid; gap: 9px; border: 1px solid #e5e9e2; border-radius: 9px; padding: 12px; color: #30362f; background: white; text-align: left; cursor: pointer; transition: border-color .15s, background .15s, box-shadow .15s; }
+.scorecard-dimension:hover { border-color: #b7d1bd; background: #fbfdfb; }
+.scorecard-dimension[aria-pressed="true"] { border-color: #82b092; background: #f3f9f4; box-shadow: inset 0 0 0 1px #82b092; }
+.scorecard-dimension:focus-visible, .scorecard-inspect:focus-visible, .scorecard-sample-actions a:focus-visible { outline: 2px solid #67a17a; outline-offset: 2px; }
+.scorecard-dimension-head, .scorecard-dimension-meta { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.scorecard-dimension-head strong { overflow-wrap: anywhere; font-size: 12px; }
+.scorecard-dimension-head > span, .scorecard-dimension-meta > span { color: #788076; font-size: 9px; white-space: nowrap; }
+.scorecard-meter { display: block; height: 6px; overflow: hidden; border-radius: 9px; background: #e9eee8; }
+.scorecard-meter > span { display: block; height: 100%; border-radius: inherit; background: #55a073; }
+.scorecard-dimension-meta > strong { color: #354c3b; font: 600 12px 'Space Grotesk', sans-serif; }
+.scorecard-dimension-meta:last-child { padding-top: 1px; }
+.scorecard-dimension-meta:last-child > span:last-child { color: var(--green); font-weight: 700; }
+.scorecard-sample-section { margin-top: 14px; border-top: 1px solid #e9ece7; padding-top: 13px; }
+.scorecard-sample-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.scorecard-sample-heading h4 { margin: 0 0 3px; font-size: 12px; }
+.scorecard-sample-heading p { margin: 0; color: var(--muted); font-size: 10px; }
+.scorecard-samples { display: grid; gap: 6px; max-height: 360px; overflow: auto; }
+.scorecard-sample { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid #e9ece7; border-left: 3px solid #77a887; border-radius: 7px; padding: 9px 10px; background: #fcfdfb; }
+.scorecard-sample[data-passed="false"] { border-left-color: #d4786e; background: #fffdfc; }
+.scorecard-sample-copy { min-width: 0; display: grid; gap: 3px; }
+.scorecard-sample-copy > strong { overflow-wrap: anywhere; color: #3d453c; font-size: 10px; }
+.scorecard-sample-copy > span { color: #6c756a; font-size: 9px; }
+.scorecard-category { justify-self: start; border-radius: 99px; padding: 3px 7px; color: #78591f; background: #fff4db; font-size: 9px; }
+.scorecard-category:hover { color: #624510; background: #ffebbd; }
+.scorecard-sample-copy > small { color: #9d5148; font-size: 9px; line-height: 1.45; overflow-wrap: anywhere; }
+.scorecard-sample[data-passed="true"] .scorecard-sample-copy > small { color: #667165; }
+.scorecard-sample-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; }
+.scorecard-sample-actions .text-button { white-space: nowrap; font-size: 10px; }
+.scorecard-empty, .scorecard-error { margin: 0; padding: 11px; border-radius: 7px; color: #737b71; background: #f7f8f5; font-size: 10px; }
+.scorecard-error { color: var(--red); background: var(--red-pale); }
+
+@media (max-width: 900px) {
+  .scorecard-overview { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .scorecard-total { grid-column: 1 / -1; min-height: 80px; }
+}
+@media (max-width: 650px) {
+  .scorecard-panel { padding: 16px 13px; }
+  .scorecard-heading { align-items: start; flex-direction: column; }
+  .scorecard-heading label, .scorecard-heading select { width: 100%; max-width: none; }
+  .scorecard-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+  .scorecard-total { grid-column: 1 / -1; }
+  .scorecard-stat { min-height: 76px; padding: 10px; }
+  .scorecard-sample-heading { align-items: start; flex-direction: column; }
+  .scorecard-sample-heading > .text-button { padding-left: 0; }
+  .scorecard-sample { align-items: start; flex-direction: column; gap: 7px; }
+  .scorecard-sample-actions { width: 100%; justify-content: flex-start; }
+}

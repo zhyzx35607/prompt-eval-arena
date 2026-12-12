@@ -15,7 +15,11 @@ def test_multitag_scorecard_reflects_human_check_rating():
         }],
     }
 
-    before = build_scorecard(evaluation, variant_name="候选提示词")
+    before = build_scorecard(
+        evaluation,
+        variant_name="候选提示词",
+        error_categories={"事实错误": "事实错误", "完整回答": "遗漏要求"},
+    )
     reviewed = build_scorecard(evaluation, [{
         "variant_name": "候选提示词", "case_id": "事实错误", "check_index": 0, "human_passed": True,
     }], variant_name="候选提示词")
@@ -30,6 +34,7 @@ def test_multitag_scorecard_reflects_human_check_rating():
     assert dimensions["中文表达"]["score"] == 50
     assert dimensions["事实准确"]["case_ids"] == ["事实错误"]
     assert dimensions["事实准确"]["representative_failures"][0]["case_id"] == "事实错误"
+    assert next(item for item in before["samples"] if item["case_id"] == "事实错误")["error_category"] == "事实错误"
 
     assert reviewed["overall"]["score"] == 100
     assert reviewed["overall"]["passed_samples"] == 2

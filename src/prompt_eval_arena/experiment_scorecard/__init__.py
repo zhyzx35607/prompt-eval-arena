@@ -8,6 +8,7 @@ def build_scorecard(
     ratings: list[dict[str, Any]] | tuple[dict[str, Any], ...] = (),
     variant_name: str | None = None,
     failure_limit: int = 3,
+    error_categories: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Summarize one saved prompt variant by its sample tags.
 
@@ -109,6 +110,7 @@ def build_scorecard(
             "reviewed_check_count": reviewed_check_count,
             "failed_checks": failed_checks,
             "error": error,
+            "error_category": (error_categories or {}).get(row["case_id"]),
         }
         samples.append(sample)
 

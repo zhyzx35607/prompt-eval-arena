@@ -956,11 +956,19 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     return
                 query = parse_qs(parsed.query, keep_blank_values=True)
                 variant_name = query.get("variant_name", [None])[-1] or None
+                selected_variant = variant_name
+                if selected_variant is None:
+                    selected_variant = next(
+                        (item.get("name") for item in evaluation.get("variants", [])
+                         if isinstance(item, dict) and isinstance(item.get("name"), str)),
+                        None,
+                    )
                 try:
                     scorecard = build_scorecard(
                         evaluation,
                         judge_calibration.list_ratings(evaluation_id),
                         variant_name=variant_name,
+                        error_categories=experiment_categories(evaluation, selected_variant),
                     )
                     self._json(200, scorecard)
                 except ValueError as error:

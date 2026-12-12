@@ -4,16 +4,19 @@ import argparse
 import json
 import re
 import sys
+import uuid
+from datetime import datetime, timezone
 from itertools import product
 from pathlib import Path
 
 from .conversation import ConversationRunner, load_scenario
-from .dataset import add_case, clone_result_case
+from .dataset import add_case, add_cases, clone_result_case, write_cases
+from prompt_eval_arena.dataset_import import failures_csv, failures_jsonl, map_csv, map_jsonl
 from prompt_eval_arena.model_value_map import aggregate_evaluation, export_csv, filter_candidates
 from prompt_eval_arena.prompt_sweeps import preview_sweep, run_sweep
 from .regression_baselines import compare_evaluations, render_json, render_markdown
 from .runner import EvaluationRunner, load_cases
-from .server import load_config, serve
+from .server import export_evaluation_csv, export_evaluation_jsonl, load_config, serve
 from .templates import load_templates
 
 
@@ -73,6 +76,324 @@ def _clone_result(args: argparse.Namespace) -> None:
     case = clone_result_case(evaluation, args.evaluation_id, args.variant, row, args.tag)
     saved = add_case(config["cases_path"], case)
     print(json.dumps({"case_id": saved["id"], "tags": saved["tags"], "source": saved["source"]}, ensure_ascii=False))
+
+
+def _dataset_import(args: argparse.Namespace) -> None:
+    config, _ = load_config(args.config)
+    cases_path = config["cases_path"].resolve()
+    source_path = args.source.resolve()
+    if source_path == cases_path:
+        raise ValueError("源文件不能是当前配置的数据集文件")
+    if args.failures_output:
+        failures_path = args.failures_output.resolve()
+        if failures_path in {cases_path, source_path}:
+            raise ValueError("失败行输出路径不能覆盖源文件或当前配置的数据集")
+
+    source_format = args.format
+    if source_format is None:
+        suffix = args.source.suffix.lower()
+        if suffix in {".jsonl", ".ndjson"}:
+            source_format = "jsonl"
+        elif suffix == ".csv":
+            source_format = "csv"
+        elif suffix == ".json":
+            source_format = "json"
+        else:
+            raise ValueError("无法根据文件扩展名判断格式，请使用 --format 指定 json、jsonl 或 csv")
+
+    if args.preview_limit < 0:
+        raise ValueError("--preview-limit 必须是非负整数")
+    dataset_name = args.name.strip() if args.name is not None else None
+    if args.name is not None and not dataset_name:
+        raise ValueError("命名数据集名称不能为空")
+
+    existing_cases = load_cases(cases_path) if cases_path.is_file() else []
+    existing_ids = {case["id"] for case in existing_cases}
+    content = args.source.read_text(encoding="utf-8-sig")
+    if source_format == "jsonl":
+        if args.tags_field:
+            raise ValueError("--tags-field 仅适用于 CSV 导入")
+        result = map_jsonl(content, {
+            "input": args.input_field,
+            "expected": args.expected_field,
+            "id": args.id_field,
+        }, existing_ids)
+        failures_text = failures_jsonl(result["failures"])
+    elif source_format == "json":
+        try:
+            records = json.loads(content)
+        except json.JSONDecodeError as error:
+            raise ValueError(f"JSON 格式错误：{error.msg}") from None
+        if not isinstance(records, list):
+            raise ValueError("JSON 文件顶层必须是数组")
+        if not records:
+            raise ValueError("JSON 数组没有数据项")
+        jsonl_content = "\n".join(json.dumps(record, ensure_ascii=False) for record in records)
+        result = map_jsonl(jsonl_content, {
+            "input": args.input_field,
+            "expected": args.expected_field,
+            "id": args.id_field,
+        }, existing_ids)
+        if not args.id_field:
+            occupied = set(existing_ids)
+            for case in result["cases"]:
+                row_number = case["source"]["row_number"]
+                sample_id = f"json-row-{row_number}"
+                suffix = 2
+                while sample_id in occupied:
+                    sample_id = f"json-row-{row_number}-{suffix}"
+                    suffix += 1
+                case["id"] = sample_id
+                occupied.add(sample_id)
+        for case in result["cases"]:
+            case["source"]["type"] = "json"
+        failures_text = failures_jsonl(result["failures"])
+    else:
+        if args.tags_field and source_format != "csv":
+            raise ValueError("--tags-field 仅适用于 CSV 导入")
+        result = map_csv(content, {
+            "question": args.input_field,
+            "expected": args.expected_field,
+            "id": args.id_field,
+            "tags": args.tags_field,
+        }, existing_ids)
+        failures_text = failures_csv(result["failures"], result["headers"])
+
+    preview_only = args.preview or args.dry_run
+    dataset_id = None
+    dataset_path = None
+    metadata_path = None
+    if dataset_name and not preview_only and result["cases"]:
+        dataset_id = str(uuid.uuid4())
+        dataset_dir = config["storage_path"] / "dataset-import"
+        dataset_path = dataset_dir / f"{dataset_id}.jsonl"
+        metadata_path = dataset_path.with_suffix(".meta.json")
+    if args.failures_output:
+        failure_path = args.failures_output.resolve()
+        if failure_path == dataset_path or failure_path == metadata_path:
+            raise ValueError("失败行输出路径不能覆盖导入数据集")
+        args.failures_output.parent.mkdir(parents=True, exist_ok=True)
+        args.failures_output.write_text(failures_text, encoding="utf-8-sig" if source_format == "csv" else "utf-8")
+    if not preview_only and result["cases"]:
+        if dataset_name:
+            dataset_path.parent.mkdir(parents=True, exist_ok=True)
+            write_cases(dataset_path, result["cases"])
+            metadata = {
+                "id": dataset_id,
+                "name": dataset_name,
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            }
+            pending_path = metadata_path.with_suffix(".tmp")
+            pending_path.write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8")
+            pending_path.replace(metadata_path)
+        else:
+            add_cases(config["cases_path"], result["cases"])
+
+    print(json.dumps({
+        "format": source_format,
+        "dry_run": preview_only,
+        "dataset_id": dataset_id,
+        "name": dataset_name,
+        "imported_count": len(result["cases"]),
+        "failed_count": len(result["failures"]),
+        "imported_ids": [case["id"] for case in result["cases"]],
+        "preview": [
+            {"id": case["id"], "input": case["input"], "expected": case["expected"], "tags": case["tags"]}
+            for case in result["cases"][:args.preview_limit]
+        ],
+        "failures": [
+            {"row_number": failure["row_number"], "reason": failure["reason"]}
+            for failure in result["failures"]
+        ],
+        "failures_output": str(args.failures_output) if args.failures_output else None,
+    }, ensure_ascii=False, indent=2))
+
+
+def _dataset_export(args: argparse.Namespace) -> None:
+    config, _ = load_config(args.config)
+    if args.dataset_id:
+        try:
+            dataset_id = str(uuid.UUID(args.dataset_id))
+        except (ValueError, AttributeError):
+            raise ValueError("导入数据集编号必须是 UUID") from None
+        cases_path = config["storage_path"] / "dataset-import" / f"{dataset_id}.jsonl"
+        if not cases_path.is_file():
+            raise ValueError(f"找不到导入数据集：{dataset_id}")
+    else:
+        dataset_id = None
+        cases_path = config["cases_path"]
+    cases_path = cases_path.resolve()
+    output_path = args.output.resolve()
+    if output_path == cases_path:
+        raise ValueError("导出路径不能覆盖源数据集")
+    cases = load_cases(cases_path)
+    write_cases(output_path, cases)
+    print(json.dumps({"dataset_id": dataset_id, "exported_count": len(cases), "output": str(args.output)}, ensure_ascii=False))
+
+
+def _normalize_imported_evaluation(value: object) -> dict[str, object]:
+    if not isinstance(value, dict):
+        raise ValueError("评测结果必须是 JSON 对象")
+    evaluation = json.loads(json.dumps(value, ensure_ascii=False))
+    evaluation_id = evaluation.get("id")
+    try:
+        normalized_id = str(uuid.UUID(evaluation_id))
+    except (ValueError, TypeError, AttributeError):
+        raise ValueError("评测编号必须是标准 UUID") from None
+    if normalized_id != evaluation_id:
+        raise ValueError("评测编号必须使用小写标准 UUID")
+    if not isinstance(evaluation.get("created_at"), str) or not isinstance(evaluation.get("model"), str):
+        raise ValueError("评测结果缺少创建时间或模型名称")
+    variants = evaluation.get("variants")
+    if not isinstance(variants, list) or not variants:
+        raise ValueError("评测结果至少需要一个提示词版本")
+    names = set()
+    leaderboard = []
+    selected_case_ids = []
+    for variant in variants:
+        if not isinstance(variant, dict):
+            raise ValueError("提示词版本格式无效")
+        name = variant.get("name")
+        if not isinstance(name, str) or not name.strip() or name in names:
+            raise ValueError("提示词版本名称不能为空且不能重复")
+        names.add(name)
+        if not isinstance(variant.get("template", ""), str):
+            raise ValueError("提示词模板必须是文本")
+        variant.setdefault("template", "")
+        rows = variant.get("rows")
+        if not isinstance(rows, list):
+            raise ValueError("提示词版本缺少样本结果")
+        seen_cases = set()
+        passed_cases = 0
+        for row in rows:
+            if not isinstance(row, dict):
+                raise ValueError("样本结果格式无效")
+            case_id = row.get("case_id")
+            if not isinstance(case_id, str) or not case_id.strip() or case_id in seen_cases:
+                raise ValueError("样本编号不能为空且不能重复")
+            seen_cases.add(case_id)
+            if not isinstance(row.get("passed"), bool):
+                raise ValueError(f"样本 {case_id} 缺少通过状态")
+            if not isinstance(row.get("response", ""), str):
+                raise ValueError(f"样本 {case_id} 的回答必须是文本")
+            row.setdefault("response", "")
+            checks = row.get("checks", [])
+            if not isinstance(checks, list):
+                raise ValueError(f"样本 {case_id} 的评分项格式无效")
+            row.setdefault("checks", [])
+            for check in checks:
+                if not isinstance(check, dict) or not isinstance(check.get("passed"), bool):
+                    raise ValueError(f"样本 {case_id} 的评分项格式无效")
+                check.setdefault("type", "评分项")
+                check.setdefault("detail", "")
+            case = row.get("case")
+            if case is not None and not isinstance(case, dict):
+                raise ValueError(f"样本 {case_id} 的原始案例格式无效")
+            if case is None:
+                case = {"id": case_id, "input": row.get("input"), "expected": row.get("expected")}
+                row["case"] = case
+            row.setdefault("input", case.get("input"))
+            row.setdefault("expected", case.get("expected"))
+            row.setdefault("latency_ms", None)
+            passed_cases += int(row["passed"])
+            if case_id not in selected_case_ids:
+                selected_case_ids.append(case_id)
+        row_count = len(rows)
+        variant["case_count"] = row_count
+        variant["passed_cases"] = passed_cases
+        variant["pass_rate"] = passed_cases / row_count if row_count else 0
+        variant.setdefault("model", evaluation["model"])
+        variant.setdefault("avg_latency_ms", None)
+        leaderboard.append({
+            "name": name,
+            "passed_cases": passed_cases,
+            "case_count": row_count,
+            "pass_rate": variant["pass_rate"],
+            "avg_latency_ms": variant.get("avg_latency_ms"),
+        })
+    evaluation["case_count"] = max((len(variant["rows"]) for variant in variants), default=0)
+    evaluation.setdefault("selected_case_ids", selected_case_ids)
+    evaluation.setdefault("provider", "导入评测")
+    evaluation["leaderboard"] = leaderboard
+    return evaluation
+
+
+def _evaluation_import(args: argparse.Namespace) -> None:
+    config, _ = load_config(args.config)
+    try:
+        payload = json.loads(args.source.read_text(encoding="utf-8-sig"))
+    except json.JSONDecodeError as error:
+        raise ValueError(f"评测 JSON 格式错误：{error.msg}") from None
+    evaluation = _normalize_imported_evaluation(payload.get("evaluation", payload) if isinstance(payload, dict) else payload)
+    evaluation_id = evaluation["id"]
+    target_path = config["storage_path"] / f"{evaluation_id}.json"
+    if args.source.resolve() == target_path.resolve():
+        print(json.dumps({"evaluation_id": evaluation_id, "reused": True}, ensure_ascii=False))
+        return
+    canonical_content = json.dumps(evaluation, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    if target_path.is_file():
+        try:
+            existing = _normalize_imported_evaluation(json.loads(target_path.read_text(encoding="utf-8")))
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            existing = None
+        existing_content = (
+            json.dumps(existing, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+            if existing is not None else None
+        )
+        if existing_content != canonical_content:
+            raise ValueError(f"评测编号已存在但内容不同：{evaluation_id}")
+        reused = True
+    else:
+        config["storage_path"].mkdir(parents=True, exist_ok=True)
+        pending_path = target_path.with_suffix(".tmp")
+        pending_path.write_text(json.dumps(evaluation, ensure_ascii=False, indent=2), encoding="utf-8")
+        pending_path.replace(target_path)
+        reused = False
+    print(json.dumps({
+        "evaluation_id": evaluation_id,
+        "reused": reused,
+        "created_at": evaluation.get("created_at", ""),
+        "dataset_id": evaluation.get("dataset_id"),
+        "case_count": evaluation.get("case_count", 0),
+        "variants": [{"name": variant["name"], "case_count": variant["case_count"],
+                      "pass_rate": variant["pass_rate"]} for variant in evaluation["variants"]],
+    }, ensure_ascii=False, indent=2))
+
+
+def _evaluation_export(args: argparse.Namespace) -> None:
+    config, _ = load_config(args.config)
+    try:
+        evaluation_id = str(uuid.UUID(args.evaluation_id))
+    except (ValueError, AttributeError):
+        raise ValueError("评测编号必须是 UUID") from None
+    source_path = config["storage_path"] / f"{evaluation_id}.json"
+    if not source_path.is_file():
+        raise ValueError(f"找不到已保存的评测：{evaluation_id}")
+    output_path = args.output.resolve()
+    if output_path == source_path.resolve():
+        raise ValueError("导出路径不能覆盖已保存评测")
+    evaluation = json.loads(source_path.read_text(encoding="utf-8"))
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    export_format = args.format
+    if export_format == "json":
+        content = json.dumps(evaluation, ensure_ascii=False, indent=2) + "\n"
+        encoding = "utf-8"
+        exported_count = None
+    elif export_format == "jsonl":
+        content = export_evaluation_jsonl(evaluation)
+        encoding = "utf-8"
+        exported_count = sum(1 for line in content.splitlines() if line.strip())
+    else:
+        content = export_evaluation_csv(evaluation)
+        encoding = "utf-8-sig"
+        exported_count = max(0, len(content.splitlines()) - 1)
+    output_path.write_text(content, encoding=encoding)
+    print(json.dumps({
+        "evaluation_id": evaluation_id,
+        "format": export_format,
+        "exported_count": exported_count,
+        "output": str(args.output),
+    }, ensure_ascii=False))
 
 
 def _run(args: argparse.Namespace) -> None:
@@ -260,6 +581,36 @@ def build_parser() -> argparse.ArgumentParser:
     clone_parser.add_argument("--case-id", required=True, help="评测中的源题目编号")
     clone_parser.add_argument("--tag", action="append", default=[], help="要添加的标签；可重复指定")
 
+    dataset_parser = commands.add_parser("dataset", help="导入或导出 JSONL/CSV 评测数据集")
+    dataset_commands = dataset_parser.add_subparsers(dest="dataset_command", required=True)
+    dataset_import_parser = dataset_commands.add_parser("import", help="映射并导入 JSON、JSONL 或 CSV 样本")
+    dataset_import_parser.add_argument("source", type=Path, help="源 JSON 数组、JSONL、NDJSON 或 CSV 文件")
+    dataset_import_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"), help="配置文件路径")
+    dataset_import_parser.add_argument("--format", choices=("json", "jsonl", "csv"), help="源文件格式；默认根据扩展名判断")
+    dataset_import_parser.add_argument("--input-field", required=True, help="源文件中对应题目输入的问题字段或列名")
+    dataset_import_parser.add_argument("--expected-field", required=True, help="源文件中对应参考答案的字段或列名")
+    dataset_import_parser.add_argument("--id-field", help="可选的样本编号字段或列名；不指定时按行号生成")
+    dataset_import_parser.add_argument("--tags-field", help="可选的 CSV 标签列名")
+    dataset_import_parser.add_argument("--name", help="保存为独立的命名数据集，而不是追加到配置数据集")
+    dataset_import_parser.add_argument("--preview", action="store_true", help="只预览映射结果，不保存数据集")
+    dataset_import_parser.add_argument("--preview-limit", type=int, default=8, help="终端结果最多显示的预览样本数（默认：8）")
+    dataset_import_parser.add_argument("--dry-run", action="store_true", help="只预览映射结果，不修改配置数据集（--preview 的别名）")
+    dataset_import_parser.add_argument("--failures-output", type=Path, help="可选的失败行 JSONL 或 CSV 输出路径")
+
+    dataset_export_parser = dataset_commands.add_parser("export", help="导出配置数据集或导入的命名数据集")
+    dataset_export_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"), help="配置文件路径")
+    dataset_export_parser.add_argument("--dataset-id", help="要导出的命名导入数据集编号；默认导出配置数据集")
+    dataset_export_parser.add_argument("--output", type=Path, required=True, help="目标 JSONL 文件路径")
+
+    evaluation_parser = commands.add_parser("evaluation", help="导出已保存评测的回答、评分或原始 JSON")
+    evaluation_commands = evaluation_parser.add_subparsers(dest="evaluation_command", required=True)
+    evaluation_export_parser = evaluation_commands.add_parser("export", help="导出已保存评测结果")
+    evaluation_export_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"), help="配置文件路径")
+    evaluation_export_parser.add_argument("--evaluation-id", required=True, help="已保存评测的编号")
+    evaluation_export_parser.add_argument("--format", choices=("json", "jsonl", "csv"), default="json",
+                                           help="JSON 为完整评测记录；JSONL/CSV 含逐题回答与评分（默认：json）")
+    evaluation_export_parser.add_argument("--output", type=Path, required=True, help="目标文件路径")
+
     run_parser = commands.add_parser("run", help="运行已保存的提示词模板，可筛选题目或标签")
     run_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"), help="配置文件路径")
     run_parser.add_argument("--template", action="append", help="要运行的模板名称；可重复指定（默认运行全部）")
@@ -319,6 +670,12 @@ def main() -> None:
             serve(args.config)
         elif args.command == "cases" and args.case_command == "clone-result":
             _clone_result(args)
+        elif args.command == "dataset" and args.dataset_command == "import":
+            _dataset_import(args)
+        elif args.command == "dataset" and args.dataset_command == "export":
+            _dataset_export(args)
+        elif args.command == "evaluation" and args.evaluation_command == "export":
+            _evaluation_export(args)
         elif args.command == "run":
             _run(args)
         elif args.command == "sweep" and args.sweep_command == "preview":

@@ -12,14 +12,50 @@ def _reject_json_constant(value: str) -> None:
 
 
 def _read_jsonl(content: str) -> tuple[list[str], list[dict[str, Any]]]:
-    """Read JSONL records while retaining malformed rows for a useful report."""
+    """Read JSONL records or a JSON array while retaining malformed rows."""
     if not isinstance(content, str) or not content.strip():
         raise ValueError("JSONL 文件为空")
+
+    content = content.removeprefix("\ufeff")
+    stripped_content = content.strip()
+    if stripped_content.startswith("["):
+        try:
+            values = json.loads(stripped_content, parse_constant=_reject_json_constant)
+        except (json.JSONDecodeError, ValueError):
+            values = None
+        if isinstance(values, list):
+            if not values:
+                raise ValueError("JSON 数组没有数据行")
+            headers: list[str] = []
+            seen_headers: set[str] = set()
+            records: list[dict[str, Any]] = []
+            for row_number, value in enumerate(values, 1):
+                raw_value = json.dumps(value, ensure_ascii=False)
+                if isinstance(value, dict):
+                    for key in value:
+                        if key not in seen_headers:
+                            headers.append(key)
+                            seen_headers.add(key)
+                    records.append({
+                        "row_number": row_number,
+                        "record": value,
+                        "raw": raw_value,
+                        "source_type": "json",
+                    })
+                else:
+                    records.append({
+                        "row_number": row_number,
+                        "record": {},
+                        "raw": raw_value,
+                        "parse_error": "JSON 数组中的每个元素都必须是对象",
+                        "source_type": "json",
+                    })
+            return headers, records
 
     headers: list[str] = []
     seen_headers: set[str] = set()
     records: list[dict[str, Any]] = []
-    for row_number, raw_line in enumerate(content.removeprefix("\ufeff").splitlines(), 1):
+    for row_number, raw_line in enumerate(content.splitlines(), 1):
         if not raw_line.strip():
             continue
         try:
@@ -31,6 +67,7 @@ def _read_jsonl(content: str) -> tuple[list[str], list[dict[str, Any]]]:
                 "record": {},
                 "raw": raw_line,
                 "parse_error": f"JSON 格式错误：{message}",
+                "source_type": "jsonl",
             })
             continue
         if not isinstance(value, dict):
@@ -39,13 +76,15 @@ def _read_jsonl(content: str) -> tuple[list[str], list[dict[str, Any]]]:
                 "record": {},
                 "raw": raw_line,
                 "parse_error": "每行必须是 JSON 对象",
+                "source_type": "jsonl",
             })
             continue
         for key in value:
             if key not in seen_headers:
                 headers.append(key)
                 seen_headers.add(key)
-        records.append({"row_number": row_number, "record": value, "raw": raw_line})
+        records.append({"row_number": row_number, "record": value, "raw": raw_line,
+                        "source_type": "jsonl"})
 
     if not records:
         raise ValueError("JSONL 文件没有数据行")
@@ -142,7 +181,7 @@ def map_jsonl(content: str, mapping: dict[str, Any],
                 reasons.append("样本标识为空或格式不正确")
             sample_id = str(original_id).strip() if isinstance(original_id, (str, int, float)) and not isinstance(original_id, bool) else ""
         else:
-            sample_id = f"jsonl-row-{row_number}"
+            sample_id = f"{item.get('source_type', 'jsonl')}-row-{row_number}"
             suffix = 2
             while sample_id in reserved_source_ids or sample_id in seen_ids or sample_id in occupied_ids:
                 sample_id = f"jsonl-row-{row_number}-{suffix}"
@@ -174,7 +213,7 @@ def map_jsonl(content: str, mapping: dict[str, Any],
             "expected": expected,
             "checks": [{"type": "exact", "expected": check_expected}],
             "tags": [],
-            "source": {"type": "jsonl", "row_number": row_number,
+            "source": {"type": item.get("source_type", "jsonl"), "row_number": row_number,
                        "original_id": str(original_id) if original_id is not None else None},
         })
     return {"cases": cases, "failures": failures, "headers": headers}

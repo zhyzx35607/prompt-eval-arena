@@ -1,6 +1,8 @@
 """HTTP interface and browser app for Prompt Arena."""
 
 import html
+import csv
+import io
 import json
 import threading
 import uuid
@@ -175,6 +177,82 @@ def export_report(evaluation: dict[str, Any]) -> str:
             "<p>案例的所有检查项均通过时，该案例才算通过。响应时间为每次已完成模型请求的实测耗时。</p>"
             f"<h2>排行榜</h2><table><thead><tr><th>提示词</th><th>通过率</th><th>平均响应时间</th></tr></thead><tbody>{leaderboard}</tbody></table>"
             f"<h2>提示词模板</h2>{templates}{''.join(sections)}</body></html>")
+
+
+def evaluation_export_rows(evaluation: dict[str, Any]):
+    for variant in evaluation.get("variants", []):
+        if not isinstance(variant, dict):
+            continue
+        for row in variant.get("rows", []):
+            if not isinstance(row, dict):
+                continue
+            case = row.get("case") if isinstance(row.get("case"), dict) else {}
+            case_id = row.get("case_id", case.get("id", ""))
+            yield variant, row, case_id, case
+
+
+def export_evaluation_jsonl(evaluation: dict[str, Any]) -> str:
+    cases: dict[Any, dict[str, Any]] = {}
+    for variant, row, case_id, case in evaluation_export_rows(evaluation):
+        try:
+            record = cases.get(case_id)
+        except TypeError:
+            case_id = json.dumps(case_id, ensure_ascii=False, sort_keys=True)
+            record = cases.get(case_id)
+        if record is None:
+            record = dict(case)
+            record.update({
+                "id": case_id,
+                "input": row.get("input", case.get("input")),
+                "expected": row.get("expected", case.get("expected")),
+                "evaluation_results": [],
+            })
+            cases[case_id] = record
+        result = {
+            "variant": variant.get("name", ""),
+            "model": row.get("model") or variant.get("model") or evaluation.get("model", ""),
+            "template": variant.get("template", ""),
+            "prompt": row.get("prompt", ""),
+            "response": row.get("response", ""),
+            "checks": row.get("checks", []),
+            "passed": row.get("passed", False),
+        }
+        for field in ("error", "latency_ms", "input_tokens", "output_tokens"):
+            if field in row:
+                result[field] = row[field]
+        record["evaluation_results"].append(result)
+    return "".join(json.dumps(case, ensure_ascii=False) + "\n" for case in cases.values())
+
+
+def export_evaluation_csv(evaluation: dict[str, Any]) -> str:
+    output = io.StringIO(newline="")
+    fieldnames = (
+        "case_id", "variant", "model", "input", "expected", "prompt", "response",
+        "checks", "passed", "error", "latency_ms", "input_tokens", "output_tokens",
+    )
+    writer = csv.DictWriter(output, fieldnames=fieldnames)
+    writer.writeheader()
+
+    def csv_value(value: Any) -> str:
+        return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+
+    for variant, row, case_id, _case in evaluation_export_rows(evaluation):
+        writer.writerow({
+            "case_id": case_id,
+            "variant": variant.get("name", ""),
+            "model": row.get("model") or variant.get("model") or evaluation.get("model", ""),
+            "input": csv_value(row.get("input")),
+            "expected": csv_value(row.get("expected")),
+            "prompt": row.get("prompt", ""),
+            "response": row.get("response", ""),
+            "checks": json.dumps(row.get("checks", []), ensure_ascii=False),
+            "passed": row.get("passed", False),
+            "error": row.get("error", ""),
+            "latency_ms": row.get("latency_ms", ""),
+            "input_tokens": row.get("input_tokens", ""),
+            "output_tokens": row.get("output_tokens", ""),
+        })
+    return output.getvalue()
 
 
 def export_conversation_report(evaluation: dict[str, Any]) -> str:
@@ -725,6 +803,33 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
             raise ValueError("导入数据集路径无效")
         return path
 
+    def import_dataset_metadata_path(dataset_id: str) -> Path:
+        return import_dataset_path(dataset_id).with_suffix(".meta.json")
+
+    def load_import_dataset_metadata(dataset_id: str) -> dict[str, str]:
+        normalized_id = str(uuid.UUID(dataset_id))
+        metadata_path = import_dataset_metadata_path(normalized_id)
+        try:
+            metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
+            metadata = None
+        if not isinstance(metadata, dict) or metadata.get("id") != normalized_id:
+            metadata = {}
+        name = metadata.get("name")
+        if not isinstance(name, str) or not name.strip():
+            name = "未命名数据集"
+        created_at = metadata.get("created_at")
+        if not isinstance(created_at, str):
+            created_at = ""
+        return {"name": name.strip(), "created_at": created_at}
+
+    def save_import_dataset_metadata(dataset_id: str, name: str, created_at: str) -> None:
+        metadata_path = import_dataset_metadata_path(dataset_id)
+        metadata = {"id": str(uuid.UUID(dataset_id)), "name": name, "created_at": created_at}
+        pending_path = metadata_path.with_suffix(".tmp")
+        pending_path.write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8")
+        pending_path.replace(metadata_path)
+
     def load_import_dataset(dataset_id: str) -> list[dict[str, Any]]:
         path = import_dataset_path(dataset_id)
         if not path.is_file():
@@ -883,16 +988,32 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                             if dataset_path.resolve().parent != base:
                                 continue
                             cases = load_cases(dataset_path)
-                            created_at = datetime.fromtimestamp(dataset_path.stat().st_mtime, timezone.utc).isoformat()
+                            metadata = load_import_dataset_metadata(dataset_id)
+                            created_at = metadata["created_at"] or datetime.fromtimestamp(
+                                dataset_path.stat().st_mtime, timezone.utc
+                            ).isoformat()
                         except (ValueError, OSError, TypeError):
                             continue
                         datasets.append({
                             "id": dataset_id,
+                            "name": metadata["name"],
                             "imported_count": len(cases),
                             "created_at": created_at,
                         })
                 datasets.sort(key=lambda item: item["created_at"], reverse=True)
                 self._json(200, datasets)
+            elif path.startswith("/api/dataset-import/datasets/") and path.endswith(".jsonl"):
+                dataset_id = path.removeprefix("/api/dataset-import/datasets/").removesuffix(".jsonl")
+                try:
+                    dataset_path = import_dataset_path(dataset_id)
+                except ValueError:
+                    self._json(404, {"error": "找不到导入数据集"})
+                    return
+                if not dataset_path.is_file():
+                    self._json(404, {"error": "找不到导入数据集"})
+                else:
+                    self._send(200, dataset_path.read_bytes(), "application/x-ndjson; charset=utf-8",
+                               f"dataset-import-{str(uuid.UUID(dataset_id))}.jsonl")
             elif path.startswith("/api/dataset-import/datasets/"):
                 dataset_id = path.removeprefix("/api/dataset-import/datasets/").strip("/")
                 try:
@@ -900,7 +1021,9 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                 except (ValueError, FileNotFoundError, OSError):
                     self._json(404, {"error": "找不到导入数据集"})
                 else:
-                    self._json(200, {"id": str(uuid.UUID(dataset_id)), "cases": cases})
+                    normalized_id = str(uuid.UUID(dataset_id))
+                    metadata = load_import_dataset_metadata(normalized_id)
+                    self._json(200, {"id": normalized_id, "name": metadata["name"], "cases": cases})
             elif path.startswith("/api/dataset-import/failed/") and path.endswith((".csv", ".jsonl")):
                 extension = ".jsonl" if path.endswith(".jsonl") else ".csv"
                 dataset_id = path.removeprefix("/api/dataset-import/failed/").removesuffix(extension)
@@ -1399,6 +1522,20 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                         download = query.get("download", ["0"])[-1] == "1"
                         filename = f"prompt-arena-{evaluation_id}-report.html" if download else None
                         self._send(200, report.encode("utf-8"), "text/html; charset=utf-8", filename)
+            elif path.startswith("/api/evaluations/") and path.endswith(("/export.jsonl", "/export.csv")):
+                extension = ".jsonl" if path.endswith("/export.jsonl") else ".csv"
+                evaluation_id = path[len("/api/evaluations/"):-len(f"/export{extension}")].strip("/")
+                evaluation = runner.get_evaluation(evaluation_id)
+                if evaluation is None:
+                    self._json(404, {"error": "找不到这份评测结果"})
+                elif extension == ".jsonl":
+                    body = export_evaluation_jsonl(evaluation).encode("utf-8")
+                    self._send(200, body, "application/x-ndjson; charset=utf-8",
+                               f"prompt-arena-{evaluation_id}.jsonl")
+                else:
+                    body = export_evaluation_csv(evaluation).encode("utf-8-sig")
+                    self._send(200, body, "text/csv; charset=utf-8",
+                               f"prompt-arena-{evaluation_id}.csv")
             elif path.startswith("/api/evaluations/"):
                 evaluation = runner.get_evaluation(path.rsplit("/", 1)[-1])
                 if evaluation:
@@ -1716,8 +1853,9 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     if not isinstance(payload, dict):
                         raise TypeError("请求内容必须是 JSON 对象")
                     mapping = payload.get("mapping")
-                    if "jsonl_text" in payload:
-                        content = payload.get("jsonl_text")
+                    json_key = "json_text" if "json_text" in payload else "jsonl_text"
+                    if json_key in payload:
+                        content = payload.get(json_key)
                         inspected = inspect_jsonl(content)
                         if mapping is not None:
                             mapped = map_jsonl(content, dataset_mapping(payload))
@@ -1759,13 +1897,20 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
                     if not isinstance(payload, dict):
                         raise TypeError("请求内容必须是 JSON 对象")
-                    is_jsonl = "jsonl_text" in payload
-                    content = payload.get("jsonl_text" if is_jsonl else "csv_text")
+                    name = payload.get("name", "未命名数据集")
+                    if not isinstance(name, str):
+                        raise TypeError("数据集名称必须是文本")
+                    name = name.strip() or "未命名数据集"
+                    json_key = "json_text" if "json_text" in payload else "jsonl_text"
+                    is_jsonl = json_key in payload
+                    content = payload.get(json_key if is_jsonl else "csv_text")
                     mapped = (map_jsonl(content, dataset_mapping(payload)) if is_jsonl
                               else map_csv(content, dataset_mapping(payload)))
                     cases, failures = mapped["cases"], mapped["failures"]
                     failed_url_key = "failed_jsonl_url" if is_jsonl else "failed_csv_url"
-                    failed_url = save_import_artifacts(dataset_id := str(uuid.uuid4()), cases, failures,
+                    dataset_id = str(uuid.uuid4())
+                    created_at = datetime.now(timezone.utc).isoformat()
+                    failed_url = save_import_artifacts(dataset_id, cases, failures,
                                                       mapped["headers"], "jsonl" if is_jsonl else "csv")
                     if not cases:
                         result = {
@@ -1778,8 +1923,10 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                         result[failed_url_key] = failed_url
                         self._json(422, result)
                         return
+                    save_import_dataset_metadata(dataset_id, name, created_at)
                     result = {
                         "dataset_id": dataset_id,
+                        "name": name,
                         "imported_count": len(cases),
                         "failed_count": len(failures),
                         "failed_rows": failures,

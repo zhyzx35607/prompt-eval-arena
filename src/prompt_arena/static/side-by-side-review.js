@@ -294,9 +294,11 @@ function updateSampleNoteControls(row = state.review?.rows?.[state.current]) {
   const saveButton = $('#save-sample-review-note');
   const deleteButton = $('#delete-sample-review-note');
   if (!textarea || !saveButton || !deleteButton) return;
-  const hasSavedNote = Boolean(row && state.sampleNotes.get(row.case_id)?.note);
+  const savedNote = row ? state.sampleNotes.get(row.case_id)?.note || '' : '';
+  const hasSavedNote = Boolean(savedNote);
   textarea.disabled = state.busy || state.loading || state.savingSampleNote || !row;
-  saveButton.disabled = state.busy || state.loading || state.savingSampleNote || !textarea.value.trim();
+  saveButton.disabled = state.busy || state.loading || state.savingSampleNote || !textarea.value.trim()
+    || textarea.value.trim() === savedNote;
   deleteButton.disabled = state.busy || state.loading || state.savingSampleNote || !hasSavedNote;
 }
 
@@ -391,7 +393,10 @@ async function init() {
     if (!row) return;
     state.sampleNoteDrafts.set(sampleNoteDraftKey(state.evaluationId, row.case_id), event.target.value);
     const savedNote = state.sampleNotes.get(row.case_id)?.note || '';
-    $('#sample-review-note-status').textContent = event.target.value === savedNote ? '与已保存的审阅备注一致。' : '有尚未保存的修改。';
+    const currentNote = event.target.value.trim();
+    $('#sample-review-note-status').textContent = !currentNote && savedNote ? '如需清除已有备注，请选择删除备注。'
+      : currentNote === savedNote ? '与已保存的审阅备注一致。'
+        : currentNote ? '有尚未保存的修改。' : '尚无审阅备注。';
     updateSampleNoteControls(row);
   });
   $('#previous-sample').addEventListener('click', () => moveTo(state.current - 1));

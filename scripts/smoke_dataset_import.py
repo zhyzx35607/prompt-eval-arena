@@ -1,9 +1,12 @@
-"""用真实 JSONL 样例走浏览器导入，并通过现有评测流程运行一次。"""
+"""用真实 CSV 样例走浏览器导入，并通过现有评测流程运行一次。"""
 
 import argparse
+import csv
 import json
+import os
 import re
 import sys
+import tempfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
@@ -14,7 +17,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from prompt_arena.runner import EvaluationRunner
 from prompt_arena.server import create_handler
 
-JSONL_PATH = ROOT / "examples/dataset_import/original_samples.jsonl"
+CSV_PATH = ROOT / "examples/dataset_import/original_samples.csv"
 PROMPT = "Answer with only the answer to this question:\n\n{{input.text}}"
 
 
@@ -42,14 +45,16 @@ class LocalModel(BaseHTTPRequestHandler):
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, default=ROOT / ".prompt-arena/dataset-import-smoke",
+    parser.add_argument("--output", type=Path,
+                        default=Path(tempfile.gettempdir()) / "prompt-arena-dataset-import-smoke",
                         help="评测结果及下载文件保存目录")
     parser.add_argument("--timeout", type=int, default=60, help="浏览器操作超时秒数")
     args = parser.parse_args()
 
     output = args.output.resolve()
-    if not output.is_relative_to(ROOT):
-        parser.error("输出目录必须位于仓库工作区内")
+    temp_root = Path(os.environ.get("TMPDIR", tempfile.gettempdir())).resolve()
+    if not output.is_relative_to(temp_root):
+        parser.error(f"输出目录必须位于临时目录 {temp_root} 内")
     if args.timeout < 1:
         parser.error("--timeout 必须大于 0")
 
@@ -79,8 +84,8 @@ def main() -> int:
     server = ThreadingHTTPServer(("127.0.0.1", 0), create_handler(config, runner))
     Thread(target=server.serve_forever, daemon=True).start()
     base_url = f"http://127.0.0.1:{server.server_port}"
-    jsonl_path = output / "原创问答样例.jsonl"
-    jsonl_path.write_text(JSONL_PATH.read_text(encoding="utf-8"), encoding="utf-8")
+    csv_path = output / "原创问答样例.csv"
+    csv_path.write_text(CSV_PATH.read_text(encoding="utf-8"), encoding="utf-8")
 
     try:
         try:
@@ -95,11 +100,12 @@ def main() -> int:
             page.set_default_timeout(args.timeout * 1000)
             page.goto(base_url)
 
-            page.locator("#jsonl-file").set_input_files(jsonl_path)
+            page.locator("#dataset-file").set_input_files(csv_path)
             expect(page.locator("#preview-import-button")).to_be_enabled()
             page.locator("#id-column").select_option(label="sample_id")
             page.locator("#question-column").select_option(label="question")
-            page.locator("#expected-column").select_option(label="reference_answer")
+            page.locator("#expected-column").select_option(label="reference")
+            page.locator("#dataset-name").fill("Willow Station CSV 烟测数据集")
             with page.expect_response(
                 lambda response: response.request.method == "POST"
                 and response.url.endswith("/api/dataset-import/preview"),
@@ -114,7 +120,7 @@ def main() -> int:
             assert "willow-101" in preview_text and "willow-102" in preview_text, preview_text
             expect(page.locator("#import-failure-table tr")).to_have_count(1)
             failure_preview = page.locator("#import-failure-table").inner_text()
-            assert "willow-103" in failure_preview and "输入为空" in failure_preview, failure_preview
+            assert "willow-103" in failure_preview and "问题为空" in failure_preview, failure_preview
 
             with page.expect_response(
                 lambda response: response.request.method == "POST"
@@ -130,13 +136,13 @@ def main() -> int:
 
             with page.expect_download() as failed_download:
                 page.locator("#failed-rows-link").click()
-            failure_path = output / "导入失败行.jsonl"
+            failure_path = output / "导入失败行.csv"
             failed_download.value.save_as(failure_path)
-            failure_rows = [
-                json.loads(line) for line in failure_path.read_text(encoding="utf-8").splitlines()
-            ]
+            with failure_path.open(encoding="utf-8-sig", newline="") as failure_file:
+                failure_rows = list(csv.DictReader(failure_file))
             assert len(failure_rows) == 1 and failure_rows[0]["sample_id"] == "willow-103", failure_rows
-            assert failure_rows[0]["_import_error"]
+            assert failure_rows[0]["CSV 行号"] == "4", failure_rows
+            assert "问题为空" in failure_rows[0]["失败原因"], failure_rows
 
             page.locator(
                 f'#imported-datasets button[data-dataset-id="{imported["dataset_id"]}"]'
@@ -148,7 +154,7 @@ def main() -> int:
             expect(page.locator(".variant-card")).to_have_count(2)
 
             for index, card in enumerate(page.locator(".variant-card").all()):
-                card.locator(".variant-name").fill(f"JSONL 实测版本 {index + 1}")
+                card.locator(".variant-name").fill(f"CSV 导入实测版本 {index + 1}")
                 card.locator(".variant-prompt").fill(PROMPT)
             with page.expect_response(
                 lambda response: response.request.method == "POST"
@@ -171,6 +177,41 @@ def main() -> int:
             stored = runner.get_evaluation(evaluation["id"])
             assert stored and stored["dataset_id"] == imported["dataset_id"], stored
             assert len(LocalModel.requests) == 4
+
+            dataset_link = page.locator("#imported-datasets a[download]")
+            expect(dataset_link).to_have_count(1)
+            with page.expect_download() as dataset_download:
+                dataset_link.click()
+            dataset_jsonl_path = output / "导入数据集.jsonl"
+            dataset_download.value.save_as(dataset_jsonl_path)
+            exported_cases = [
+                json.loads(line) for line in dataset_jsonl_path.read_text(encoding="utf-8").splitlines()
+            ]
+            assert len(exported_cases) == 2, exported_cases
+            assert [case["id"] for case in exported_cases] == ["willow-101", "willow-102"], exported_cases
+            assert [case["input"]["text"] for case in exported_cases] == [
+                "At the fictional Willow Station, the blue parcel is stored in locker 17. Which locker holds the blue parcel?",
+                "At Willow Station, the noon dispatch leaves at 12:40. What time does the noon dispatch leave?",
+            ], exported_cases
+            assert [case["expected"] for case in exported_cases] == ["Locker 17", "12:40"], exported_cases
+
+            page.locator("#dataset-file").set_input_files(dataset_jsonl_path)
+            expect(page.locator("#preview-import-button")).to_be_enabled()
+            page.locator("#id-column").select_option(label="id")
+            page.locator("#question-column").select_option(label="input")
+            page.locator("#expected-column").select_option(label="expected")
+            with page.expect_response(
+                lambda response: response.request.method == "POST"
+                and response.url.endswith("/api/dataset-import/preview"),
+            ) as reimport_preview_response:
+                page.locator("#preview-import-button").click()
+            assert reimport_preview_response.value.status == 200, reimport_preview_response.value.text()
+            reimport_preview = reimport_preview_response.value.json()
+            assert reimport_preview["valid_count"] == 2 and reimport_preview["failure_count"] == 0, reimport_preview
+            expect(page.locator("#import-preview-table tr")).to_have_count(2)
+            reimport_preview_text = page.locator("#import-preview-table").inner_text()
+            assert "willow-101" in reimport_preview_text and "willow-102" in reimport_preview_text, reimport_preview_text
+
             summary = {
                 "evaluation_id": evaluation["id"],
                 "dataset_id": imported["dataset_id"],
@@ -179,7 +220,9 @@ def main() -> int:
                 "failed_rows": len(failure_rows),
                 "selected_case_ids": evaluation["selected_case_ids"],
                 "responses_received": len(rows),
-                "downloaded_failure_jsonl": str(failure_path.relative_to(ROOT)),
+                "downloaded_failure_csv": str(failure_path),
+                "downloaded_dataset_jsonl": str(dataset_jsonl_path),
+                "reimport_preview_count": reimport_preview["valid_count"],
             }
             (output / "summary.json").write_text(
                 json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

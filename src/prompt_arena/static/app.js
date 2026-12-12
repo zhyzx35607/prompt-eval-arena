@@ -1543,6 +1543,8 @@ function renderResult(result) {
   $('#saved-evaluation').value = result.id;
   $('#model-value-map-link').href = `/model-value-map.html?evaluation_id=${encodeURIComponent(result.id)}`;
   $('#review-board-link').href = `/review-board.html?evaluation_id=${encodeURIComponent(result.id)}`;
+  $('#download-evaluation-jsonl-link').href = `/api/evaluations/${encodeURIComponent(result.id)}/export.jsonl`;
+  $('#download-evaluation-csv-link').href = `/api/evaluations/${encodeURIComponent(result.id)}/export.csv`;
   setupSideBySideSummary(result);
   let failureDatasetLink = $('#failure-dataset-link');
   if (!failureDatasetLink) {

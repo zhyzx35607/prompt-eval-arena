@@ -61,6 +61,28 @@ def add_case(path: Path, case: dict[str, Any]) -> dict[str, Any]:
         return saved
 
 
+def add_cases(path: Path, new_cases: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Append multiple cases atomically and refuse to replace existing ids."""
+    if not isinstance(new_cases, list):
+        raise ValueError("Cases must be a list")
+    from .runner import load_cases
+
+    with _CASE_DATASET_LOCK:
+        cases = load_cases(path) if path.is_file() else []
+        occupied_ids = {case["id"] for case in cases}
+        additions = []
+        for case in new_cases:
+            if not isinstance(case, dict) or not isinstance(case.get("id"), str) or not case["id"].strip():
+                raise ValueError("A case needs a nonempty string id")
+            if case["id"] in occupied_ids:
+                raise ValueError(f"Case id {case['id']!r} already exists")
+            occupied_ids.add(case["id"])
+            additions.append(dict(case))
+        if additions:
+            write_cases(path, [*cases, *additions])
+        return additions
+
+
 def clone_result_case(evaluation: dict[str, Any], evaluation_id: str, variant_name: str,
                       row: dict[str, Any], tags: list[str] | None = None) -> dict[str, Any]:
     """Turn one saved model response into a separate editable evaluation case."""

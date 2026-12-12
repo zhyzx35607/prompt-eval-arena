@@ -1,0 +1,27 @@
+{
+  "run_at_utc": "2026-12-12T23:37:40.828776+00:00",
+  "mode": "real-openai-compatible",
+  "model": "gpt-6.2-sol",
+  "evaluation_id": "8c3ea9a7-c3d5-4408-b00f-47abdd2873b9",
+  "dataset_id": "dd1d989f-bdf8-4d86-81ab-e33d35fe8bdb",
+  "imported_count": 2,
+  "failed_rows": 1,
+  "selected_case_ids": [
+    "willow-101",
+    "willow-102"
+  ],
+  "evaluation_row_count": 4,
+  "error_count": 0,
+  "stored_result_verified": true,
+  "result_view_restored": true,
+  "result_view_card_count": 2,
+  "failure_csv_sha256": "3c153735c4616d2450164352f9287ef4ade18975f3b23b9639690174e3b3237a",
+  "dataset_jsonl_sha256": "392757f43fe53e964eb5eb605c56a7f068bd31e2383957e7aa590497572837d3",
+  "exported_count": 2,
+  "exported_case_ids": [
+    "willow-101",
+    "willow-102"
+  ],
+  "reimport_preview_count": 2,
+  "reimport_preview_failure_count": 0
+}

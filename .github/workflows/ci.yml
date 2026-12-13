@@ -25,6 +25,7 @@ jobs:
       - run: uv build
       - run: uv run --with playwright python -m playwright install --with-deps chromium
       - run: uv run --with playwright python scripts/smoke_regression_report.py
+      - run: uv run --with playwright python examples/regression_review/smoke.py
       - run: uv run --with playwright python scripts/smoke_experiment_compare.py
       - run: uv run --with playwright python scripts/smoke_blind_voting.py
       - run: uv run --with playwright python scripts/smoke_failure_dataset_ui.py

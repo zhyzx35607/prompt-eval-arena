@@ -4,13 +4,22 @@
   "created_at": "2025-02-15T09:00:00Z",
   "model": "offline-demo-model",
   "dataset_id": "deidentified-demo-dataset",
-  "case_count": 4,
+  "case_count": 5,
   "variants": [
     {
       "name": "候选提示词",
       "template": "合成评测示例：候选提示词。",
       "model": "offline-demo-model",
       "rows": [
+        {
+          "case_id": "合成样本-缺失评分",
+          "case": {"id": "合成样本-缺失评分", "input": "合成问题 F", "expected": "合成参考答案 F"},
+          "input": "合成问题 F",
+          "expected": "合成参考答案 F",
+          "response": "候选回答 F：尚未评分。",
+          "passed": false,
+          "checks": []
+        },
         {
           "case_id": "合成样本-退步-大",
           "case": {"id": "合成样本-退步-大", "input": "合成问题 A", "expected": "合成参考答案 A"},

@@ -15,7 +15,7 @@ import time
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES = ROOT / "examples" / "regression_review"
 EXPECTED_IDS = (
     "6f1f08ba-4158-4d1d-9fbf-ea3e2a032101",
@@ -122,6 +122,58 @@ def import_evaluation(base_url: str, evaluation: dict) -> dict:
     return result
 
 
+def import_dataset(base_url: str, evaluations: list[dict]) -> dict:
+    rows = evaluations[0]["variants"][0]["rows"]
+    jsonl_text = "\n".join(
+        json.dumps(
+            {
+                "sample_id": row["case_id"],
+                "question": row["input"],
+                "reference_answer": row["expected"],
+            },
+            ensure_ascii=False,
+        )
+        for row in rows
+    )
+    body = json.dumps(
+        {
+            "name": "回归审查脱敏样本",
+            "jsonl_text": jsonl_text,
+            "mapping": {
+                "id": "sample_id",
+                "input": "question",
+                "expected": "reference_answer",
+            },
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+    request = Request(
+        f"{base_url}/api/dataset-import",
+        data=body,
+        headers={"Content-Type": "application/json; charset=utf-8"},
+        method="POST",
+    )
+    with urlopen(request, timeout=10) as response:
+        assert response.status == 201, response.status
+        result = json.loads(response.read())
+    assert result["imported_count"] == len(rows), result
+
+    with urlopen(
+        f"{base_url}/api/dataset-import/datasets/{result['dataset_id']}", timeout=10
+    ) as response:
+        dataset = json.loads(response.read())
+    cases_by_id = {case["id"]: case for case in dataset["cases"]}
+    assert set(cases_by_id) == {row["case_id"] for row in rows}, cases_by_id
+    for evaluation in evaluations:
+        evaluation["dataset_id"] = result["dataset_id"]
+        for row in evaluation["variants"][0]["rows"]:
+            case = cases_by_id[row["case_id"]]
+            row["case"] = case
+            row["input"] = case["input"]
+            row["expected"] = case["expected"]
+    return {"dataset_id": result["dataset_id"], "imported_count": result["imported_count"]}
+
+
 def visible_case_ids(page) -> list[str]:
     return page.locator("#comparison-cases .comparison-case").evaluate_all(
         "cards => cards.map(card => card.querySelector('.case-title > span').textContent.trim())"
@@ -187,8 +239,11 @@ def main() -> int:
     server_process = None
     summary = None
     try:
+        for evaluation_id in EXPECTED_IDS:
+            (storage / f"{evaluation_id}.json").unlink(missing_ok=True)
         server_process = start_server(config_path, output / "server-import.log")
         wait_for_server(base_url + "/", server_process, output / "server-import.log", args.timeout)
+        dataset_import = import_dataset(base_url, evaluations)
         import_results = [import_evaluation(base_url, evaluation) for evaluation in evaluations]
         assert all((storage / f"{evaluation['id']}.json").is_file() for evaluation in evaluations)
 
@@ -196,6 +251,12 @@ def main() -> int:
         server_process = None
         server_process = start_server(config_path, output / "server-restart.log")
         wait_for_server(base_url + "/", server_process, output / "server-restart.log", args.timeout)
+        with urlopen(
+            f"{base_url}/api/dataset-import/datasets/{dataset_import['dataset_id']}", timeout=10
+        ) as response:
+            persisted_dataset = json.loads(response.read())
+        assert len(persisted_dataset["cases"]) == dataset_import["imported_count"]
+        assert {case["id"] for case in persisted_dataset["cases"]} == EXPECTED_CASE_IDS
 
         page_errors = []
         with sync_playwright() as playwright:
@@ -237,12 +298,12 @@ def main() -> int:
             expect(page.locator("#regression-position")).to_have_text("1 / 2 条退步")
             page.locator("#next-regression").click()
             expect(page.locator("#regression-position")).to_have_text("2 / 2 条退步")
-            expect(page.locator("#comparison-cases .active-regression .case-title > span")).to_have_text(
+            expect(page.locator("#comparison-cases .active-regression .case-title > span:first-child")).to_have_text(
                 "合成样本-退步-小"
             )
             page.locator("#previous-regression").click()
             expect(page.locator("#regression-position")).to_have_text("1 / 2 条退步")
-            expect(page.locator("#comparison-cases .active-regression .case-title > span")).to_have_text(
+            expect(page.locator("#comparison-cases .active-regression .case-title > span:first-child")).to_have_text(
                 "合成样本-退步-大"
             )
 
@@ -264,6 +325,9 @@ def main() -> int:
                 if status == "退步":
                     assert ids == regression_ids, ids
 
+            page.locator("#status-filter").select_option("退步")
+            expect(cards).to_have_count(2)
+            assert visible_case_ids(page) == regression_ids
             with page.expect_download() as download_info:
                 page.locator("#export-markdown").click()
             markdown_path = output / "regressions.md"
@@ -280,7 +344,12 @@ def main() -> int:
         relative = lambda path: Path(path).resolve().relative_to(ROOT).as_posix()
         summary = {
             "fixture_ids": [evaluation["id"] for evaluation in evaluations],
-            "fixture_import_statuses": [result.get("reused", False) for result in import_results],
+            "experiment_results_imported": len(import_results),
+            "experiment_results_reloaded_after_restart": True,
+            "dataset_import": {
+                **dataset_import,
+                "reloaded_after_restart": True,
+            },
             "server_restarted_with_same_storage": True,
             "comparison_counts": {
                 "total": 5,

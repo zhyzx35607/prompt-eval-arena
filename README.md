@@ -155,7 +155,7 @@ UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" PLAYWRIGHT_BROWSERS_PATH=.prompt-a
   uv run --with playwright python scripts/smoke_experiment_compare.py
 ```
 
-评分回归审查页另有一份免模型的浏览器烟测：它会导入两份合成评测、重启服务验证已保存结果，再检查退步排序与导航、缺失样本、状态筛选和 Markdown 导出。先安装 Playwright / Chromium，再运行：
+评分回归审查页另有一份免模型的浏览器烟测：它通过工作台接口导入合成 JSONL 数据集和两份关联评测，重启本地服务后用 Chromium 读取已保存的结果，检查退步优先排序、上一条和下一条切换，以及筛选后只导出退步样本的 Markdown。先安装 Playwright / Chromium，再运行：
 
 ```sh
 UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" PLAYWRIGHT_BROWSERS_PATH=.prompt-arena/playwright-browsers \
@@ -164,7 +164,7 @@ UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" PLAYWRIGHT_BROWSERS_PATH=.prompt-a
   uv run --with playwright python examples/regression_review/smoke.py
 ```
 
-成功时应报告 5 条样本（退步 2、改进 1、持平 1、无法比较 1），且模型请求数为 0。截图、Markdown 导出、服务日志和摘要保存在 `.prompt-arena/regression-review-smoke/`。
+成功时应报告 6 条样本（退步 2、改进 1、持平 1、无法比较 2），且模型请求数为 0。两条“无法比较”分别是候选有回答但缺少评分项、候选缺少该样本。截图、Markdown 导出、服务日志和摘要保存在 `.prompt-arena/regression-review-smoke/`。
 
 ## 回答变化实验
 

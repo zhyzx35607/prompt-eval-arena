@@ -4,13 +4,22 @@
   "created_at": "2025-02-14T09:00:00Z",
   "model": "offline-demo-model",
   "dataset_id": "deidentified-demo-dataset",
-  "case_count": 5,
+  "case_count": 6,
   "variants": [
     {
       "name": "基线提示词",
       "template": "合成评测示例：基线提示词。",
       "model": "offline-demo-model",
       "rows": [
+        {
+          "case_id": "合成样本-缺失评分",
+          "case": {"id": "合成样本-缺失评分", "input": "合成问题 F", "expected": "合成参考答案 F"},
+          "input": "合成问题 F",
+          "expected": "合成参考答案 F",
+          "response": "基线回答 F：内容正确。",
+          "passed": true,
+          "checks": [{"type": "内容匹配", "detail": "关键内容正确", "passed": true}]
+        },
         {
           "case_id": "合成样本-退步-大",
           "case": {"id": "合成样本-退步-大", "input": "合成问题 A", "expected": "合成参考答案 A"},

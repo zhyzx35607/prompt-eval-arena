@@ -58,8 +58,11 @@ def test_build_review_scores_and_sorts_aligned_samples_and_exports_markdown():
     assert samples["decline-small"]["score_delta"] == -50
     assert samples["improve"]["status"] == "改进"
     assert samples["tie"]["status"] == "持平"
+    assert samples["tie"]["diff"] == [{"kind": "equal", "text": "same"}]
     assert samples["baseline-only"]["status"] == "无法比较"
     assert samples["candidate-only"]["status"] == "无法比较"
+    assert samples["baseline-only"]["diff"] == []
+    assert samples["candidate-only"]["diff"] == []
     assert samples["missing-checks"]["status"] == "无法比较"
     assert samples["missing-checks"]["baseline_score"] is None
     assert samples["missing-checks"]["candidate_score"] is None
@@ -93,6 +96,22 @@ def test_errors_and_invalid_check_results_are_incomparable_not_zero_scores():
     assert all(sample["status"] == "无法比较" for sample in review["samples"])
     assert all(sample["baseline_score"] is None for sample in review["samples"])
     assert all(sample["score_delta"] is None for sample in review["samples"])
+    samples = {sample["case_id"]: sample for sample in review["samples"]}
+    assert samples["run-error"]["diff"] == []
+
+
+def test_build_review_diffs_chinese_responses_character_by_character():
+    baseline = _evaluation("base", "Base", [_row("answer", [True], "答案是四十二")])
+    candidate = _evaluation("candidate", "Candidate", [_row("answer", [True], "答案是四十三")])
+
+    review = build_review(baseline, candidate)
+
+    sample = review["samples"][0]
+    assert sample["diff"] == [
+        {"kind": "equal", "text": "答案是四十"},
+        {"kind": "removed", "text": "二"},
+        {"kind": "added", "text": "三"},
+    ]
 
 
 def test_build_review_rejects_different_datasets():

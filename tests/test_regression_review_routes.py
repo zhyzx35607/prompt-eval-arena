@@ -64,6 +64,12 @@ def test_regression_review_routes_use_saved_evaluations_and_export_filtered_mark
         assert {case["case_id"] for case in review["cases"]} == {"invoice-number", "total-due", "currency"}
         regression = next(case for case in review["cases"] if case["case_id"] == "invoice-number")
         assert regression["status"] in {"regression", "退步"}
+        assert regression["diff"] == [
+            {"kind": "added", "text": "Invoice number "},
+            {"kind": "equal", "text": "A-17"},
+        ]
+        currency = next(case for case in review["cases"] if case["case_id"] == "currency")
+        assert currency["diff"] == [{"kind": "equal", "text": "USD"}]
 
         _stop_server(server, thread)
         server, thread = _start_server(config, storage)

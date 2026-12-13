@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>Prompt Arena — 提示词评测</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/dataset-import.css">
   <script src="/app.js" defer></script>
@@ -284,6 +285,19 @@
           <a class="secondary-button export-button" id="download-evaluation-csv-link" href="#" download>↧ 导出结果 CSV</a>
         </div>
       </div>
+      <section class="panel prompt-comparison" id="prompt-comparison" aria-labelledby="prompt-comparison-title" hidden>
+        <div class="comparison-heading">
+          <div><h3 id="prompt-comparison-title">提示词版本对比</h3><p class="subtle">使用本次评测已保存的分数。变化 = 候选得分 − 基线得分，负值表示回归。</p></div>
+          <label class="checkbox-control"><input type="checkbox" id="prompt-regressions-only"> 仅看回归</label>
+        </div>
+        <div class="side-by-side-pair">
+          <label for="prompt-baseline">基线版本<select id="prompt-baseline"></select></label>
+          <button class="secondary-button" id="prompt-swap" type="button">交换版本</button>
+          <label for="prompt-candidate">候选版本<select id="prompt-candidate"></select></label>
+        </div>
+        <div class="side-by-side-summary-counts" id="prompt-comparison-summary" role="status"></div>
+        <div class="comparison-cases" id="prompt-comparison-cases"></div>
+      </section>
       <section class="panel review-notes-filter-panel" aria-labelledby="review-notes-filter-title">
         <div class="panel-title-row">
           <div><h3 id="review-notes-filter-title">样本审阅备注</h3><p>按备注状态或关键词查找样本，可直接打开对应案例。</p></div>

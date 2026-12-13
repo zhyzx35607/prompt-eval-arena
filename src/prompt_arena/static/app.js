@@ -1,5 +1,5 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { config: {}, cases: [], templates: [], evaluations: [], baselines: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, scorecard: null, scorecardDimension: '', scorecardRequest: 0, sideBySideRequest: 0, reviewNotesFilterRequest: 0, sampleReviewNoteKey: '', sampleReviewNoteRequest: 0, sampleReviewNote: null, errorBuckets: null, costReport: null, reviewQueueVariants: [], reviewQueueSaving: false, promptRevision: { evaluationId: '', revisions: [], selectedCaseIds: new Set(), activeRevisionId: '', defaultRevisionId: '' }, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', datasetSource: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
+const state = { config: {}, cases: [], templates: [], evaluations: [], baselines: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, scorecard: null, scorecardDimension: '', scorecardRequest: 0, promptComparison: null, promptComparisonRequest: 0, sideBySideRequest: 0, reviewNotesFilterRequest: 0, sampleReviewNoteKey: '', sampleReviewNoteRequest: 0, sampleReviewNote: null, errorBuckets: null, costReport: null, reviewQueueVariants: [], reviewQueueSaving: false, promptRevision: { evaluationId: '', revisions: [], selectedCaseIds: new Set(), activeRevisionId: '', defaultRevisionId: '' }, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', datasetSource: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
 const draftKey = 'prompt-arena-variants-v1';
 const conversationDraftKey = 'prompt-arena-conversation-variants-v1';
 const sweepDraftKey = 'prompt-arena-sweep-v1';
@@ -367,7 +367,7 @@ async function openEvaluation(evaluationId, caseId = '', variantName = '') {
     if (caseId && [...$('#inspect-case').options].some((option) => option.value === caseId)) {
       $('#inspect-case').value = caseId;
       renderAnswers();
-      const params = new URLSearchParams({ evaluation: result.id, ...(variantName ? { variant_name: variantName } : {}), ...(dimension ? { dimension } : {}), case_id: caseId });
+      const params = new URLSearchParams({ evaluation: result.id, ...(variantName ? { variant_name: variantName } : {}), ...(dimension ? { dimension } : {}), ...(savedParams.get('baseline') ? { baseline: savedParams.get('baseline') } : {}), ...(savedParams.get('candidate') ? { candidate: savedParams.get('candidate') } : {}), case_id: caseId });
       history.replaceState({}, '', `${location.pathname}${location.search}#${params}`);
     }
     if (state.activeBaseline && result.id !== baselineSourceEvaluationId(state.activeBaseline)) {
@@ -1294,7 +1294,7 @@ function loadSampleReviewNote(evaluationId, caseId, force = false) {
   state.sampleReviewNoteKey = key;
   const request = ++state.sampleReviewNoteRequest;
   container.innerHTML = '<section class="sample-review-note"><p class="sample-review-note-status" role="status">正在读取复盘备注…</p></section>';
-  api(`/api/review-notes/evaluations/${encodeURIComponent(evaluationId)}/${encodeURIComponent(caseId)}`)
+  api(`/api/review-notes/evaluations/${encodeURIComponent(evaluationId)}/cases/${encodeURIComponent(caseId)}`)
     .then((item) => {
       if (request !== state.sampleReviewNoteRequest || state.result?.id !== evaluationId || $('#inspect-case').value !== caseId) return;
       state.sampleReviewNote = item;
@@ -1338,7 +1338,7 @@ async function saveSampleReviewNote() {
   status.classList.remove('error-text');
   status.textContent = '正在保存…';
   try {
-    const item = await api(`/api/review-notes/evaluations/${encodeURIComponent(evaluationId)}/${encodeURIComponent(caseId)}`, {
+    const item = await api(`/api/review-notes/evaluations/${encodeURIComponent(evaluationId)}/cases/${encodeURIComponent(caseId)}`, {
       method: 'PUT',
       body: JSON.stringify({ failure_reason: failureReason, handling_note: handlingNote }),
     });
@@ -1375,7 +1375,7 @@ async function deleteSampleReviewNote() {
   status.classList.remove('error-text');
   status.textContent = '正在删除…';
   try {
-    await api(`/api/review-notes/evaluations/${encodeURIComponent(evaluationId)}/${encodeURIComponent(caseId)}`, { method: 'DELETE' });
+    await api(`/api/review-notes/evaluations/${encodeURIComponent(evaluationId)}/cases/${encodeURIComponent(caseId)}`, { method: 'DELETE' });
     if (state.result?.id !== evaluationId || $('#inspect-case').value !== caseId) return;
     state.sampleReviewNote = null;
     renderSampleReviewNote(null, '复盘备注已删除。');
@@ -1678,7 +1678,164 @@ function keepSideBySidePairDistinct(changedSelect) {
   if (alternative) otherSelect.value = alternative.value;
 }
 
+function resultUrlParams(evaluationId) {
+  const hashParams = new URLSearchParams(location.hash.replace(/^#/, ''));
+  if (hashParams.get('evaluation') === evaluationId) return hashParams;
+  const searchParams = new URLSearchParams(location.search);
+  if (searchParams.get('evaluation') === evaluationId || searchParams.get('evaluation_id') === evaluationId) return searchParams;
+  return new URLSearchParams();
+}
+
+function updatePromptComparisonUrl() {
+  const result = state.result;
+  if (!result) return;
+  const params = resultUrlParams(result.id);
+  params.set('evaluation', result.id);
+  params.set('baseline', $('#prompt-baseline').value);
+  params.set('candidate', $('#prompt-candidate').value);
+  history.replaceState({}, '', `${location.pathname}${location.search}#${params}`);
+}
+
+function setupPromptComparison(result, savedParams = new URLSearchParams()) {
+  const panel = $('#prompt-comparison');
+  const baselineSelect = $('#prompt-baseline');
+  const candidateSelect = $('#prompt-candidate');
+  const variants = (result.variants || []).filter((variant) => variant && typeof variant.name === 'string' && variant.name);
+  panel.hidden = variants.length < 2;
+  state.promptComparison = null;
+  const requestId = ++state.promptComparisonRequest;
+  if (variants.length < 2) {
+    panel.dataset.evaluationId = result.id;
+    $('#prompt-comparison-summary').replaceChildren();
+    $('#prompt-comparison-cases').replaceChildren();
+    return;
+  }
+
+  const names = variants.map((variant) => variant.name);
+  const keepPair = panel.dataset.evaluationId === result.id;
+  const previousBaseline = keepPair ? baselineSelect.value : '';
+  const previousCandidate = keepPair ? candidateSelect.value : '';
+  const requestedBaseline = savedParams.get('baseline') || previousBaseline;
+  const requestedCandidate = savedParams.get('candidate') || previousCandidate;
+  const baseline = names.includes(requestedBaseline) ? requestedBaseline : names[0];
+  const candidate = names.includes(requestedCandidate) && requestedCandidate !== baseline
+    ? requestedCandidate : names.find((name) => name !== baseline);
+  const options = variants.map((variant) => `<option value="${escapeHTML(variant.name)}">${escapeHTML(variant.name)}</option>`).join('');
+  baselineSelect.innerHTML = options;
+  candidateSelect.innerHTML = options;
+  baselineSelect.value = baseline;
+  candidateSelect.value = candidate;
+  panel.dataset.evaluationId = result.id;
+  $('#prompt-comparison-summary').innerHTML = '<p class="loading-line">正在读取已保存的评分…</p>';
+  $('#prompt-comparison-cases').replaceChildren();
+  updatePromptComparisonUrl();
+  loadPromptComparison(requestId);
+}
+
+function keepPromptComparisonPairDistinct(changedSelect) {
+  const baselineSelect = $('#prompt-baseline');
+  const candidateSelect = $('#prompt-candidate');
+  if (baselineSelect.value !== candidateSelect.value) return;
+  const otherSelect = changedSelect === baselineSelect ? candidateSelect : baselineSelect;
+  const alternative = [...otherSelect.options].find((option) => option.value !== changedSelect.value);
+  if (alternative) otherSelect.value = alternative.value;
+}
+
+async function loadPromptComparison(requestId = ++state.promptComparisonRequest) {
+  const result = state.result;
+  if (!result) return;
+  const baseline = $('#prompt-baseline').value;
+  const candidate = $('#prompt-candidate').value;
+  updatePromptComparisonUrl();
+  $('#prompt-comparison-summary').innerHTML = '<p class="loading-line">正在读取已保存的评分…</p>';
+  $('#prompt-comparison-cases').replaceChildren();
+  const query = new URLSearchParams({ baseline, candidate });
+  try {
+    const comparison = await api(`/api/evaluations/${encodeURIComponent(result.id)}/prompt-comparison?${query}`);
+    if (requestId !== state.promptComparisonRequest || state.result?.id !== result.id) return;
+    state.promptComparison = comparison;
+    renderPromptComparison(comparison);
+  } catch (error) {
+    if (requestId !== state.promptComparisonRequest || state.result?.id !== result.id) return;
+    state.promptComparison = null;
+    $('#prompt-comparison-summary').innerHTML = `<p class="prompt-comparison-error">无法读取提示词对比：${escapeHTML(error.message)}</p>`;
+    $('#prompt-comparison-cases').replaceChildren();
+  }
+}
+
+function promptComparisonStatus(status) {
+  return ({ regression: '回归', improvement: '改进', unchanged: '持平', unavailable: '不可比较' })[status] || '不可比较';
+}
+
+function promptComparisonReason(reason) {
+  return ({
+    missing_baseline: '缺少基线版本结果',
+    missing_candidate: '缺少候选版本结果',
+    snapshot_mismatch: '案例内容已变化，无法直接比较',
+    evaluation_error: '版本评测时发生错误',
+    invalid_checks: '缺少有效评分检查项',
+  })[reason] || '分数不可用';
+}
+
+function promptComparisonScore(score) {
+  return score === null || score === undefined ? '—' : `${Number(score).toFixed(1)}%`;
+}
+
+function renderPromptComparison(comparison = state.promptComparison) {
+  if (!comparison) return;
+  const summary = comparison.summary || {};
+  const total = (comparison.cases || []).length;
+  $('#prompt-comparison-summary').innerHTML = `<div class="side-by-side-summary-counts">
+    <div><strong>${Number(summary.regression || 0)}</strong><span>回归</span></div>
+    <div><strong>${Number(summary.improvement || 0)}</strong><span>改进</span></div>
+    <div><strong>${Number(summary.unchanged || 0)}</strong><span>持平</span></div>
+    <div><strong>${Number(summary.unavailable || 0)}</strong><span>不可比较</span></div>
+  </div><p class="side-by-side-summary-note">${escapeHTML(comparison.candidate || $('#prompt-candidate').value)} − ${escapeHTML(comparison.baseline || $('#prompt-baseline').value)} · 共 ${total} 个案例</p>`;
+  const regressionsOnly = $('#prompt-regressions-only').checked;
+  const cases = (comparison.cases || []).filter((item) => !regressionsOnly || item.status === 'regression');
+  if (!cases.length) {
+    $('#prompt-comparison-cases').innerHTML = `<p class="empty-inline">${regressionsOnly ? '没有发现回归案例。' : '本次评测没有可比较的案例。'}</p>`;
+    return;
+  }
+  $('#prompt-comparison-cases').innerHTML = cases.map((item) => {
+    const caseData = findCase(item.case_id);
+    const status = item.status || 'unavailable';
+    const change = item.change === null || item.change === undefined ? '—' : `${item.change > 0 ? '+' : ''}${Number(item.change).toFixed(1)} 分`;
+    const detail = status === 'unavailable'
+      ? promptComparisonReason(item.reason)
+      : `${escapeHTML(comparison.baseline || $('#prompt-baseline').value)} ${promptComparisonScore(item.baseline_score)} → ${escapeHTML(comparison.candidate || $('#prompt-candidate').value)} ${promptComparisonScore(item.candidate_score)}`;
+    return `<article class="comparison-case ${status}">
+      <div class="comparison-case-head"><strong>${escapeHTML(caseData ? caseLabel(caseData) : item.case_id)}</strong><span class="change-pill ${status}">${promptComparisonStatus(status)}</span><span class="score-change">${escapeHTML(change)}</span><button class="text-button prompt-inspect" type="button" data-case-id="${escapeHTML(item.case_id)}">查看回答</button></div>
+      <div class="change-labels">${detail}</div>
+    </article>`;
+  }).join('');
+  $('#prompt-comparison-cases').querySelectorAll('.prompt-inspect').forEach((button) => {
+    button.addEventListener('click', () => inspectPromptComparisonCase(button.dataset.caseId));
+  });
+}
+
+function inspectPromptComparisonCase(caseId) {
+  const result = state.result;
+  const candidate = $('#prompt-candidate').value;
+  if (!result || !caseId) return;
+  $('#inspect-failures').checked = false;
+  renderInspectCases();
+  if (![...$('#inspect-case').options].some((option) => option.value === caseId)) return;
+  $('#inspect-case').value = caseId;
+  renderAnswers();
+  const params = new URLSearchParams({
+    evaluation: result.id,
+    baseline: $('#prompt-baseline').value,
+    candidate,
+    variant_name: candidate,
+    case_id: caseId,
+  });
+  history.replaceState({}, '', `${location.pathname}${location.search}#${params}`);
+  $('#answer-grid').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
 function renderResult(result) {
+  const savedParams = resultUrlParams(result.id);
   const isNewRevisionEvaluation = state.promptRevision.evaluationId !== result.id;
   state.sweepResult = null;
   state.result = result;
@@ -1744,10 +1901,16 @@ function renderResult(result) {
   }
   renderLeaderboard(result);
   renderInspectCases();
+  setupPromptComparison(result, savedParams);
   renderPromptRevisionCases();
   loadPromptRevisions(result.id);
   $('#conversation-results').hidden = true;
-  history.replaceState({}, '', `${location.pathname}${location.search}#evaluation=${encodeURIComponent(result.id)}`);
+  const hashParams = new URLSearchParams({ evaluation: result.id });
+  ['baseline', 'candidate', 'variant_name', 'case_id', 'dimension'].forEach((key) => {
+    const value = savedParams.get(key);
+    if (value) hashParams.set(key, value);
+  });
+  history.replaceState({}, '', `${location.pathname}${location.search}#${hashParams}`);
   $('#results-section').hidden = false;
   $('#empty-results').hidden = true;
   loadReviewNotesFilter(result.id);
@@ -2828,6 +2991,21 @@ $('#blind-comparison').addEventListener('change', () => {
 $('#blind-results-criterion').addEventListener('change', () => renderBlindResults(state.blindSession));
 $('#inspect-failures').addEventListener('change', renderInspectCases);
 $('#inspect-case').addEventListener('change', renderAnswers);
+$('#prompt-baseline').addEventListener('change', (event) => {
+  keepPromptComparisonPairDistinct(event.currentTarget);
+  loadPromptComparison();
+});
+$('#prompt-candidate').addEventListener('change', (event) => {
+  keepPromptComparisonPairDistinct(event.currentTarget);
+  loadPromptComparison();
+});
+$('#prompt-swap').addEventListener('click', () => {
+  const baseline = $('#prompt-baseline').value;
+  $('#prompt-baseline').value = $('#prompt-candidate').value;
+  $('#prompt-candidate').value = baseline;
+  loadPromptComparison();
+});
+$('#prompt-regressions-only').addEventListener('change', () => renderPromptComparison());
 $('#review-notes-filter-apply').addEventListener('click', () => loadReviewNotesFilter());
 $('#review-notes-filter-reset').addEventListener('click', () => {
   $('#review-notes-filter-has-note').value = '';

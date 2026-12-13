@@ -6,6 +6,8 @@ import json
 import re
 from typing import Any
 
+from prompt_eval_arena.experiment_compare import _text_diff
+
 
 STATUSES = ("改进", "退步", "持平", "无法比较")
 _ALL_STATUSES = {"all", "全部"}
@@ -193,6 +195,11 @@ def _review_sample(
         baseline.get("reference") if baseline else None,
         candidate.get("reference") if candidate else None,
     )
+    diff = []
+    if baseline is not None and candidate is not None and not baseline["error"] and not candidate["error"]:
+        baseline_response = baseline["response"] if isinstance(baseline["response"], str) else str(baseline["response"])
+        candidate_response = candidate["response"] if isinstance(candidate["response"], str) else str(candidate["response"])
+        diff = _text_diff(baseline_response, candidate_response)
     return {
         "case_id": case_id,
         "sample_id": case_id,
@@ -206,6 +213,7 @@ def _review_sample(
         "expected": reference,
         "baseline": baseline,
         "candidate": candidate,
+        "diff": diff,
     }
 
 

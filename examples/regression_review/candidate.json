@@ -1,0 +1,65 @@
+{
+  "id": "6f1f08ba-4158-4d1d-9fbf-ea3e2a032102",
+  "name": "脱敏候选评测",
+  "created_at": "2025-02-15T09:00:00Z",
+  "model": "offline-demo-model",
+  "dataset_id": "deidentified-demo-dataset",
+  "case_count": 4,
+  "variants": [
+    {
+      "name": "候选提示词",
+      "template": "合成评测示例：候选提示词。",
+      "model": "offline-demo-model",
+      "rows": [
+        {
+          "case_id": "合成样本-退步-大",
+          "case": {"id": "合成样本-退步-大", "input": "合成问题 A", "expected": "合成参考答案 A"},
+          "input": "合成问题 A",
+          "expected": "合成参考答案 A",
+          "response": "候选回答 A：未通过任何检查项。",
+          "passed": false,
+          "checks": [
+            {"type": "内容匹配", "detail": "关键内容待改进", "passed": false},
+            {"type": "格式检查", "detail": "输出格式待改进", "passed": false}
+          ]
+        },
+        {
+          "case_id": "合成样本-退步-小",
+          "case": {"id": "合成样本-退步-小", "input": "合成问题 B", "expected": "合成参考答案 B"},
+          "input": "合成问题 B",
+          "expected": "合成参考答案 B",
+          "response": "候选回答 B：只符合一个检查项。",
+          "passed": false,
+          "checks": [
+            {"type": "内容匹配", "detail": "关键内容正确", "passed": true},
+            {"type": "格式检查", "detail": "输出格式待改进", "passed": false}
+          ]
+        },
+        {
+          "case_id": "合成样本-改进",
+          "case": {"id": "合成样本-改进", "input": "合成问题 C", "expected": "合成参考答案 C"},
+          "input": "合成问题 C",
+          "expected": "合成参考答案 C",
+          "response": "候选回答 C：符合两个检查项。",
+          "passed": true,
+          "checks": [
+            {"type": "内容匹配", "detail": "关键内容正确", "passed": true},
+            {"type": "格式检查", "detail": "输出格式正确", "passed": true}
+          ]
+        },
+        {
+          "case_id": "合成样本-持平",
+          "case": {"id": "合成样本-持平", "input": "合成问题 D", "expected": "合成参考答案 D"},
+          "input": "合成问题 D",
+          "expected": "合成参考答案 D",
+          "response": "候选回答 D：符合一个检查项。",
+          "passed": false,
+          "checks": [
+            {"type": "内容匹配", "detail": "关键内容正确", "passed": true},
+            {"type": "格式检查", "detail": "输出格式待改进", "passed": false}
+          ]
+        }
+      ]
+    }
+  ]
+}

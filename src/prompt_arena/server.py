@@ -56,6 +56,7 @@ from prompt_eval_arena.multiturn_cases import (
 from prompt_eval_arena.prompt_revision import PromptRevisionStore
 from prompt_eval_arena.regression_report import build_report as build_regression_report
 from prompt_eval_arena.regression_report import render_csv as render_regression_csv
+from prompt_eval_arena.regression_review import build_review, export_markdown
 from prompt_eval_arena.review_queue import ReviewQueueStore
 from prompt_eval_arena.review_notes import ReviewNotesStore
 from prompt_eval_arena.review_board import ReviewBoardStore
@@ -1196,6 +1197,73 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                         self._json(200, filter_experiment_comparison(comparison, filter_by))
                 except (ValueError, KeyError, TypeError) as error:
                     self._json(400, {"error": str(error)})
+            elif path == "/api/regression-review/evaluations":
+                summaries = []
+                for evaluation in runner.list_saved_evaluations():
+                    variants = evaluation.get("variants", [])
+                    if not isinstance(variants, list) or not variants:
+                        continue
+                    summaries.append({
+                        "id": evaluation.get("id"),
+                        "name": evaluation.get("name") or evaluation.get("model") or evaluation.get("id", ""),
+                        "created_at": evaluation.get("created_at", ""),
+                        "dataset_id": evaluation.get("dataset_id"),
+                        "case_count": evaluation.get("case_count", 0),
+                        "variants": [
+                            {
+                                "name": variant.get("name", ""),
+                                "model": variant.get("model", evaluation.get("model", "")),
+                            }
+                            for variant in variants if isinstance(variant, dict)
+                        ],
+                    })
+                self._json(200, summaries)
+            elif path in {"/api/regression-review", "/api/regression-review/export.md"}:
+                query = parse_qs(parsed.query, keep_blank_values=True)
+                baseline_id = query.get("baseline_id", [""])[-1]
+                candidate_id = query.get("candidate_id", [""])[-1]
+                if not baseline_id or not candidate_id:
+                    self._json(400, {"error": "请提供基线和候选评测编号"})
+                    return
+                baseline = runner.get_evaluation(baseline_id)
+                candidate = runner.get_evaluation(candidate_id)
+                if baseline is None or candidate is None:
+                    self._json(404, {"error": "找不到基线或候选评测"})
+                    return
+                baseline_variant = query.get("baseline_variant", [None])[-1] or None
+                candidate_variant = query.get("candidate_variant", [None])[-1] or None
+                try:
+                    review = build_review(baseline, candidate, baseline_variant, candidate_variant)
+                    if path.endswith("/export.md"):
+                        status_filter = query.get("status", ["退步"])[-1]
+                        markdown = export_markdown(review, status_filter)
+                        filename = f"regression-review-{baseline_id}-{candidate_id}.md"
+                        self._send(200, markdown.encode("utf-8"), "text/markdown; charset=utf-8", filename)
+                    else:
+                        counts = review["summary"]["counts"]
+                        status_aliases = {
+                            "改进": "improvement",
+                            "退步": "regression",
+                            "持平": "unchanged",
+                            "无法比较": "incomparable",
+                        }
+                        review["counts"] = {
+                            "regressions": counts["退步"],
+                            "improvements": counts["改进"],
+                            "unchanged": counts["持平"],
+                            "incomparable": counts["无法比较"],
+                        }
+                        review["cases"] = [
+                            {
+                                **sample,
+                                "status": status_aliases[sample["status"]],
+                                "is_regression": sample["status"] == "退步",
+                            }
+                            for sample in review["samples"]
+                        ]
+                        self._json(200, review)
+                except (ValueError, KeyError, TypeError, StopIteration) as error:
+                    self._json(400, {"error": str(error) or "请选择有效的提示词版本"})
             elif path == "/api/regression-report/evaluations":
                 summaries = []
                 for evaluation in runner.list_saved_evaluations():

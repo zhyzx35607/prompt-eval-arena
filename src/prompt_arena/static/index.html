@@ -14,7 +14,7 @@
 <body>
   <header class="topbar">
     <a class="brand" href="/" aria-label="Prompt Arena 首页"><span class="brand-mark">P</span><span>prompt arena</span></a>
-    <div class="top-meta"><span class="live-dot"></span><span id="provider-label">正在连接评测服务…</span><span class="top-divider"></span><nav class="workflow-nav" aria-label="评测模式"><button class="mode-button active" id="show-shootouts" type="button">提示词评测</button><button class="mode-button" id="show-sweeps" type="button">措辞组合</button><button class="mode-button" id="show-conversations" type="button">多轮对话</button></nav><a href="#dataset-import">导入数据集</a><a href="/answer-variation.html">回答变化</a><a href="/model-value-map.html">模型选型</a><a href="/review-board.html">并排审阅</a><a href="/side-by-side-review">逐样本 A/B</a><a href="/judge-calibration.html">评分校准</a><a href="/regression-report.html">版本对比</a><a href="/blind-review">答案盲评</a><a href="/blind-preference">盲评偏好</a><a href="/failure-workbench.html">失败复盘</a><a href="#budget-picker">预算筛选</a></div>
+    <div class="top-meta"><span class="live-dot"></span><span id="provider-label">正在连接评测服务…</span><span class="top-divider"></span><nav class="workflow-nav" aria-label="评测模式"><button class="mode-button active" id="show-shootouts" type="button">提示词评测</button><button class="mode-button" id="show-sweeps" type="button">措辞组合</button><button class="mode-button" id="show-conversations" type="button">多轮对话</button></nav><a href="#dataset-import">导入数据集</a><a href="/answer-variation.html">回答变化</a><a href="/model-value-map.html">模型选型</a><a href="/review-board.html">并排审阅</a><a href="/side-by-side-review">逐样本 A/B</a><a href="/judge-calibration.html">评分校准</a><a href="/regression-report.html">版本对比</a><a href="/regression-review.html">回归审查</a><a href="/blind-review">答案盲评</a><a href="/blind-preference">盲评偏好</a><a href="/failure-workbench.html">失败复盘</a><a href="#budget-picker">预算筛选</a></div>
   </header>
 
   <main>
@@ -82,6 +82,7 @@
             <button class="text-button" id="load-evaluation" type="button">打开</button>
             <button class="text-button" id="blind-saved-evaluation" type="button" title="无需先打开评测即可对比匿名答案">匿名答案盲评</button>
             <a class="text-button" id="blind-review-saved" href="/blind-review" hidden>发起答案盲评</a>
+            <a class="text-button" id="regression-review-saved" href="/regression-review.html" hidden>回归审查</a>
           </div>
           <div class="saved-runs baseline-controls" id="baseline-controls" hidden>
             <label for="saved-baseline">基准</label>
@@ -261,6 +262,7 @@
         <div class="result-actions">
           <a class="secondary-button" id="model-value-map-link" href="/model-value-map.html">质量、耗时与费用</a>
           <a class="secondary-button" id="review-board-link" href="/review-board.html">并排审阅样本</a>
+          <a class="secondary-button" id="regression-review-link" href="/regression-review.html">发起回归审查</a>
           <a class="secondary-button" id="side-by-side-review-link" href="/side-by-side-review" hidden>逐样本 A/B 审阅</a>
           <a class="secondary-button" id="blind-review-button" href="/blind-review" hidden>从本次评测发起盲评</a>
           <button class="secondary-button" id="blind-judge-button" type="button" hidden>盲审答案</button>

@@ -51,11 +51,15 @@ uv run prompt-arena serve --config examples/ollama.yaml
 
 也可以从“已保存评测”重新打开结果继续比较。此功能读取同一次评测中已经保存的回答和自动评分，不会再次调用模型或改写评测记录；它与需要分别运行两次实验的“实验对比”不同。
 
-下面的浏览器烟测使用仓库附带的脱敏评测 JSON（`examples/blind_judging/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641.json`，含两版提示词结果和三条发票样本）检查评分变化、回归筛选、样本详情跳转及原评测保留情况。它不需要外部模型服务，也不会现场调用模型。运行环境需安装项目依赖及 Playwright，并提供可用的 Chromium；烟测会复用现有浏览器，不会下载浏览器：
+下面的浏览器烟测使用仓库附带的脱敏演示评测 JSON（`examples/blind_judging/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641.json`，含两版提示词结果和三条虚构发票样本）检查评分变化、回归筛选、样本详情跳转及原评测保留情况。脚本会启动真实应用 HTTP 服务，调用实际评测导入和查询路由，再用 Chromium 打开实际工作台页面；没有 mock 路由或模拟比较实现。此流程不需要外部模型服务，也不会现场调用模型。先安装项目依赖和 Chromium：
 
 ```sh
-python scripts/smoke_prompt_comparison.py
+uv sync
+uv run --with playwright python -m playwright install chromium
+uv run --with playwright python scripts/smoke_prompt_comparison.py
 ```
+
+烟测成功时会打印 JSON 摘要，其中逐条列出基线 / 候选得分和变化量，并验证三条样本使用相同编号、退步样本可跳转到失败评分项，以及刷新后原评测历史和文件字节均未改变。CI 使用同一烟测命令：`uv run --with playwright python scripts/smoke_prompt_comparison.py`。
 
 ## 逐条比较两个提示词的真实回答
 

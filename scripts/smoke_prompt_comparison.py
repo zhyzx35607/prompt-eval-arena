@@ -26,6 +26,11 @@ def main() -> int:
 
     evaluation = json.loads(EVALUATION_PATH.read_text(encoding="utf-8"))
     baseline_name, candidate_name = [variant["name"] for variant in evaluation["variants"]]
+    case_ids_by_variant = [
+        [row["case_id"] for row in variant["rows"]]
+        for variant in evaluation["variants"]
+    ]
+    assert case_ids_by_variant[0] == case_ids_by_variant[1], case_ids_by_variant
     expected_case_id = "invoice-example-3"
     page_errors = []
     console_errors = []
@@ -89,8 +94,45 @@ def main() -> int:
                     comparison_response = page.request.get(comparison_url)
                     assert comparison_response.ok, comparison_response.text()
                     comparison = comparison_response.json()
-                    assert comparison["summary"]["regression"] == 1, comparison["summary"]
-                    assert comparison["summary"]["unchanged"] == 2, comparison["summary"]
+                    assert comparison["summary"] == {
+                        "regression": 1,
+                        "improvement": 0,
+                        "unchanged": 2,
+                        "unavailable": 0,
+                    }, comparison["summary"]
+                    score_changes = [
+                        {
+                            "case_id": case["case_id"],
+                            "baseline_score": case["baseline_score"],
+                            "candidate_score": case["candidate_score"],
+                            "change": case["change"],
+                            "status": case["status"],
+                        }
+                        for case in comparison["cases"]
+                    ]
+                    assert score_changes == [
+                        {
+                            "case_id": "invoice-example-1",
+                            "baseline_score": 100.0,
+                            "candidate_score": 100.0,
+                            "change": 0.0,
+                            "status": "unchanged",
+                        },
+                        {
+                            "case_id": "invoice-example-2",
+                            "baseline_score": 100.0,
+                            "candidate_score": 100.0,
+                            "change": 0.0,
+                            "status": "unchanged",
+                        },
+                        {
+                            "case_id": expected_case_id,
+                            "baseline_score": 100.0,
+                            "candidate_score": 80.0,
+                            "change": -20.0,
+                            "status": "regression",
+                        },
+                    ], score_changes
                     regressions = [case for case in comparison["cases"] if case["change"] < 0]
                     assert [case["case_id"] for case in regressions] == [expected_case_id], regressions
 
@@ -159,11 +201,17 @@ def main() -> int:
                     result = {
                         "result": "通过",
                         "evaluation_id": evaluation["id"],
+                        "application_entry": "真实 Web 服务路由与 Chromium 页面",
+                        "sample_file": EVALUATION_PATH.relative_to(ROOT).as_posix(),
+                        "aligned_case_ids": case_ids_by_variant[0],
                         "variants": [baseline_name, candidate_name],
+                        "score_changes": score_changes,
+                        "summary": comparison["summary"],
                         "matched_cases": len(comparison["cases"]),
                         "regressions": [case["case_id"] for case in regressions],
                         "regression_detail": "已打开并检查失败评分项",
                         "history_after_reload": "已保留且评测文件未变更",
+                        "model_calls": 0,
                         "page_errors": page_errors,
                         "console_errors": console_errors,
                         "http_5xx": http_errors,

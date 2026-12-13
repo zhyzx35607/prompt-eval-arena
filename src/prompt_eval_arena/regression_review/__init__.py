@@ -95,9 +95,14 @@ def filter_review(review: dict[str, Any], status: str = "退步") -> dict[str, A
     return result
 
 
-def export_markdown(review: dict[str, Any], status: str = "退步") -> str:
+def export_markdown(
+    review: dict[str, Any],
+    status: str = "退步",
+    review_notes: dict[tuple[str, str], dict[str, Any] | None] | None = None,
+) -> str:
     """Export run metadata, context, scores, and both responses as Markdown."""
     filtered = filter_review(review, status)
+    review_notes = review_notes or {}
     baseline = review.get("baseline") or {}
     candidate = review.get("candidate") or {}
     summary = review.get("summary") or {}
@@ -120,7 +125,7 @@ def export_markdown(review: dict[str, Any], status: str = "退步") -> str:
     ]
 
     for sample in filtered["samples"]:
-        lines.extend(_sample_markdown(sample))
+        lines.extend(_sample_markdown(sample, review_notes))
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -274,7 +279,10 @@ def _run_markdown(label: str, run: dict[str, Any]) -> str:
     return f"{label}：**{name}**（运行 ID：`{identifier}`；版本：{variant}；模型：{model}）"
 
 
-def _sample_markdown(sample: dict[str, Any]) -> list[str]:
+def _sample_markdown(
+    sample: dict[str, Any],
+    review_notes: dict[tuple[str, str], dict[str, Any] | None],
+) -> list[str]:
     lines = [
         f"## {sample.get('status', '无法比较')} · {_markdown_value(sample.get('sample_id', sample.get('case_id')))}",
         "",
@@ -283,13 +291,17 @@ def _sample_markdown(sample: dict[str, Any]) -> list[str]:
         f"- 参考 / 期望：{_markdown_value(sample.get('reference', sample.get('expected')))}",
         "",
     ]
-    lines.extend(_side_markdown("基线", sample.get("baseline")))
-    lines.extend(_side_markdown("候选", sample.get("candidate")))
+    lines.extend(_side_markdown("基线", sample.get("baseline"), review_notes))
+    lines.extend(_side_markdown("候选", sample.get("candidate"), review_notes))
     lines.append("")
     return lines
 
 
-def _side_markdown(label: str, side: dict[str, Any] | None) -> list[str]:
+def _side_markdown(
+    label: str,
+    side: dict[str, Any] | None,
+    review_notes: dict[tuple[str, str], dict[str, Any] | None],
+) -> list[str]:
     if side is None:
         return [f"### {label}", "", "（此运行中缺少该样本）", ""]
     heading = (
@@ -297,15 +309,29 @@ def _side_markdown(label: str, side: dict[str, Any] | None) -> list[str]:
         f"（运行 ID：`{_markdown_value(side.get('evaluation_id'))}`；"
         f"版本：{_markdown_value(side.get('variant_name'))}）"
     )
-    return [
+    lines = [
         heading,
         "",
         f"分数：{_markdown_value(side.get('score'))}",
         "回答：",
         _code_block(_markdown_value(side.get("response"))),
         *([f"运行错误：{_markdown_value(side.get('error'))}"] if side.get("error") else []),
-        "",
     ]
+    evaluation_id = side.get("evaluation_id")
+    sample_id = side.get("sample_id")
+    note = review_notes.get((evaluation_id, sample_id)) if isinstance(evaluation_id, str) and isinstance(sample_id, str) else None
+    if isinstance(note, dict):
+        failure_reason = note.get("failure_reason", "")
+        handling_note = note.get("handling_note", note.get("note", ""))
+        if failure_reason or handling_note:
+            lines.extend([
+                "",
+                "审阅备注：",
+                f"失败原因：{_markdown_value(failure_reason) if failure_reason else '（无）'}",
+                f"处理备注：{_markdown_value(handling_note) if handling_note else '（无）'}",
+            ])
+    lines.append("")
+    return lines
 
 
 def _markdown_value(value: Any) -> str:

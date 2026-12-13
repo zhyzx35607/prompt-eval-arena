@@ -56,7 +56,7 @@ from prompt_eval_arena.multiturn_cases import (
 from prompt_eval_arena.prompt_revision import PromptRevisionStore
 from prompt_eval_arena.regression_report import build_report as build_regression_report
 from prompt_eval_arena.regression_report import render_csv as render_regression_csv
-from prompt_eval_arena.regression_review import build_review, export_markdown
+from prompt_eval_arena.regression_review import build_review, export_markdown, filter_review
 from prompt_eval_arena.review_queue import ReviewQueueStore
 from prompt_eval_arena.review_notes import ReviewNotesStore
 from prompt_eval_arena.review_board import ReviewBoardStore
@@ -917,6 +917,8 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                         "evaluation_id": evaluation_id,
                         "case_id": case_id,
                         "note": "",
+                        "failure_reason": "",
+                        "handling_note": "",
                         "created_at": None,
                         "updated_at": None,
                     }
@@ -1236,7 +1238,21 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     review = build_review(baseline, candidate, baseline_variant, candidate_variant)
                     if path.endswith("/export.md"):
                         status_filter = query.get("status", ["退步"])[-1]
-                        markdown = export_markdown(review, status_filter)
+                        export_samples = filter_review(review, status_filter)["samples"]
+                        saved_notes = {}
+                        for sample in export_samples:
+                            for side_name in ("baseline", "candidate"):
+                                side = sample.get(side_name)
+                                if not isinstance(side, dict):
+                                    continue
+                                evaluation_id = side.get("evaluation_id")
+                                case_id = side.get("sample_id")
+                                if not isinstance(evaluation_id, str) or not isinstance(case_id, str):
+                                    continue
+                                note_key = (evaluation_id, case_id)
+                                if note_key not in saved_notes:
+                                    saved_notes[note_key] = review_notes.get(evaluation_id, case_id)
+                        markdown = export_markdown(review, status_filter, saved_notes)
                         filename = f"regression-review-{baseline_id}-{candidate_id}.md"
                         self._send(200, markdown.encode("utf-8"), "text/markdown; charset=utf-8", filename)
                     else:
@@ -2318,7 +2334,15 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
                     if not isinstance(payload, dict):
                         raise ValueError("审阅备注内容必须是 JSON 对象")
-                    item = review_notes.save(evaluation_id, case_id, payload.get("note"))
+                    if "failure_reason" in payload or "handling_note" in payload:
+                        item = review_notes.save(
+                            evaluation_id,
+                            case_id,
+                            failure_reason=payload.get("failure_reason"),
+                            handling_note=payload.get("handling_note"),
+                        )
+                    else:
+                        item = review_notes.save(evaluation_id, case_id, payload.get("note"))
                     self._json(200, item)
                 except json.JSONDecodeError:
                     self._json(400, {"error": "JSON 格式有误，请检查请求内容"})

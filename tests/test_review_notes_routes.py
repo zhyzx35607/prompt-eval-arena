@@ -117,6 +117,8 @@ def test_review_notes_api_validates_notes_and_handles_missing_notes(tmp_path):
             "evaluation_id": evaluation_id,
             "case_id": "case-one",
             "note": "",
+            "failure_reason": "",
+            "handling_note": "",
             "created_at": None,
             "updated_at": None,
         }

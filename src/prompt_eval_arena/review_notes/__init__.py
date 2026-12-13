@@ -28,13 +28,13 @@ class ReviewNotesStore:
         self._validate_case_id(case_id)
         with self._lock:
             item = self._find(self._read(), evaluation_id, case_id)
-            return item.copy() if item else None
+            return self._public_item(item) if item else None
 
     def list_for_evaluation(self, evaluation_id: str) -> list[dict[str, Any]]:
         self._validate_evaluation_id(evaluation_id)
         with self._lock:
             return [
-                item.copy() for item in self._read()
+                self._public_item(item) for item in self._read()
                 if item["evaluation_id"] == evaluation_id
             ]
 
@@ -64,28 +64,50 @@ class ReviewNotesStore:
                     continue
                 seen.add(case_id)
                 saved_item = by_case_id.get(case_id)
-                note = saved_item["note"] if saved_item else ""
+                public_item = self._public_item(saved_item) if saved_item else None
+                note = public_item["note"] if public_item else ""
                 if has_note is not None and bool(note) != has_note:
                     continue
                 if normalized_keyword and normalized_keyword not in note.casefold():
                     continue
-                results.append(saved_item.copy() if saved_item else {
+                results.append(public_item if public_item else {
                     "evaluation_id": evaluation_id,
                     "case_id": case_id,
                     "note": "",
+                    "failure_reason": "",
+                    "handling_note": "",
                     "created_at": None,
                     "updated_at": None,
                 })
             return results
 
-    def save(self, evaluation_id: str, case_id: str, note: str) -> dict[str, Any]:
+    def save(
+        self,
+        evaluation_id: str,
+        case_id: str,
+        note: str | None = None,
+        *,
+        failure_reason: str | None = None,
+        handling_note: str | None = None,
+    ) -> dict[str, Any]:
         self._validate_evaluation_id(evaluation_id)
         self._validate_case_id(case_id)
-        if not isinstance(note, str) or not note.strip():
-            raise ValueError("审阅备注不能为空，请填写内容或删除备注")
-        note = note.strip()
-        if len(note) > _MAX_NOTE_LENGTH:
-            raise ValueError(f"审阅备注不能超过 {_MAX_NOTE_LENGTH} 个字符")
+        if failure_reason is None and handling_note is None:
+            if not isinstance(note, str) or not note.strip():
+                raise ValueError("审阅备注不能为空，请填写内容或删除备注")
+            note = note.strip()
+            if len(note) > _MAX_NOTE_LENGTH:
+                raise ValueError(f"审阅备注不能超过 {_MAX_NOTE_LENGTH} 个字符")
+            failure_reason = ""
+            handling_note = note
+        else:
+            failure_reason = self._normalize_field(failure_reason, "失败原因")
+            handling_note = self._normalize_field(handling_note, "处理备注")
+            note = "\n".join(value for value in (failure_reason, handling_note) if value)
+            if not note:
+                raise ValueError("审阅备注不能为空，请填写内容或删除备注")
+            if len(note) > _MAX_NOTE_LENGTH:
+                raise ValueError(f"审阅备注不能超过 {_MAX_NOTE_LENGTH} 个字符")
 
         with self._lock:
             items = self._read()
@@ -95,6 +117,8 @@ class ReviewNotesStore:
                 "evaluation_id": evaluation_id,
                 "case_id": case_id,
                 "note": note,
+                "failure_reason": failure_reason,
+                "handling_note": handling_note,
                 "created_at": existing["created_at"] if existing else now,
                 "updated_at": now,
             }
@@ -103,7 +127,7 @@ class ReviewNotesStore:
             else:
                 items.append(item)
             self._write(items)
-            return item.copy()
+            return self._public_item(item)
 
     def delete(self, evaluation_id: str, case_id: str) -> bool:
         self._validate_evaluation_id(evaluation_id)
@@ -124,6 +148,24 @@ class ReviewNotesStore:
              if item["evaluation_id"] == evaluation_id and item["case_id"] == case_id),
             None,
         )
+
+    @staticmethod
+    def _normalize_field(value: str | None, label: str) -> str:
+        if value is None:
+            return ""
+        if not isinstance(value, str):
+            raise ValueError(f"{label}必须是文本")
+        return value.strip()
+
+    @staticmethod
+    def _public_item(item: dict[str, Any]) -> dict[str, Any]:
+        public_item = item.copy()
+        public_item.setdefault("failure_reason", "")
+        public_item.setdefault("handling_note", item.get("note", ""))
+        public_item.setdefault("note", "\n".join(
+            value for value in (public_item["failure_reason"], public_item["handling_note"]) if value
+        ))
+        return public_item
 
     @staticmethod
     def _validate_evaluation_id(evaluation_id: str) -> None:
@@ -153,6 +195,8 @@ class ReviewNotesStore:
                 or not item["case_id"].strip()
                 or not isinstance(item.get("note"), str)
                 or not item["note"].strip()
+                or ("failure_reason" in item and not isinstance(item["failure_reason"], str))
+                or ("handling_note" in item and not isinstance(item["handling_note"], str))
                 or not isinstance(item.get("created_at"), str)
                 or not isinstance(item.get("updated_at"), str)
             ):

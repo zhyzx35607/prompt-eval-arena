@@ -35,9 +35,13 @@ const statusClasses = {
   持平: "unchanged",
   无法比较: "incomparable",
 };
+const MAX_NOTE_LENGTH = 4000;
 let evaluations = [];
 let currentReview = null;
 let regressionIndex = -1;
+let caseNotes = new Map();
+let noteDrafts = new Map();
+let noteLoadErrors = new Map();
 
 function displayValue(value) {
   if (value == null || value === "") return "（无）";
@@ -74,6 +78,41 @@ async function getJSON(url) {
   }
   if (!response.ok) throw new Error(value.error || `请求失败（${response.status}）`);
   return value;
+}
+
+async function sendJSON(url, options) {
+  const response = await fetch(url, options);
+  let value;
+  try {
+    value = await response.json();
+  } catch {
+    value = {};
+  }
+  if (!response.ok) throw new Error(value.error || `请求失败（${response.status}）`);
+  return value;
+}
+
+function noteKey(evaluationId, caseId) {
+  return JSON.stringify([evaluationId, caseId]);
+}
+
+function noteFields(note) {
+  return {
+    failureReason: typeof note?.failure_reason === "string" ? note.failure_reason : "",
+    handlingNote: typeof note?.handling_note === "string"
+      ? note.handling_note
+      : typeof note?.note === "string" ? note.note : "",
+  };
+}
+
+function hasNote(fields) {
+  return Boolean(fields.failureReason.trim() || fields.handlingNote.trim());
+}
+
+function noteLength(fields) {
+  const failureReason = fields.failureReason.trim();
+  const handlingNote = fields.handlingNote.trim();
+  return failureReason.length + handlingNote.length + (failureReason && handlingNote ? 1 : 0);
 }
 
 function selectedEvaluation(side) {
@@ -125,6 +164,9 @@ function updateCompareButton() {
 function clearReview() {
   currentReview = null;
   regressionIndex = -1;
+  caseNotes = new Map();
+  noteDrafts = new Map();
+  noteLoadErrors = new Map();
   elements.result.hidden = true;
   elements.error.hidden = true;
   elements.export.href = "#";
@@ -257,8 +299,176 @@ function renderCase(sample, index) {
   const answers = document.createElement("div");
   answers.className = "answers";
   answers.append(renderAnswer("基线回答", sample.baseline), renderAnswer("候选回答", sample.candidate));
-  card.append(header, context, answers);
+  card.append(header, context, answers, renderCaseNote(sample, index));
   return card;
+}
+
+function noteOwner(sample) {
+  const side = sample.candidate ? "candidate" : sample.baseline ? "baseline" : "";
+  const evaluationId = side ? currentReview?.[side]?.id : "";
+  const caseId = sample.case_id || sample.sample_id;
+  return evaluationId && caseId ? { evaluationId, caseId } : null;
+}
+
+function renderCaseNote(sample, index) {
+  const section = document.createElement("section");
+  section.className = "case-note";
+  const heading = document.createElement("div");
+  heading.className = "case-note-heading";
+  const title = document.createElement("h4");
+  title.textContent = "失败原因与处理备注";
+  heading.append(title);
+
+  const owner = noteOwner(sample);
+  const key = owner ? noteKey(owner.evaluationId, owner.caseId) : "";
+  let saved = key ? caseNotes.get(key) : null;
+  const savedFields = noteFields(saved);
+  const fields = key && noteDrafts.has(key) ? noteDrafts.get(key) : savedFields;
+  const controls = document.createElement("div");
+  controls.className = "case-note-fields";
+
+  const failureLabel = document.createElement("label");
+  const failureId = `failure-reason-${index}`;
+  failureLabel.htmlFor = failureId;
+  failureLabel.textContent = "失败原因";
+  const failureInput = document.createElement("textarea");
+  failureInput.id = failureId;
+  failureInput.rows = 2;
+  failureInput.maxLength = MAX_NOTE_LENGTH;
+  failureInput.placeholder = "说明候选回答退步或失败的原因";
+  failureInput.value = fields.failureReason;
+
+  const handlingLabel = document.createElement("label");
+  const handlingId = `handling-note-${index}`;
+  handlingLabel.htmlFor = handlingId;
+  handlingLabel.textContent = "处理备注";
+  const handlingInput = document.createElement("textarea");
+  handlingInput.id = handlingId;
+  handlingInput.rows = 2;
+  handlingInput.maxLength = MAX_NOTE_LENGTH;
+  handlingInput.placeholder = "记录处理方式、修复方案或后续动作";
+  handlingInput.value = fields.handlingNote;
+
+  controls.append(failureLabel, failureInput, handlingLabel, handlingInput);
+  const actions = document.createElement("div");
+  actions.className = "case-note-actions";
+  const status = document.createElement("p");
+  status.className = "case-note-status";
+  status.setAttribute("role", "status");
+  status.setAttribute("aria-live", "polite");
+  const saveButton = document.createElement("button");
+  saveButton.className = "primary";
+  saveButton.type = "button";
+  saveButton.textContent = "保存备注";
+  const deleteButton = document.createElement("button");
+  deleteButton.className = "secondary case-note-delete";
+  deleteButton.type = "button";
+  deleteButton.textContent = "删除备注";
+  actions.append(status, saveButton, deleteButton);
+  section.append(heading, controls, actions);
+
+  if (!owner) {
+    failureInput.disabled = true;
+    handlingInput.disabled = true;
+    saveButton.disabled = true;
+    deleteButton.disabled = true;
+    status.textContent = "当前样本不属于可保存的评测。";
+    return section;
+  }
+
+  const updateControls = (message = "") => {
+    const draft = { failureReason: failureInput.value, handlingNote: handlingInput.value };
+    const dirty = draft.failureReason !== savedFields.failureReason || draft.handlingNote !== savedFields.handlingNote;
+    const saving = section.dataset.saving === "true";
+    const tooLong = noteLength(draft) > MAX_NOTE_LENGTH;
+    failureInput.disabled = saving;
+    handlingInput.disabled = saving;
+    saveButton.disabled = saving || tooLong || !hasNote(draft) || !dirty;
+    deleteButton.disabled = saving || !saved?.note;
+    if (message) {
+      status.textContent = message;
+    } else if (tooLong) {
+      status.textContent = "失败原因与处理记录合计不能超过 4000 字。";
+    } else if (noteLoadErrors.has(owner.evaluationId)) {
+      status.textContent = `读取已有备注失败：${noteLoadErrors.get(owner.evaluationId)}`;
+    } else if (dirty) {
+      status.textContent = "有未保存的修改。";
+    } else if (saved?.note) {
+      status.textContent = saved.updated_at
+        ? `已保存：${new Date(saved.updated_at).toLocaleString("zh-CN")}`
+        : "已保存。";
+    } else {
+      status.textContent = "尚无已保存备注。";
+    }
+  };
+
+  const updateDraft = () => {
+    noteDrafts.set(key, { failureReason: failureInput.value, handlingNote: handlingInput.value });
+    updateControls();
+  };
+  failureInput.addEventListener("input", updateDraft);
+  handlingInput.addEventListener("input", updateDraft);
+  saveButton.addEventListener("click", async () => {
+    const draft = { failureReason: failureInput.value, handlingNote: handlingInput.value };
+    if (!hasNote(draft) || section.dataset.saving === "true") return;
+    if (noteLength(draft) > MAX_NOTE_LENGTH) {
+      updateControls("失败原因与处理记录合计不能超过 4000 字。");
+      return;
+    }
+    section.dataset.saving = "true";
+    updateControls("正在保存备注…");
+    try {
+      const result = await sendJSON(
+        `/api/review-notes/evaluations/${encodeURIComponent(owner.evaluationId)}/cases/${encodeURIComponent(owner.caseId)}`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ failure_reason: draft.failureReason, handling_note: draft.handlingNote }),
+        },
+      );
+      caseNotes.set(key, result);
+      noteLoadErrors.delete(owner.evaluationId);
+      saved = result;
+      noteDrafts.delete(key);
+      savedFields.failureReason = result.failure_reason ?? draft.failureReason.trim();
+      savedFields.handlingNote = result.handling_note ?? draft.handlingNote.trim();
+      failureInput.value = savedFields.failureReason;
+      handlingInput.value = savedFields.handlingNote;
+      updateControls();
+    } catch (error) {
+      updateControls(`保存失败：${error.message}`);
+    } finally {
+      section.dataset.saving = "false";
+      updateControls(status.textContent);
+    }
+  });
+  deleteButton.addEventListener("click", async () => {
+    if (!saved?.note || section.dataset.saving === "true") return;
+    section.dataset.saving = "true";
+    updateControls("正在删除备注…");
+    try {
+      await sendJSON(
+        `/api/review-notes/evaluations/${encodeURIComponent(owner.evaluationId)}/cases/${encodeURIComponent(owner.caseId)}`,
+        { method: "DELETE" },
+      );
+      caseNotes.delete(key);
+      noteLoadErrors.delete(owner.evaluationId);
+      saved = null;
+      noteDrafts.delete(key);
+      failureInput.value = "";
+      handlingInput.value = "";
+      savedFields.failureReason = "";
+      savedFields.handlingNote = "";
+      updateControls("备注已删除。");
+    } catch (error) {
+      updateControls(`删除失败：${error.message}`);
+    } finally {
+      section.dataset.saving = "false";
+      updateControls(status.textContent);
+    }
+  });
+  updateControls();
+  return section;
 }
 
 function selectedRegressionPosition() {
@@ -323,14 +533,39 @@ function renderReview(review) {
   renderCases();
 }
 
+async function loadCaseNotes(review) {
+  caseNotes = new Map();
+  noteLoadErrors = new Map();
+  const evaluationIds = [...new Set([review.baseline?.id, review.candidate?.id].filter(Boolean))];
+  const results = await Promise.allSettled(evaluationIds.map(async (evaluationId) => {
+    const result = await getJSON(`/api/review-notes/evaluations/${encodeURIComponent(evaluationId)}`);
+    return { evaluationId, items: Array.isArray(result.items) ? result.items : [] };
+  }));
+  for (let index = 0; index < results.length; index += 1) {
+    const result = results[index];
+    if (result.status === "rejected") {
+      noteLoadErrors.set(evaluationIds[index], result.reason?.message || "请求失败");
+      continue;
+    }
+    for (const item of result.value.items) {
+      if (typeof item.case_id === "string") {
+        caseNotes.set(noteKey(result.value.evaluationId, item.case_id), item);
+      }
+    }
+  }
+}
+
 async function compare() {
   clearReview();
   elements.status.textContent = "正在生成逐样本审查结果…";
   elements.compare.disabled = true;
   try {
     const review = await getJSON(`/api/regression-review?${requestQuery()}`);
+    await loadCaseNotes(review);
     renderReview(review);
-    elements.status.textContent = "审查完成；可以筛选状态、定位退步样本或导出 Markdown。";
+    elements.status.textContent = noteLoadErrors.size
+      ? "审查已完成；部分已有备注读取失败，仍可继续审查和编辑。"
+      : "审查完成；可以筛选状态、定位退步样本或导出 Markdown。";
   } catch (error) {
     showError(error.message);
     elements.status.textContent = "无法完成回归审查。";

@@ -155,6 +155,17 @@ UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" PLAYWRIGHT_BROWSERS_PATH=.prompt-a
   uv run --with playwright python scripts/smoke_experiment_compare.py
 ```
 
+评分回归审查页另有一份免模型的浏览器烟测：它通过工作台接口导入合成 JSONL 数据集和两份关联评测，重启本地服务后用 Chromium 读取已保存的结果，检查退步优先排序、上一条和下一条切换，以及筛选后只导出退步样本的 Markdown。先安装 Playwright / Chromium，再运行：
+
+```sh
+UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" PLAYWRIGHT_BROWSERS_PATH=.prompt-arena/playwright-browsers \
+  uv run --with playwright python -m playwright install chromium --only-shell
+UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" PLAYWRIGHT_BROWSERS_PATH=.prompt-arena/playwright-browsers \
+  uv run --with playwright python examples/regression_review/smoke.py
+```
+
+成功时应报告 6 条样本（退步 2、改进 1、持平 1、无法比较 2），且模型请求数为 0。两条“无法比较”分别是候选有回答但缺少评分项、候选缺少该样本。截图、Markdown 导出、服务日志和摘要保存在 `.prompt-arena/regression-review-smoke/`。
+
 ## 回答变化实验
 
 在工作台顶部打开“回答变化”，也可直接访问 `http://127.0.0.1:8000/answer-variation.html`。选择配置中的模型，输入同一个问题，并设置两个或三个温度值及每个温度的重复次数。点击运行后，页面会逐条显示真实模型调用进度和生成回答。结果按温度分组，可查看每条回答、请求耗时、输出长度，以及组内耗时和长度统计。

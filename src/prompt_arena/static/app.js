@@ -174,6 +174,9 @@ function renderSavedEvaluations() {
   const reviewLink = $('#blind-review-saved');
   reviewLink.hidden = !select.value;
   if (select.value) reviewLink.href = `/blind-review?evaluation_id=${encodeURIComponent(select.value)}`;
+  const regressionReviewLink = $('#regression-review-saved');
+  regressionReviewLink.hidden = !select.value;
+  if (select.value) regressionReviewLink.href = `/regression-review.html?baseline_id=${encodeURIComponent(select.value)}`;
   if (!state.evaluations.length) {
     host.hidden = true;
     return;
@@ -1541,8 +1544,11 @@ function renderResult(result) {
     renderSavedEvaluations();
   }
   $('#saved-evaluation').value = result.id;
+  $('#regression-review-saved').hidden = false;
+  $('#regression-review-saved').href = `/regression-review.html?baseline_id=${encodeURIComponent(result.id)}`;
   $('#model-value-map-link').href = `/model-value-map.html?evaluation_id=${encodeURIComponent(result.id)}`;
   $('#review-board-link').href = `/review-board.html?evaluation_id=${encodeURIComponent(result.id)}`;
+  $('#regression-review-link').href = `/regression-review.html?baseline_id=${encodeURIComponent(result.id)}`;
   $('#download-evaluation-jsonl-link').href = `/api/evaluations/${encodeURIComponent(result.id)}/export.jsonl`;
   $('#download-evaluation-csv-link').href = `/api/evaluations/${encodeURIComponent(result.id)}/export.csv`;
   setupSideBySideSummary(result);
@@ -2641,6 +2647,9 @@ $('#saved-evaluation').addEventListener('change', () => {
   const reviewLink = $('#blind-review-saved');
   reviewLink.hidden = !evaluationId;
   if (evaluationId) reviewLink.href = `/blind-review?evaluation_id=${encodeURIComponent(evaluationId)}`;
+  const regressionReviewLink = $('#regression-review-saved');
+  regressionReviewLink.hidden = !evaluationId;
+  if (evaluationId) regressionReviewLink.href = `/regression-review.html?baseline_id=${encodeURIComponent(evaluationId)}`;
   if (evaluationId) refreshBlindAction(evaluationId);
 });
 $('#load-conversation').addEventListener('click', () => openConversationRun($('#saved-conversation').value));

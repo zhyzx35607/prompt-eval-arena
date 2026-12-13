@@ -1,0 +1,53 @@
+{
+  "id": "ec8d3a19-6501-4b49-91b6-b85c62c01302",
+  "name": "脱敏回归审查候选示例",
+  "created_at": "2026-12-10T10:00:00+00:00",
+  "model": "offline-demo-model",
+  "dataset_id": "review-notes-demo-dataset",
+  "case_count": 3,
+  "variants": [
+    {
+      "name": "修改后提示词",
+      "template": "合成评测示例：修改后提示词。",
+      "model": "offline-demo-model",
+      "rows": [
+        {
+          "case_id": "review-notes-wrong-total",
+          "case": {"id": "review-notes-wrong-total", "input": "合成问题：发票应付总额是多少？", "expected": "含税总额为 42.00。"},
+          "input": "合成问题：发票应付总额是多少？",
+          "expected": "含税总额为 42.00。",
+          "response": "应付总额：40.00",
+          "passed": false,
+          "checks": [
+            {"type": "内容匹配", "detail": "金额正确", "passed": false},
+            {"type": "格式检查", "detail": "格式正确", "passed": true}
+          ]
+        },
+        {
+          "case_id": "review-notes-missing-date",
+          "case": {"id": "review-notes-missing-date", "input": "合成问题：发票日期是什么？", "expected": "日期为 2026-04-03。"},
+          "input": "合成问题：发票日期是什么？",
+          "expected": "日期为 2026-04-03。",
+          "response": "日期为 2026-04-03。",
+          "passed": false,
+          "checks": [
+            {"type": "内容匹配", "detail": "日期正确", "passed": true},
+            {"type": "格式检查", "detail": "格式正确", "passed": false}
+          ]
+        },
+        {
+          "case_id": "review-notes-stable",
+          "case": {"id": "review-notes-stable", "input": "合成问题：币种是什么？", "expected": "币种为 USD。"},
+          "input": "合成问题：币种是什么？",
+          "expected": "币种为 USD。",
+          "response": "币种：USD",
+          "passed": true,
+          "checks": [
+            {"type": "内容匹配", "detail": "币种正确", "passed": true},
+            {"type": "格式检查", "detail": "格式正确", "passed": true}
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { config: {}, cases: [], templates: [], evaluations: [], baselines: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, scorecard: null, scorecardDimension: '', scorecardRequest: 0, sideBySideRequest: 0, reviewNotesFilterRequest: 0, errorBuckets: null, costReport: null, reviewQueueVariants: [], reviewQueueSaving: false, promptRevision: { evaluationId: '', revisions: [], selectedCaseIds: new Set(), activeRevisionId: '', defaultRevisionId: '' }, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', datasetSource: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
+const state = { config: {}, cases: [], templates: [], evaluations: [], baselines: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, scorecard: null, scorecardDimension: '', scorecardRequest: 0, sideBySideRequest: 0, reviewNotesFilterRequest: 0, sampleReviewNoteKey: '', sampleReviewNoteRequest: 0, sampleReviewNote: null, errorBuckets: null, costReport: null, reviewQueueVariants: [], reviewQueueSaving: false, promptRevision: { evaluationId: '', revisions: [], selectedCaseIds: new Set(), activeRevisionId: '', defaultRevisionId: '' }, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', datasetSource: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
 const draftKey = 'prompt-arena-variants-v1';
 const conversationDraftKey = 'prompt-arena-conversation-variants-v1';
 const sweepDraftKey = 'prompt-arena-sweep-v1';
@@ -1237,6 +1237,161 @@ function renderManualReviewConclusion(result, caseId) {
   container.innerHTML = `<section class="manual-review-conclusion" aria-label="人工复核结论"><div class="manual-review-conclusion-head"><strong>人工复核结论</strong><span>${escapeHTML(winner)}</span></div><p>比较版本：${escapeHTML(variants || '未知')}</p>${review.note ? `<p>备注：${escapeHTML(review.note)}</p>` : ''}</section>`;
 }
 
+function renderSampleReviewNote(item, status = '') {
+  const container = $('#inspect-review-note');
+  const hasNote = Boolean(item?.note);
+  container.innerHTML = `<section class="sample-review-note" aria-label="样本人工复盘备注">
+    <div class="sample-review-note-heading"><h4>人工复盘备注</h4><p>备注按当前评测和样本保存，可在回归审阅中继续编辑；失败原因与处理记录合计不超过 4000 字。</p></div>
+    <div class="sample-review-note-fields">
+      <label for="sample-review-failure-reason">失败原因</label><textarea id="sample-review-failure-reason" maxlength="4000" rows="2" placeholder="例如：回答遗漏了关键限制条件">${escapeHTML(item?.failure_reason || '')}</textarea>
+      <label for="sample-review-handling-note">处理记录</label><textarea id="sample-review-handling-note" maxlength="4000" rows="2" placeholder="记录拟采取或已完成的修复">${escapeHTML(item?.handling_note || '')}</textarea>
+    </div>
+    <div class="sample-review-note-actions"><button class="primary-button" id="save-sample-review-note" type="button">保存复盘备注</button>${hasNote ? '<button class="text-button" id="delete-sample-review-note" type="button">删除备注</button>' : ''}<p class="sample-review-note-status" id="sample-review-note-status" role="status" aria-live="polite">${escapeHTML(status || (hasNote ? '已保存，可修改后再次保存。' : '尚无备注；填写后保存。'))}</p></div>
+  </section>`;
+  const failureReasonInput = $('#sample-review-failure-reason');
+  const handlingNoteInput = $('#sample-review-handling-note');
+  const saveButton = $('#save-sample-review-note');
+  const noteStatus = $('#sample-review-note-status');
+  const updateLengthStatus = () => {
+    const failureReason = failureReasonInput.value.trim();
+    const handlingNote = handlingNoteInput.value.trim();
+    const tooLong = reviewNoteLength(failureReason, handlingNote) > 4000;
+    saveButton.disabled = tooLong || (!failureReason && !handlingNote) || saveButton.dataset.saving === 'true';
+    if (tooLong) {
+      noteStatus.dataset.lengthError = 'true';
+      noteStatus.textContent = '失败原因与处理记录合计不能超过 4000 字。';
+      noteStatus.classList.add('error-text');
+    } else if (noteStatus.dataset.lengthError) {
+      delete noteStatus.dataset.lengthError;
+      noteStatus.classList.remove('error-text');
+      noteStatus.textContent = state.sampleReviewNote?.note
+        ? '已保存，可修改后再次保存。'
+        : '尚无备注；填写后保存。';
+    }
+  };
+  failureReasonInput.addEventListener('input', updateLengthStatus);
+  handlingNoteInput.addEventListener('input', updateLengthStatus);
+  updateLengthStatus();
+  $('#save-sample-review-note').addEventListener('click', saveSampleReviewNote);
+  $('#delete-sample-review-note')?.addEventListener('click', deleteSampleReviewNote);
+}
+
+function reviewNoteLength(failureReason, handlingNote) {
+  return failureReason.length + handlingNote.length + (failureReason && handlingNote ? 1 : 0);
+}
+
+function loadSampleReviewNote(evaluationId, caseId, force = false) {
+  const container = $('#inspect-review-note');
+  if (!evaluationId || !caseId) {
+    state.sampleReviewNoteKey = '';
+    state.sampleReviewNote = null;
+    state.sampleReviewNoteRequest += 1;
+    container.replaceChildren();
+    return;
+  }
+  const key = `${evaluationId}:${caseId}`;
+  if (!force && state.sampleReviewNoteKey === key) return;
+  state.sampleReviewNoteKey = key;
+  const request = ++state.sampleReviewNoteRequest;
+  container.innerHTML = '<section class="sample-review-note"><p class="sample-review-note-status" role="status">正在读取复盘备注…</p></section>';
+  api(`/api/review-notes/evaluations/${encodeURIComponent(evaluationId)}/${encodeURIComponent(caseId)}`)
+    .then((item) => {
+      if (request !== state.sampleReviewNoteRequest || state.result?.id !== evaluationId || $('#inspect-case').value !== caseId) return;
+      state.sampleReviewNote = item;
+      renderSampleReviewNote(item);
+    })
+    .catch((error) => {
+      if (request !== state.sampleReviewNoteRequest || state.result?.id !== evaluationId || $('#inspect-case').value !== caseId) return;
+      container.innerHTML = `<section class="sample-review-note"><p class="sample-review-note-status error-text" role="status">读取复盘备注失败：${escapeHTML(error.message)} <button class="text-button" id="retry-sample-review-note" type="button">重试</button></p></section>`;
+      $('#retry-sample-review-note').addEventListener('click', () => loadSampleReviewNote(evaluationId, caseId, true));
+    });
+}
+
+async function saveSampleReviewNote() {
+  const evaluationId = state.result?.id;
+  const caseId = $('#inspect-case').value;
+  if (!evaluationId || !caseId) return;
+  const failureReasonInput = $('#sample-review-failure-reason');
+  const handlingNoteInput = $('#sample-review-handling-note');
+  const failureReason = failureReasonInput.value.trim();
+  const handlingNote = handlingNoteInput.value.trim();
+  const status = $('#sample-review-note-status');
+  const saveButton = $('#save-sample-review-note');
+  const deleteButton = $('#delete-sample-review-note');
+  if (!failureReason && !handlingNote) {
+    status.textContent = '请填写失败原因或处理记录；如需清空已有记录，请使用“删除备注”。';
+    status.classList.add('error-text');
+    return;
+  }
+  if (reviewNoteLength(failureReason, handlingNote) > 4000) {
+    status.dataset.lengthError = 'true';
+    status.textContent = '失败原因与处理记录合计不能超过 4000 字。';
+    status.classList.add('error-text');
+    saveButton.disabled = true;
+    return;
+  }
+  saveButton.dataset.saving = 'true';
+  failureReasonInput.disabled = true;
+  handlingNoteInput.disabled = true;
+  saveButton.disabled = true;
+  if (deleteButton) deleteButton.disabled = true;
+  status.classList.remove('error-text');
+  status.textContent = '正在保存…';
+  try {
+    const item = await api(`/api/review-notes/evaluations/${encodeURIComponent(evaluationId)}/${encodeURIComponent(caseId)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ failure_reason: failureReason, handling_note: handlingNote }),
+    });
+    if (state.result?.id !== evaluationId || $('#inspect-case').value !== caseId) return;
+    state.sampleReviewNote = item;
+    renderSampleReviewNote(item, '复盘备注已保存。');
+  } catch (error) {
+    status.textContent = error.message;
+    status.classList.add('error-text');
+    delete saveButton.dataset.saving;
+    failureReasonInput.disabled = false;
+    handlingNoteInput.disabled = false;
+    const failureReason = failureReasonInput.value.trim();
+    const handlingNote = handlingNoteInput.value.trim();
+    saveButton.disabled = (!failureReason && !handlingNote) || reviewNoteLength(failureReason, handlingNote) > 4000;
+    if (deleteButton) deleteButton.disabled = false;
+  }
+}
+
+async function deleteSampleReviewNote() {
+  const evaluationId = state.result?.id;
+  const caseId = $('#inspect-case').value;
+  if (!evaluationId || !caseId) return;
+  const status = $('#sample-review-note-status');
+  const saveButton = $('#save-sample-review-note');
+  const deleteButton = $('#delete-sample-review-note');
+  const failureReasonInput = $('#sample-review-failure-reason');
+  const handlingNoteInput = $('#sample-review-handling-note');
+  saveButton.dataset.saving = 'true';
+  failureReasonInput.disabled = true;
+  handlingNoteInput.disabled = true;
+  saveButton.disabled = true;
+  deleteButton.disabled = true;
+  status.classList.remove('error-text');
+  status.textContent = '正在删除…';
+  try {
+    await api(`/api/review-notes/evaluations/${encodeURIComponent(evaluationId)}/${encodeURIComponent(caseId)}`, { method: 'DELETE' });
+    if (state.result?.id !== evaluationId || $('#inspect-case').value !== caseId) return;
+    state.sampleReviewNote = null;
+    renderSampleReviewNote(null, '复盘备注已删除。');
+  } catch (error) {
+    status.textContent = error.message;
+    status.classList.add('error-text');
+    delete saveButton.dataset.saving;
+    failureReasonInput.disabled = false;
+    handlingNoteInput.disabled = false;
+    const failureReason = failureReasonInput.value.trim();
+    const handlingNote = handlingNoteInput.value.trim();
+    saveButton.disabled = (!failureReason && !handlingNote) || reviewNoteLength(failureReason, handlingNote) > 4000;
+    deleteButton.disabled = false;
+  }
+}
+
 function renderAnswers() {
   const result = state.result;
   if (!result) return;
@@ -1245,9 +1400,11 @@ function renderAnswers() {
   if (!$('#inspect-case').value) {
     $('#inspect-context').innerHTML = '';
     $('#answer-grid').innerHTML = '<p class="empty-inline">所有版本均通过了全部案例。</p>';
+    loadSampleReviewNote(result.id, '');
     return;
   }
   const rowsByVariant = (result.variants || []).map((variant) => ({ variant, row: (variant.rows || []).find((item) => item.case_id === $('#inspect-case').value) }));
+  loadSampleReviewNote(result.id, $('#inspect-case').value);
   const caseData = findCase($('#inspect-case').value);
   const caseRow = rowsByVariant.find(({ row }) => row)?.row;
   const caseInput = caseRow?.input ?? caseData?.input;

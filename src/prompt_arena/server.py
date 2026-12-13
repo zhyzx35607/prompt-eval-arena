@@ -53,6 +53,7 @@ from prompt_eval_arena.multiturn_cases import (
 from prompt_eval_arena.multiturn_cases import (
     save_case as save_multiturn_case,
 )
+from prompt_eval_arena.prompt_comparison import build_prompt_comparison
 from prompt_eval_arena.prompt_revision import PromptRevisionStore
 from prompt_eval_arena.regression_report import build_report as build_regression_report
 from prompt_eval_arena.regression_report import render_csv as render_regression_csv
@@ -1589,6 +1590,21 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                         self._json(200, side_by_side_review.get_review(evaluation, variant_a, variant_b))
                     except ValueError as error:
                         self._json(400, {"error": str(error)})
+            elif path.startswith("/api/evaluations/") and path.endswith("/prompt-comparison"):
+                evaluation_id = path.removeprefix("/api/evaluations/").removesuffix("/prompt-comparison")
+                evaluation = runner.get_evaluation(evaluation_id)
+                if evaluation is None:
+                    self._json(404, {"error": "找不到这份评测结果"})
+                    return
+                query = parse_qs(parsed.query, keep_blank_values=True)
+                try:
+                    comparison = build_prompt_comparison(
+                        evaluation, query.get("baseline", [None])[-1], query.get("candidate", [None])[-1],
+                    )
+                except ValueError as error:
+                    self._json(400, {"error": str(error)})
+                else:
+                    self._json(200, comparison)
             elif path.startswith("/api/evaluations/") and path.endswith("/report.html"):
                 evaluation_id = path[len("/api/evaluations/"):-len("/report.html")].strip("/")
                 evaluation = runner.get_evaluation(evaluation_id)

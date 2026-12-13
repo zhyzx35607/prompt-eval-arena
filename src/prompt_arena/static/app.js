@@ -1,5 +1,5 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { config: {}, cases: [], templates: [], evaluations: [], baselines: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, scorecard: null, scorecardDimension: '', scorecardRequest: 0, promptComparison: null, promptComparisonRequest: 0, sideBySideRequest: 0, reviewNotesFilterRequest: 0, sampleReviewNoteKey: '', sampleReviewNoteRequest: 0, sampleReviewNote: null, errorBuckets: null, costReport: null, reviewQueueVariants: [], reviewQueueSaving: false, promptRevision: { evaluationId: '', revisions: [], selectedCaseIds: new Set(), activeRevisionId: '', defaultRevisionId: '' }, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', datasetSource: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
+const state = { config: {}, cases: [], templates: [], evaluations: [], baselines: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, scorecard: null, scorecardDimension: '', scorecardRequest: 0, promptComparison: null, promptComparisonRequest: 0, promptDatasetSelected: new Set(), promptDatasetSaving: false, sideBySideRequest: 0, reviewNotesFilterRequest: 0, sampleReviewNoteKey: '', sampleReviewNoteRequest: 0, sampleReviewNote: null, errorBuckets: null, costReport: null, reviewQueueVariants: [], reviewQueueSaving: false, promptRevision: { evaluationId: '', revisions: [], selectedCaseIds: new Set(), activeRevisionId: '', defaultRevisionId: '' }, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', datasetSource: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
 const draftKey = 'prompt-arena-variants-v1';
 const conversationDraftKey = 'prompt-arena-conversation-variants-v1';
 const sweepDraftKey = 'prompt-arena-sweep-v1';
@@ -1705,6 +1705,7 @@ function setupPromptComparison(result, savedParams = new URLSearchParams()) {
   state.promptComparison = null;
   const requestId = ++state.promptComparisonRequest;
   if (variants.length < 2) {
+    resetPromptDatasetSelection();
     panel.dataset.evaluationId = result.id;
     $('#prompt-comparison-summary').replaceChildren();
     $('#prompt-comparison-cases').replaceChildren();
@@ -1743,6 +1744,8 @@ function keepPromptComparisonPairDistinct(changedSelect) {
 
 async function loadPromptComparison(requestId = ++state.promptComparisonRequest) {
   const result = state.result;
+  state.promptComparison = null;
+  resetPromptDatasetSelection();
   if (!result) return;
   const baseline = $('#prompt-baseline').value;
   const candidate = $('#prompt-candidate').value;
@@ -1760,6 +1763,84 @@ async function loadPromptComparison(requestId = ++state.promptComparisonRequest)
     state.promptComparison = null;
     $('#prompt-comparison-summary').innerHTML = `<p class="prompt-comparison-error">无法读取提示词对比：${escapeHTML(error.message)}</p>`;
     $('#prompt-comparison-cases').replaceChildren();
+  }
+}
+
+function updatePromptDatasetControls() {
+  const comparison = state.promptComparison;
+  const available = !!comparison && comparison.baseline === $('#prompt-baseline').value
+    && comparison.candidate === $('#prompt-candidate').value
+    && $('#prompt-comparison').dataset.evaluationId === state.result?.id;
+  const regressionIds = new Set(available ? (comparison.cases || []).filter((item) => item.status === 'regression').map((item) => item.case_id) : []);
+  state.promptDatasetSelected.forEach((caseId) => {
+    if (!regressionIds.has(caseId)) state.promptDatasetSelected.delete(caseId);
+  });
+  $('#prompt-dataset-count').textContent = `已选 ${state.promptDatasetSelected.size} 个回归案例`;
+  $('#prompt-dataset-name').disabled = !available || state.promptDatasetSaving;
+  $('#save-prompt-dataset').disabled = !available || state.promptDatasetSaving
+    || !state.promptDatasetSelected.size || !$('#prompt-dataset-name').value.trim();
+  $('#save-prompt-dataset').textContent = state.promptDatasetSaving ? '正在保存…' : '保存为数据集';
+  $('#prompt-baseline').disabled = state.promptDatasetSaving;
+  $('#prompt-candidate').disabled = state.promptDatasetSaving;
+  $('#prompt-swap').disabled = state.promptDatasetSaving;
+  $('#saved-evaluation').disabled = state.promptDatasetSaving;
+  $('#load-evaluation').disabled = state.promptDatasetSaving;
+  $('#prompt-comparison-cases').querySelectorAll('input[data-regression-case-id]').forEach((checkbox) => {
+    checkbox.checked = state.promptDatasetSelected.has(checkbox.dataset.regressionCaseId);
+    checkbox.disabled = !available || state.promptDatasetSaving;
+  });
+}
+
+function resetPromptDatasetSelection() {
+  state.promptDatasetSelected.clear();
+  state.promptDatasetSaving = false;
+  $('#prompt-dataset-status').textContent = '勾选回归案例，保存为可重新评测的数据集。';
+  $('#prompt-dataset-status').dataset.tone = '';
+  $('#prompt-dataset-link').hidden = true;
+  $('#prompt-dataset-link').removeAttribute('href');
+  updatePromptDatasetControls();
+}
+
+async function savePromptDataset() {
+  updatePromptDatasetControls();
+  if ($('#save-prompt-dataset').disabled) return;
+  const comparison = state.promptComparison;
+  const evaluationId = state.result.id;
+  const baseline = $('#prompt-baseline').value;
+  const candidate = $('#prompt-candidate').value;
+  const caseIds = [...state.promptDatasetSelected];
+  const name = $('#prompt-dataset-name').value.trim();
+  const requestId = state.promptComparisonRequest;
+  const isCurrent = () => state.result?.id === evaluationId && state.promptComparison === comparison
+    && state.promptComparisonRequest === requestId && $('#prompt-baseline').value === baseline
+    && $('#prompt-candidate').value === candidate;
+  const status = $('#prompt-dataset-status');
+  const link = $('#prompt-dataset-link');
+  state.promptDatasetSaving = true;
+  status.textContent = '正在保存回归数据集…';
+  status.dataset.tone = '';
+  link.hidden = true;
+  link.removeAttribute('href');
+  updatePromptDatasetControls();
+  try {
+    const dataset = await api(`/api/evaluations/${encodeURIComponent(evaluationId)}/prompt-comparison/datasets`, {
+      method: 'POST',
+      body: JSON.stringify({ name, baseline, candidate, case_ids: caseIds }),
+    });
+    if (!isCurrent()) return;
+    status.textContent = `已保存 ${dataset.case_count} 个回归案例到「${dataset.name}」。`;
+    status.dataset.tone = 'success';
+    link.href = `/?dataset=${encodeURIComponent(dataset.id)}`;
+    link.hidden = false;
+  } catch (error) {
+    if (!isCurrent()) return;
+    status.textContent = `保存失败：${error.message}`;
+    status.dataset.tone = 'error';
+  } finally {
+    if (isCurrent()) {
+      state.promptDatasetSaving = false;
+      updatePromptDatasetControls();
+    }
   }
 }
 
@@ -1783,6 +1864,7 @@ function promptComparisonScore(score) {
 
 function renderPromptComparison(comparison = state.promptComparison) {
   if (!comparison) return;
+  updatePromptDatasetControls();
   const summary = comparison.summary || {};
   const total = (comparison.cases || []).length;
   $('#prompt-comparison-summary').innerHTML = `<div class="side-by-side-summary-counts">
@@ -1799,16 +1881,28 @@ function renderPromptComparison(comparison = state.promptComparison) {
   }
   $('#prompt-comparison-cases').innerHTML = cases.map((item) => {
     const caseData = findCase(item.case_id);
+    const label = caseData ? caseLabel(caseData) : item.case_id;
     const status = item.status || 'unavailable';
+    const selection = status === 'regression'
+      ? `<label class="prompt-regression-selection"><input type="checkbox" data-regression-case-id="${escapeHTML(item.case_id)}" aria-label="选择回归案例：${escapeHTML(label)}" ${state.promptDatasetSelected.has(item.case_id) ? 'checked' : ''} ${state.promptDatasetSaving ? 'disabled' : ''}>选择</label>` : '';
     const change = item.change === null || item.change === undefined ? '—' : `${item.change > 0 ? '+' : ''}${Number(item.change).toFixed(1)} 分`;
     const detail = status === 'unavailable'
       ? promptComparisonReason(item.reason)
       : `${escapeHTML(comparison.baseline || $('#prompt-baseline').value)} ${promptComparisonScore(item.baseline_score)} → ${escapeHTML(comparison.candidate || $('#prompt-candidate').value)} ${promptComparisonScore(item.candidate_score)}`;
     return `<article class="comparison-case ${status}">
-      <div class="comparison-case-head"><strong>${escapeHTML(caseData ? caseLabel(caseData) : item.case_id)}</strong><span class="change-pill ${status}">${promptComparisonStatus(status)}</span><span class="score-change">${escapeHTML(change)}</span><button class="text-button prompt-inspect" type="button" data-case-id="${escapeHTML(item.case_id)}">查看回答</button></div>
+      <div class="comparison-case-head">${selection}<strong>${escapeHTML(label)}</strong><span class="change-pill ${status}">${promptComparisonStatus(status)}</span><span class="score-change">${escapeHTML(change)}</span><button class="text-button prompt-inspect" type="button" data-case-id="${escapeHTML(item.case_id)}">查看回答</button></div>
       <div class="change-labels">${detail}</div>
     </article>`;
   }).join('');
+  $('#prompt-comparison-cases').querySelectorAll('input[data-regression-case-id]').forEach((checkbox) => {
+    checkbox.addEventListener('change', () => {
+      if (!state.promptDatasetSaving) {
+        if (checkbox.checked) state.promptDatasetSelected.add(checkbox.dataset.regressionCaseId);
+        else state.promptDatasetSelected.delete(checkbox.dataset.regressionCaseId);
+      }
+      updatePromptDatasetControls();
+    });
+  });
   $('#prompt-comparison-cases').querySelectorAll('.prompt-inspect').forEach((button) => {
     button.addEventListener('click', () => inspectPromptComparisonCase(button.dataset.caseId));
   });
@@ -3006,6 +3100,8 @@ $('#prompt-swap').addEventListener('click', () => {
   loadPromptComparison();
 });
 $('#prompt-regressions-only').addEventListener('change', () => renderPromptComparison());
+$('#prompt-dataset-name').addEventListener('input', updatePromptDatasetControls);
+$('#save-prompt-dataset').addEventListener('click', savePromptDataset);
 $('#review-notes-filter-apply').addEventListener('click', () => loadReviewNotesFilter());
 $('#review-notes-filter-reset').addEventListener('click', () => {
   $('#review-notes-filter-has-note').value = '';

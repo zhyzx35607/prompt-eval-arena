@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any
 
 from prompt_eval_arena.regression_review import _check_score
@@ -44,6 +45,45 @@ def build_prompt_comparison(
         "summary": summary,
         "cases": cases,
     }
+
+
+def build_regression_cases(
+    evaluation: dict[str, Any],
+    baseline_name: str,
+    candidate_name: str,
+    case_ids: list[str],
+) -> list[dict[str, Any]]:
+    """Copy selected regression snapshots from the saved candidate variant."""
+    if not isinstance(baseline_name, str) or not baseline_name.strip():
+        raise ValueError("请选择基线版本")
+    if not isinstance(candidate_name, str) or not candidate_name.strip():
+        raise ValueError("请选择候选版本")
+    if not isinstance(case_ids, list) or not case_ids or any(
+        not isinstance(case_id, str) or not case_id.strip() for case_id in case_ids
+    ):
+        raise ValueError("请选择至少一个有效的退步样本编号")
+
+    comparison = build_prompt_comparison(evaluation, baseline_name, candidate_name)
+    statuses = {case["case_id"]: case["status"] for case in comparison["cases"]}
+    candidate = next(
+        variant for variant in evaluation["variants"]
+        if isinstance(variant, dict) and variant.get("name") == comparison["candidate"]
+    )
+    candidate_rows = _rows_by_id(candidate)
+    cases = []
+    for case_id in dict.fromkeys(case_ids):
+        if case_id not in statuses:
+            raise ValueError(f"找不到所选样本：{case_id}")
+        row = candidate_rows.get(case_id)
+        snapshot = row.get("case") if row is not None else None
+        if not isinstance(snapshot, dict) or not snapshot:
+            raise ValueError(f"样本 {case_id} 缺少候选版本的完整原始快照，无法保存回归数据集")
+        if snapshot.get("id") != case_id:
+            raise ValueError(f"样本 {case_id} 的原始快照编号与结果不一致")
+        if statuses[case_id] != "regression":
+            raise ValueError(f"只能保存退步样本，所选样本不符合条件：{case_id}")
+        cases.append(deepcopy(snapshot))
+    return cases
 
 
 def _select_variants(

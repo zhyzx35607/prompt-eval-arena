@@ -238,6 +238,16 @@ h1 { font: 600 clamp(32px, 4vw, 45px)/1.07 'Space Grotesk', sans-serif; letter-s
 .comparison-case.improvement { border-color: #d3e9d9; }
 .comparison-case-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 9px 11px; background: #fafbf9; }
 .comparison-case-head strong { font-size: 11px; }
+.prompt-dataset-controls { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.prompt-dataset-controls label { display: grid; flex: 1; gap: 5px; min-width: min(220px, 100%); color: var(--muted); font-size: 10px; }
+.prompt-dataset-controls input { width: 100%; height: 34px; border: 1px solid var(--line); border-radius: 6px; padding: 0 9px; color: #30362f; background: white; font-size: 11px; }
+.prompt-dataset-controls > span { display: flex; align-items: center; min-height: 34px; color: var(--muted); font-size: 10px; white-space: nowrap; }
+.prompt-dataset-controls button { min-height: 34px; padding: 0 12px; font-size: 10px; }
+.prompt-dataset-feedback { display: flex; flex-wrap: wrap; gap: 5px 10px; min-height: 15px; margin-top: 8px; color: var(--muted); font-size: 10px; overflow-wrap: anywhere; }
+.prompt-dataset-feedback a, #prompt-dataset-status[data-tone="success"] { color: var(--green); }
+#prompt-dataset-status[data-tone="error"] { color: var(--red); }
+.prompt-regression-selection { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 10px; cursor: pointer; }
+.prompt-regression-selection input { margin: 0; accent-color: var(--green); }
 .change-pill { border-radius: 99px; padding: 3px 7px; color: #687066; background: #eef0eb; font: 500 9px 'DM Mono', monospace; text-transform: uppercase; }
 .change-pill.regression { color: #a64038; background: var(--red-pale); }
 .change-pill.improvement { color: #286946; background: var(--green-pale); }

@@ -296,6 +296,15 @@
           <label for="prompt-candidate">候选版本<select id="prompt-candidate"></select></label>
         </div>
         <div class="side-by-side-summary-counts" id="prompt-comparison-summary" role="status"></div>
+        <div class="prompt-dataset-controls">
+          <label for="prompt-dataset-name">回归数据集名称<input id="prompt-dataset-name" type="text" maxlength="120" placeholder="例如：客服提示词回归集" autocomplete="off"></label>
+          <span id="prompt-dataset-count" role="status" aria-live="polite">已选 0 个回归案例</span>
+          <button class="primary-button" id="save-prompt-dataset" type="button" disabled>保存为数据集</button>
+        </div>
+        <div class="prompt-dataset-feedback">
+          <span id="prompt-dataset-status" role="status" aria-live="polite">勾选回归案例，保存为可重新评测的数据集。</span>
+          <a id="prompt-dataset-link" hidden>使用此数据集重新评测</a>
+        </div>
         <div class="comparison-cases" id="prompt-comparison-cases"></div>
       </section>
       <section class="panel review-notes-filter-panel" aria-labelledby="review-notes-filter-title">

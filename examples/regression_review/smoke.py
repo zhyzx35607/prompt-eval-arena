@@ -21,13 +21,13 @@ EXPECTED_IDS = (
     "6f1f08ba-4158-4d1d-9fbf-ea3e2a032101",
     "6f1f08ba-4158-4d1d-9fbf-ea3e2a032102",
 )
-EXPECTED_CASE_IDS = {
-    "合成样本-退步-大",
-    "合成样本-退步-小",
-    "合成样本-改进",
-    "合成样本-持平",
-    "仅基线存在",
+EXPECTED_BY_STATUS = {
+    "退步": ["合成样本-退步-大", "合成样本-退步-小"],
+    "改进": ["合成样本-改进"],
+    "持平": ["合成样本-持平"],
+    "无法比较": ["仅基线存在", "合成样本-缺失评分"],
 }
+EXPECTED_CASE_IDS = {case_id for ids in EXPECTED_BY_STATUS.values() for case_id in ids}
 
 
 class RequestSentinel(ThreadingHTTPServer):
@@ -276,25 +276,28 @@ def main() -> int:
             page.locator("#compare-button").click()
 
             expect(page.locator("#comparison-result")).to_be_visible()
+            expect(page.locator("#comparison-meta")).to_contain_text(dataset_import["dataset_id"])
+            expected_filters = {"全部": EXPECTED_CASE_IDS, **EXPECTED_BY_STATUS}
             metrics = page.locator("#comparison-summary .metric-value")
-            expect(metrics).to_have_count(5)
-            metric_values = [value.strip() for value in metrics.all_text_contents()]
-            assert metric_values == ["5", "2", "1", "1", "1"], metric_values
+            expect(metrics).to_have_text([str(len(ids)) for ids in expected_filters.values()])
             cards = page.locator("#comparison-cases .comparison-case")
-            expect(cards).to_have_count(5)
+            expect(cards).to_have_count(len(EXPECTED_CASE_IDS))
             all_case_ids = visible_case_ids(page)
             assert set(all_case_ids) == EXPECTED_CASE_IDS, all_case_ids
             regression_ids = all_case_ids[:2]
-            assert regression_ids == ["合成样本-退步-大", "合成样本-退步-小"], regression_ids
+            assert regression_ids == EXPECTED_BY_STATUS["退步"], regression_ids
             expect(cards.nth(0)).to_have_class(re.compile(r"\bregression\b"))
             expect(cards.nth(1)).to_have_class(re.compile(r"\bregression\b"))
 
-            missing_index = all_case_ids.index("仅基线存在")
-            missing_card = cards.nth(missing_index)
-            expect(missing_card).to_have_class(re.compile(r"\bincomparable\b"))
-            expect(missing_card.locator(".answer-column").nth(1).locator(".answer-text")).to_have_text(
-                "此评测中没有该样本。"
-            )
+            for case_id, score, answer in (
+                ("仅基线存在", "缺少样本", "此评测中没有该样本。"),
+                ("合成样本-缺失评分", "无法评分", "候选回答 F：尚未评分。"),
+            ):
+                card = cards.nth(all_case_ids.index(case_id))
+                expect(card).to_have_class(re.compile(r"\bincomparable\b"))
+                candidate = card.locator(".answer-column").nth(1)
+                expect(candidate.locator(".score-label")).to_have_text(score)
+                expect(candidate.locator(".answer-text")).to_have_text(answer)
             expect(page.locator("#regression-position")).to_have_text("1 / 2 条退步")
             page.locator("#next-regression").click()
             expect(page.locator("#regression-position")).to_have_text("2 / 2 条退步")
@@ -311,16 +314,11 @@ def main() -> int:
             screenshot_path = output / "regression-review.png"
             page.screenshot(path=str(screenshot_path), full_page=True)
             filter_counts = {}
-            for status, expected_count in (
-                ("全部", 5),
-                ("退步", 2),
-                ("改进", 1),
-                ("持平", 1),
-                ("无法比较", 1),
-            ):
+            for status, expected_ids in expected_filters.items():
                 page.locator("#status-filter").select_option(status)
-                expect(cards).to_have_count(expected_count)
+                expect(cards).to_have_count(len(expected_ids))
                 ids = visible_case_ids(page)
+                assert set(ids) == set(expected_ids), (status, ids)
                 filter_counts[status] = len(ids)
                 if status == "退步":
                     assert ids == regression_ids, ids
@@ -352,11 +350,11 @@ def main() -> int:
             },
             "server_restarted_with_same_storage": True,
             "comparison_counts": {
-                "total": 5,
-                "regressions": 2,
-                "improvements": 1,
-                "unchanged": 1,
-                "incomparable": 1,
+                "total": filter_counts["全部"],
+                "regressions": filter_counts["退步"],
+                "improvements": filter_counts["改进"],
+                "unchanged": filter_counts["持平"],
+                "incomparable": filter_counts["无法比较"],
             },
             "regression_sort_order": regression_ids,
             "baseline_only_sample_shown_as_missing": "仅基线存在",

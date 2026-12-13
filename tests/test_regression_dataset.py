@@ -16,26 +16,26 @@ BASELINE_NAME = "基线版本"
 CANDIDATE_NAME = "候选版本"
 
 
-def _case(case_id):
+def _case(case_id, expected="正确答案"):
     return {
         "id": case_id,
         "input": {"question": f"问题 {case_id}"},
-        "expected": "正确答案",
-        "checks": [{"type": "exact", "expected": "正确答案"}],
+        "expected": expected,
+        "checks": [{"type": "exact", "expected": expected}],
         "tags": ["回归", "优先"],
         "metadata": {"nested": [1, {"保留": True}]},
     }
 
 
-def _row(case_id, outcomes, *, snapshot=True, error=None):
+def _row(case_id, outcomes, *, expected="正确答案", snapshot=True, error=None):
     row = {
         "case_id": case_id,
         "input": {"question": f"问题 {case_id}"},
-        "expected": "正确答案",
+        "expected": expected,
         "checks": [{"passed": outcome} for outcome in outcomes],
     }
     if snapshot:
-        row["case"] = _case(case_id)
+        row["case"] = _case(case_id, expected)
     if error:
         row["error"] = error
     return row
@@ -64,6 +64,7 @@ def _start_server(tmp_path):
                     _row("unchanged", [True]),
                     _row("missing-snapshot", [True, True]),
                     _row("unavailable", [True], error="provider failed"),
+                    _row("other-regression", [True, True], expected="另一个正确答案"),
                 ],
             },
             {
@@ -74,6 +75,7 @@ def _start_server(tmp_path):
                     _row("unchanged", [True]),
                     _row("missing-snapshot", [False], snapshot=False),
                     _row("unavailable", [False], error="provider failed"),
+                    _row("other-regression", [True, False], expected="另一个正确答案"),
                 ],
             },
         ],
@@ -113,11 +115,13 @@ def test_saves_selected_regression_snapshots_without_modifying_evaluation(tmp_pa
         })
 
         expected_case = _case("regression")
+        unselected_case = _case("other-regression", "另一个正确答案")
         assert status == 201
         assert dataset["id"]
         assert dataset["name"] == "回归数据集"
         assert dataset["case_count"] == 1
         assert dataset["cases"] == [expected_case]
+        assert unselected_case not in dataset["cases"]
         assert load_dataset(config["failure_workbench_path"], dataset["id"]) == dataset
         assert len(list_datasets(config["failure_workbench_path"])) == 1
         assert (config["storage_path"] / f"{EVALUATION_ID}.json").read_bytes() == evaluation_bytes

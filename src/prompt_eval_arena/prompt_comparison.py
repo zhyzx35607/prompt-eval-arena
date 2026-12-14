@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any
 
 from prompt_eval_arena.regression_review import _check_score
@@ -44,6 +45,41 @@ def build_prompt_comparison(
         "summary": summary,
         "cases": cases,
     }
+
+
+def select_regression_case_snapshots(
+    evaluation: dict[str, Any],
+    baseline_name: str,
+    candidate_name: str,
+    case_ids: list[str],
+) -> list[dict[str, Any]]:
+    """Select original candidate snapshots for regressions in a saved comparison."""
+    if not isinstance(case_ids, list) or not case_ids:
+        raise ValueError("请选择至少一个回归样本")
+    if any(not isinstance(case_id, str) or not case_id.strip() for case_id in case_ids):
+        raise ValueError("所选样本编号无效")
+
+    selected_ids = list(dict.fromkeys(case_ids))
+    comparison = build_prompt_comparison(evaluation, baseline_name, candidate_name)
+    comparison_cases = {case["case_id"]: case for case in comparison["cases"]}
+    unknown_ids = [case_id for case_id in selected_ids if case_id not in comparison_cases]
+    if unknown_ids:
+        raise ValueError("所选样本不属于本次提示词比较")
+    if any(comparison_cases[case_id]["status"] != "regression" for case_id in selected_ids):
+        raise ValueError("只能选择比较结果中的回归样本")
+
+    candidate = next(
+        variant for variant in evaluation["variants"]
+        if isinstance(variant, dict) and variant.get("name") == comparison["candidate"]
+    )
+    candidate_rows = _rows_by_id(candidate)
+    snapshots = []
+    for case_id in selected_ids:
+        snapshot = candidate_rows[case_id].get("case")
+        if not isinstance(snapshot, dict):
+            raise ValueError("候选回归样本缺少原始数据集快照")
+        snapshots.append(deepcopy(snapshot))
+    return snapshots
 
 
 def _select_variants(

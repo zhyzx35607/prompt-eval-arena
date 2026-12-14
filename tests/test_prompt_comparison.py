@@ -2,7 +2,10 @@ from copy import deepcopy
 
 import pytest
 
-from prompt_eval_arena.prompt_comparison import build_prompt_comparison
+from prompt_eval_arena.prompt_comparison import (
+    build_prompt_comparison,
+    select_regression_case_snapshots,
+)
 
 
 def _snapshot(case_id):
@@ -151,3 +154,49 @@ def test_build_prompt_comparison_rejects_duplicate_case_ids():
 
     with pytest.raises(ValueError, match="样本编号重复"):
         build_prompt_comparison(evaluation)
+
+
+def test_select_regression_case_snapshots_preserves_exact_candidate_cases_and_deduplicates_ids():
+    baseline_row = _row("regression", [True, True])
+    candidate_row = _row("regression", [True, False])
+    candidate_row["case"]["custom"] = {"preserved": [1, 2]}
+    evaluation = _evaluation([baseline_row], [candidate_row])
+
+    cases = select_regression_case_snapshots(
+        evaluation, "baseline", "candidate", ["regression", "regression"],
+    )
+
+    assert cases == [candidate_row["case"]]
+    assert cases[0] is not candidate_row["case"]
+    assert cases[0]["input"] is not candidate_row["case"]["input"]
+    assert cases[0]["checks"] == candidate_row["case"]["checks"]
+    assert cases[0]["custom"] == {"preserved": [1, 2]}
+
+
+@pytest.mark.parametrize(
+    ("case_ids", "message"),
+    [
+        ([], "请选择至少一个回归样本"),
+        (["unknown"], "不属于本次提示词比较"),
+        (["unchanged"], "只能选择比较结果中的回归样本"),
+    ],
+)
+def test_select_regression_case_snapshots_rejects_invalid_selections(case_ids, message):
+    evaluation = _evaluation(
+        [_row("regression", [True, True]), _row("unchanged", [True])],
+        [_row("regression", [True, False]), _row("unchanged", [True])],
+    )
+
+    with pytest.raises(ValueError, match=message):
+        select_regression_case_snapshots(evaluation, "baseline", "candidate", case_ids)
+
+
+def test_select_regression_case_snapshots_requires_original_candidate_snapshot():
+    baseline_row = _row("regression", [True, True])
+    candidate_row = _row("regression", [True, False])
+    baseline_row.pop("case")
+    candidate_row.pop("case")
+    evaluation = _evaluation([baseline_row], [candidate_row])
+
+    with pytest.raises(ValueError, match="缺少原始数据集快照"):
+        select_regression_case_snapshots(evaluation, "baseline", "candidate", ["regression"])

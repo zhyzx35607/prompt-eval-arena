@@ -296,6 +296,15 @@
           <label for="prompt-candidate">候选版本<select id="prompt-candidate"></select></label>
         </div>
         <div class="side-by-side-summary-counts" id="prompt-comparison-summary" role="status"></div>
+        <div class="prompt-regression-dataset">
+          <div class="prompt-regression-dataset-heading"><div><h4>将回归案例保存为数据集</h4><p>仅保存已勾选的回归案例，可载入数据集继续评测。</p></div><span id="prompt-regression-selection" role="status" aria-live="polite">已选择 0 个回归案例</span></div>
+          <div class="prompt-regression-dataset-fields">
+            <label for="prompt-dataset-name">数据集名称<input id="prompt-dataset-name" type="text" maxlength="120" placeholder="例如：提示词回归案例" autocomplete="off"></label>
+            <button class="primary-button" id="save-regression-dataset" type="button" disabled>保存为数据集</button>
+          </div>
+          <p class="prompt-dataset-status" id="prompt-dataset-status" role="status" aria-live="polite"></p>
+          <a class="secondary-button prompt-dataset-open" id="prompt-dataset-open" href="#setup" hidden>载入新数据集并返回评测设置</a>
+        </div>
         <div class="comparison-cases" id="prompt-comparison-cases"></div>
       </section>
       <section class="panel review-notes-filter-panel" aria-labelledby="review-notes-filter-title">

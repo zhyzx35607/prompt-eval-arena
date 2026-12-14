@@ -53,7 +53,7 @@ from prompt_eval_arena.multiturn_cases import (
 from prompt_eval_arena.multiturn_cases import (
     save_case as save_multiturn_case,
 )
-from prompt_eval_arena.prompt_comparison import build_prompt_comparison
+from prompt_eval_arena.prompt_comparison import build_prompt_comparison, select_regression_case_snapshots
 from prompt_eval_arena.prompt_revision import PromptRevisionStore
 from prompt_eval_arena.regression_report import build_report as build_regression_report
 from prompt_eval_arena.regression_report import render_csv as render_regression_csv
@@ -1672,6 +1672,45 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
             parsed = urlparse(self.path)
             path = unquote(parsed.path)
             raw_path = parsed.path
+            comparison_datasets_suffix = "/prompt-comparison/datasets"
+            if path.startswith("/api/evaluations/") and path.endswith(comparison_datasets_suffix):
+                evaluation_id = path.removeprefix("/api/evaluations/").removesuffix(comparison_datasets_suffix).strip("/")
+                if not evaluation_id or "/" in evaluation_id:
+                    self._json(404, {"error": "找不到这份评测结果"})
+                    return
+                evaluation = runner.get_evaluation(evaluation_id)
+                if evaluation is None:
+                    self._json(404, {"error": "找不到这份评测结果"})
+                    return
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if not isinstance(payload, dict):
+                        raise ValueError("数据集请求必须是 JSON 对象")
+                    name = payload.get("name")
+                    baseline_name = payload.get("baseline")
+                    candidate_name = payload.get("candidate")
+                    if not isinstance(name, str) or not name.strip():
+                        raise ValueError("请输入数据集名称")
+                    if not all(
+                        isinstance(value, str) and value.strip()
+                        for value in (baseline_name, candidate_name)
+                    ):
+                        raise ValueError("请选择基线版本和候选版本")
+                    cases = select_regression_case_snapshots(
+                        evaluation,
+                        baseline_name,
+                        candidate_name,
+                        payload.get("case_ids"),
+                    )
+                    dataset = save_dataset(config["failure_workbench_path"], name, cases)
+                    self._json(201, load_dataset(config["failure_workbench_path"], dataset["id"]))
+                except json.JSONDecodeError:
+                    self._json(400, {"error": "JSON 格式有误，请检查请求内容"})
+                except (ValueError, KeyError, TypeError) as error:
+                    self._json(400, {"error": str(error)})
+                except OSError:
+                    self._json(500, {"error": "回归样本数据集保存失败，请重试"})
+                return
             if path == "/api/blind-preference/sessions":
                 try:
                     payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))

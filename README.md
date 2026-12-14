@@ -51,6 +51,8 @@ uv run prompt-arena serve --config examples/ollama.yaml
 
 也可以从“已保存评测”重新打开结果继续比较。此功能读取同一次评测中已经保存的回答和自动评分，不会再次调用模型或改写评测记录；它与需要分别运行两次实验的“实验对比”不同。
 
+若要把退步样本保存为可复用的数据集，在“提示词版本对比”中选择基线和候选版本，勾选“仅看回归”，再勾选要复测的退步样本。输入数据集名称并点击“保存为数据集”；保存成功后，点击“载入新数据集并返回评测设置”，修改提示词并重新评测。未勾选的样本不会加入数据集，原评测结果保持不变。
+
 下面的浏览器烟测使用仓库附带的脱敏演示评测 JSON（`examples/blind_judging/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641.json`，含两版提示词结果和三条虚构发票样本）检查评分变化、回归筛选、样本详情跳转及原评测保留情况。脚本会启动真实应用 HTTP 服务，调用实际评测导入和查询路由，再用 Chromium 打开实际工作台页面；没有 mock 路由或模拟比较实现。此流程不需要外部模型服务，也不会现场调用模型。先安装项目依赖和 Chromium：
 
 ```sh
@@ -60,6 +62,16 @@ uv run --with playwright python scripts/smoke_prompt_comparison.py
 ```
 
 烟测成功时会打印 JSON 摘要，其中逐条列出基线 / 候选得分和变化量，并验证三条样本使用相同编号、退步样本可跳转到失败评分项，以及刷新后原评测历史和文件字节均未改变。CI 使用同一烟测命令：`uv run --with playwright python scripts/smoke_prompt_comparison.py`。
+
+可用以下浏览器烟测验证从提示词版本比较、选择退步样本、保存数据集到载入评测设置的流程。先同步项目依赖并安装 Chromium；CI 则通过 Playwright 安装 Chromium 及系统依赖：
+
+```sh
+uv sync
+uv run --with playwright python -m playwright install chromium
+uv run --with playwright python scripts/smoke_regression_dataset.py
+```
+
+烟测成功时以退出码 `0` 结束并打印 JSON 摘要，确认只保存已勾选的退步样本、保存的数据集可通过页面链接载入，且不需要调用外部模型服务。
 
 ## 逐条比较两个提示词的真实回答
 

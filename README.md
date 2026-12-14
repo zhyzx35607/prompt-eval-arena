@@ -77,17 +77,16 @@ uv run prompt-arena serve --config examples/ollama.yaml
 
 ### 验证保存后重新评测的完整流程
 
-全新克隆后，在仓库根目录执行以下命令。需要 Python 3.10 以上、`uv`，以及环境中**已安装的 Chromium**；命令只安装项目和 Playwright Python 包，不下载浏览器。若已有浏览器缓存不在默认位置，先把 `PLAYWRIGHT_BROWSERS_PATH` 设为该缓存目录。虚拟环境和烟测产物均位于 `${TMPDIR:-/tmp}`，不会写入仓库的数据目录。
+全新克隆后，在仓库根目录执行以下命令。需要 Python 3.10 以上、`uv`，以及与 Playwright 版本兼容且已安装的 Chromium。该命令会安装项目和 Playwright Python 包，不下载浏览器；若浏览器缓存不在默认位置，先将 `PLAYWRIGHT_BROWSERS_PATH` 设为缓存目录。虚拟环境、uv 缓存和烟测产物均放在 `${TMPDIR:-/tmp}` 下。
 
 ```sh
-REGRESSION_SMOKE_ENV="$(mktemp -d "${TMPDIR:-/tmp}/prompt-arena-regression-venv.XXXXXX")"
-uv venv "$REGRESSION_SMOKE_ENV"
-uv pip install --python "$REGRESSION_SMOKE_ENV/bin/python" -e . playwright
-. "$REGRESSION_SMOKE_ENV/bin/activate"
-python scripts/smoke_regression_dataset.py
+set -eu
+export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/prompt-arena-regression-venv"
+export UV_CACHE_DIR="${TMPDIR:-/tmp}/prompt-arena-uv-cache"
+uv run --with playwright python scripts/smoke_regression_dataset.py
 ```
 
-脚本会启动真实应用和可控的本地 OpenAI 兼容服务，通过浏览器运行两版提示词，得到“改进 1 条、持平 1 条、回归 2 条”；再只勾选其中 1 条回归，命名保存，确认保存数量为 1。重启应用后，脚本重新打开这个数据集，用下一版提示词完成新评测，并检查原案例的输入、参考答案、评分检查项和原评测仍然保留。无需外部模型服务或 API 密钥。成功时终端会输出验证摘要和临时产物目录，可查看截图、保存的数据集 JSONL 和两轮评测结果。
+脚本通过真实网页启动提示词比较、筛选并保存退步样本，重启应用后重新打开数据集并启动下一轮评测。成功判据是命令退出码为 `0`，摘要确认比较结果包含 1 条改进、1 条持平和 2 条退步，只保存勾选的 1 条退步样本，且重启后可打开该数据集并完成新评测；脚本还会核对原样本的输入、参考答案和评分检查项以及原评测记录仍可读取。无需外部模型服务或 API 密钥。烟测摘要会给出临时产物目录，其中包含页面截图、服务日志、保存的数据集和评测结果。
 
 只需验证已保存结果的比较时，也可运行 `python scripts/smoke_prompt_comparison.py`。旧脚本导入脱敏演示评测，只检查评分变化、回归筛选和详情跳转，不会现场调用模型，不能代替上述保存数据集后重新评测的验证。
 

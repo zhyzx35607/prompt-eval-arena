@@ -20,4 +20,4 @@ trap write_exit_code EXIT
 mkdir -p -- "$artifact_dir/config" "$artifact_dir/evidence" "$artifact_dir/logs" \
     "$artifact_dir/input" "$artifact_dir/results" "$artifact_dir/repair-datasets"
 
-python "$script_dir/smoke_regression_dataset.py" 2>&1 | tee "$artifact_dir/logs/run.log"
+uv run --with playwright python "$script_dir/smoke_regression_dataset.py" 2>&1 | tee "$artifact_dir/logs/run.log"

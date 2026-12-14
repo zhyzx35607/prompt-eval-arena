@@ -5,6 +5,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import traceback
 import uuid
@@ -18,8 +19,10 @@ from urllib.request import urlopen
 import yaml
 from playwright.sync_api import expect, sync_playwright
 
-ROOT = Path(os.environ["SMOKE_REPO_ROOT"])
-ARTIFACTS = Path(os.environ["SMOKE_ARTIFACT_DIR"])
+ROOT = Path(os.environ.get("SMOKE_REPO_ROOT", Path(__file__).resolve().parents[1]))
+ARTIFACTS = Path(
+    os.environ.get("SMOKE_ARTIFACT_DIR", tempfile.mkdtemp(prefix="smoke-regression-dataset-"))
+)
 EXAMPLE = ROOT / "examples/failure_workbench"
 EVALUATION_ID = "11111111-2222-4333-8444-555555555555"
 DATASET_NAME = "CLI restart persistence regression dataset"
@@ -90,6 +93,10 @@ def free_port() -> int:
 
 def server_log(log_path: Path) -> str:
     return log_path.read_text(encoding="utf-8", errors="replace")
+
+
+def print_stage(stage: str, message: str) -> None:
+    print(f"[{stage}] {message}", flush=True)
 
 
 def read_jsonl(path: Path) -> list[dict]:
@@ -203,6 +210,10 @@ def start_cli_server(config_path: Path, port: int, log_path: Path) -> subprocess
         try:
             with urlopen(f"{base_url}/api/config", timeout=0.5) as response:
                 if response.status == 200:
+                    print_stage(
+                        "服务启动",
+                        f"CLI 服务已就绪：/api/config HTTP {response.status}，pid={process.pid}",
+                    )
                     return process
         except (OSError, URLError):
             time.sleep(0.1)
@@ -222,6 +233,11 @@ def stop_cli_server(process: subprocess.Popen) -> None:
 
 
 def main() -> None:
+    print_stage("证据", f"运行 artifact：{ARTIFACTS}")
+    print_stage(
+        "浏览器安装",
+        "本脚本只验证已安装的 Chromium 能启动；安装命令单独执行，不能替代业务结果验收。",
+    )
     for directory in ("config", "evidence", "input", "logs", "repair-datasets", "results"):
         (ARTIFACTS / directory).mkdir(parents=True, exist_ok=True)
     cases_path = ARTIFACTS / "input" / "cases.jsonl"
@@ -267,6 +283,7 @@ def main() -> None:
         with sync_playwright() as playwright, ExitStack() as cleanup:
             browser = playwright.chromium.launch()
             cleanup.callback(browser.close)
+            print_stage("页面交互", "Chromium 已启动，打开失败复盘页并编辑退步样本。")
             page = browser.new_page(viewport={"width": 1440, "height": 1000})
             page.on("pageerror", lambda error: browser_errors.append(str(error)))
 
@@ -304,6 +321,10 @@ def main() -> None:
             assert dataset_summary["name"] == dataset_name, dataset_summary
             assert dataset_summary["case_count"] == 2, dataset_summary
             assert len(dataset_summary["cases"]) == 2, dataset_summary
+            print_stage(
+                "页面交互",
+                f"已保存退步样本数据集：HTTP 201，dataset_id={dataset_id}，case_count=2。",
+            )
             expect(page.locator(".saved-dataset-row")).to_have_count(1)
             expect(page.locator(".failure-processed.is-processed")).to_have_count(2)
             persisted_dataset_path = ARTIFACTS / "repair-datasets" / f"{dataset_id}.jsonl"
@@ -331,6 +352,7 @@ def main() -> None:
             expect(dataset_row).to_have_count(1)
             expect(dataset_row).to_contain_text(dataset_name)
             expect(dataset_row).to_contain_text(EVALUATION_ID)
+            print_stage("页面交互", "CLI 重启后数据集重新出现在列表中，并从保存列表打开。")
             save_screenshot(page, "03-dataset-listed-after-restart.png")
             page.locator(f'.saved-dataset-row a[href="/?dataset={dataset_id}"]').click()
             expect(page.locator("#config-summary")).to_contain_text("已载入复盘数据集")
@@ -343,6 +365,7 @@ def main() -> None:
                 variant_cards.nth(index).locator(".variant-prompt").fill("{{input.question}}")
             save_screenshot(page, "04-dataset-loaded-for-evaluation.png")
 
+            print_stage("业务评测", "通过页面启动真实 /api/evaluations 评测，等待 HTTP 201。")
             with page.expect_response(
                 lambda response: response.request.method == "POST"
                 and response.url.endswith("/api/evaluations"),
@@ -358,6 +381,10 @@ def main() -> None:
             assert len(rows) == 4, rows
             assert all(row["passed"] and not row.get("error") for row in rows), evaluation
             assert {row["response"] for row in rows} == set(expected_answers), evaluation
+            print_stage(
+                "业务评测",
+                "业务结果验收通过：4 行结果、4 行 passed=true、4 行无 error、回答与期望值完全一致。",
+            )
             expect(page.locator("#results-section")).to_be_visible()
             persisted_evaluation_path = storage_path / f"{evaluation['id']}.json"
             assert persisted_evaluation_path.is_file(), persisted_evaluation_path
@@ -390,11 +417,16 @@ def main() -> None:
                 expect(cards.nth(0).locator(".response").first).to_have_text(expected_answer)
                 expect(cards.nth(0).locator(".status-pill.pass")).to_contain_text("通过")
             save_screenshot(results_page, "06-results-restored-after-restart.png")
+            print_stage(
+                "业务结果恢复",
+                "再次重启后重新打开评测，逐案例核对回答文本与“通过”状态。",
+            )
 
             assert original_result_path.read_bytes() == original_result, "The source experiment was modified"
             assert not browser_errors, browser_errors
             summary = {
                 "success": True,
+                "artifact_dir": str(ARTIFACTS),
                 "source_evaluation_opened": EVALUATION_ID,
                 "dataset_id": dataset_id,
                 "dataset_reappeared_after_cli_restart": True,
@@ -404,6 +436,27 @@ def main() -> None:
                 "saved_answers_and_pass_status_rendered_after_restart": True,
                 "source_experiment_unchanged": True,
                 "browser_errors": browser_errors,
+                "acceptance": {
+                    "browser_installation": "独立前置步骤，不作为业务验收",
+                    "cli_service_start": {
+                        "initial_start_ready": True,
+                        "restart_count": 2,
+                        "api_config_http_200": True,
+                    },
+                    "page_interaction": {
+                        "dataset_saved_http_201": True,
+                        "dataset_reopened_from_saved_list": True,
+                        "browser_errors": [],
+                    },
+                    "business_result": {
+                        "evaluation_post_http_201": True,
+                        "result_rows": 4,
+                        "passed_rows": 4,
+                        "rows_without_error": 4,
+                        "exact_expected_answers": True,
+                        "results_restored_after_restart": True,
+                    },
+                },
                 "screenshots": sorted(path.name for path in (ARTIFACTS / "evidence").glob("*.png")),
             }
             write_json(ARTIFACTS / "evidence" / "dataset-api-response.json", dataset_summary)

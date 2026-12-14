@@ -9,8 +9,6 @@ on:
 jobs:
   test-and-build:
     runs-on: ubuntu-latest
-    env:
-      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.prompt-arena/playwright-browsers
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -23,12 +21,30 @@ jobs:
         run: uv run python -m compileall -q src/prompt_eval_arena src/prompt_arena
       - run: uv run --with pytest pytest -q
       - run: uv build
-      - run: uv run --with playwright python -m playwright install --with-deps chromium
-      - run: uv run --with playwright python scripts/smoke_regression_report.py
-      - run: uv run --with playwright python examples/regression_review/smoke.py
-      - run: uv run --with playwright python scripts/smoke_experiment_compare.py
-      - run: uv run --with playwright python scripts/smoke_prompt_comparison.py
-      - run: uv run --with playwright python scripts/smoke_blind_voting.py
-      - run: uv run --with playwright python scripts/smoke_failure_dataset_ui.py
-      - run: uv run --with playwright python scripts/smoke_shareable_report.py --evaluation examples/failure_workbench/saved-results/11111111-2222-4333-8444-555555555555.json
-      - run: uv run --with playwright python -m prompt_eval_arena.blind_judging.smoke --output .prompt-arena/blind-judging-smoke
+      - env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/.prompt-arena/playwright-browsers
+        run: uv run --with playwright python -m playwright install --with-deps chromium
+      - env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/.prompt-arena/playwright-browsers
+        run: uv run --with playwright python scripts/smoke_regression_report.py
+      - env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/.prompt-arena/playwright-browsers
+        run: uv run --with playwright python examples/regression_review/smoke.py
+      - env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/.prompt-arena/playwright-browsers
+        run: uv run --with playwright python scripts/smoke_experiment_compare.py
+      - env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/.prompt-arena/playwright-browsers
+        run: uv run --with playwright python scripts/smoke_prompt_comparison.py
+      - env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/.prompt-arena/playwright-browsers
+        run: uv run --with playwright python scripts/smoke_blind_voting.py
+      - env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/.prompt-arena/playwright-browsers
+        run: uv run --with playwright python scripts/smoke_failure_dataset_ui.py
+      - env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/.prompt-arena/playwright-browsers
+        run: uv run --with playwright python scripts/smoke_shareable_report.py --evaluation examples/failure_workbench/saved-results/11111111-2222-4333-8444-555555555555.json
+      - env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/.prompt-arena/playwright-browsers
+        run: uv run --with playwright python -m prompt_eval_arena.blind_judging.smoke --output .prompt-arena/blind-judging-smoke

@@ -162,10 +162,13 @@ def _compare_case(
 def _same_snapshot(baseline_row: dict[str, Any], candidate_row: dict[str, Any]) -> bool:
     baseline_case, candidate_case = baseline_row.get("case"), candidate_row.get("case")
     if baseline_case is not None or candidate_case is not None:
-        return (
-            isinstance(baseline_case, dict)
-            and isinstance(candidate_case, dict)
-            and baseline_case == candidate_case
+        if not isinstance(baseline_case, dict) or not isinstance(candidate_case, dict):
+            return False
+        fields = ("id", "input", "expected", "checks", "tags", "image", "case_type")
+        return all(
+            baseline_case.get(field) == candidate_case.get(field)
+            for field in fields
+            if field in baseline_case or field in candidate_case
         )
 
     required = ("input", "expected")

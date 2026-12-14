@@ -238,6 +238,18 @@ h1 { font: 600 clamp(32px, 4vw, 45px)/1.07 'Space Grotesk', sans-serif; letter-s
 .comparison-case.improvement { border-color: #d3e9d9; }
 .comparison-case-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 9px 11px; background: #fafbf9; }
 .comparison-case-head strong { font-size: 11px; }
+.prompt-regression-checkbox { display: inline-flex; align-items: center; gap: 5px; color: #8f3932; font-size: 10px; }
+.prompt-regression-checkbox input { margin: 0; accent-color: #a64038; }
+.prompt-regression-dataset { display: grid; gap: 12px; margin-top: 15px; padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: #fbfcfa; }
+.prompt-regression-dataset-heading, .prompt-regression-dataset-fields { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.prompt-regression-dataset-heading h4 { margin: 0 0 4px; font-size: 12px; }
+.prompt-regression-dataset-heading p { margin: 0; color: var(--muted); font-size: 10px; }
+.prompt-regression-dataset-heading [role="status"] { color: #687066; font-size: 10px; }
+.prompt-regression-dataset-fields label { display: grid; flex: 1; gap: 5px; color: #687066; font-size: 10px; }
+.prompt-regression-dataset-fields input { width: min(100%, 340px); height: 34px; border: 1px solid var(--line); border-radius: 6px; padding: 0 9px; background: white; color: #30362f; font-size: 11px; }
+.prompt-regression-dataset-fields button:disabled { cursor: not-allowed; opacity: .55; }
+.prompt-dataset-status { margin: 0; color: #286946; font-size: 10px; }
+.prompt-dataset-open { justify-self: start; }
 .change-pill { border-radius: 99px; padding: 3px 7px; color: #687066; background: #eef0eb; font: 500 9px 'DM Mono', monospace; text-transform: uppercase; }
 .change-pill.regression { color: #a64038; background: var(--red-pale); }
 .change-pill.improvement { color: #286946; background: var(--green-pale); }

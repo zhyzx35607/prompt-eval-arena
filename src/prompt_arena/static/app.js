@@ -1,5 +1,5 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { config: {}, cases: [], templates: [], evaluations: [], baselines: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, scorecard: null, scorecardDimension: '', scorecardRequest: 0, promptComparison: null, promptComparisonRequest: 0, sideBySideRequest: 0, reviewNotesFilterRequest: 0, sampleReviewNoteKey: '', sampleReviewNoteRequest: 0, sampleReviewNote: null, errorBuckets: null, costReport: null, reviewQueueVariants: [], reviewQueueSaving: false, promptRevision: { evaluationId: '', revisions: [], selectedCaseIds: new Set(), activeRevisionId: '', defaultRevisionId: '' }, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', datasetSource: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
+const state = { config: {}, cases: [], templates: [], evaluations: [], baselines: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, scorecard: null, scorecardDimension: '', scorecardRequest: 0, promptComparison: null, promptComparisonRequest: 0, promptRegressionSelected: new Set(), promptDatasetSaving: false, sideBySideRequest: 0, reviewNotesFilterRequest: 0, sampleReviewNoteKey: '', sampleReviewNoteRequest: 0, sampleReviewNote: null, errorBuckets: null, costReport: null, reviewQueueVariants: [], reviewQueueSaving: false, promptRevision: { evaluationId: '', revisions: [], selectedCaseIds: new Set(), activeRevisionId: '', defaultRevisionId: '' }, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', datasetSource: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
 const draftKey = 'prompt-arena-variants-v1';
 const conversationDraftKey = 'prompt-arena-conversation-variants-v1';
 const sweepDraftKey = 'prompt-arena-sweep-v1';
@@ -1746,6 +1746,10 @@ async function loadPromptComparison(requestId = ++state.promptComparisonRequest)
   if (!result) return;
   const baseline = $('#prompt-baseline').value;
   const candidate = $('#prompt-candidate').value;
+  state.promptComparison = null;
+  state.promptRegressionSelected.clear();
+  resetPromptDatasetResult();
+  updatePromptRegressionSelection();
   updatePromptComparisonUrl();
   $('#prompt-comparison-summary').innerHTML = '<p class="loading-line">正在读取已保存的评分…</p>';
   $('#prompt-comparison-cases').replaceChildren();
@@ -1792,7 +1796,11 @@ function renderPromptComparison(comparison = state.promptComparison) {
     <div><strong>${Number(summary.unavailable || 0)}</strong><span>不可比较</span></div>
   </div><p class="side-by-side-summary-note">${escapeHTML(comparison.candidate || $('#prompt-candidate').value)} − ${escapeHTML(comparison.baseline || $('#prompt-baseline').value)} · 共 ${total} 个案例</p>`;
   const regressionsOnly = $('#prompt-regressions-only').checked;
-  const cases = (comparison.cases || []).filter((item) => !regressionsOnly || item.status === 'regression');
+  const comparisonCases = comparison.cases || [];
+  const regressionIds = new Set(comparisonCases.filter((item) => item.status === 'regression').map((item) => item.case_id));
+  state.promptRegressionSelected = new Set([...state.promptRegressionSelected].filter((caseId) => regressionIds.has(caseId)));
+  updatePromptRegressionSelection();
+  const cases = comparisonCases.filter((item) => !regressionsOnly || item.status === 'regression');
   if (!cases.length) {
     $('#prompt-comparison-cases').innerHTML = `<p class="empty-inline">${regressionsOnly ? '没有发现回归案例。' : '本次评测没有可比较的案例。'}</p>`;
     return;
@@ -1804,14 +1812,84 @@ function renderPromptComparison(comparison = state.promptComparison) {
     const detail = status === 'unavailable'
       ? promptComparisonReason(item.reason)
       : `${escapeHTML(comparison.baseline || $('#prompt-baseline').value)} ${promptComparisonScore(item.baseline_score)} → ${escapeHTML(comparison.candidate || $('#prompt-candidate').value)} ${promptComparisonScore(item.candidate_score)}`;
+    const selection = status === 'regression'
+      ? `<label class="prompt-regression-checkbox"><input class="prompt-regression-select" type="checkbox" data-case-id="${escapeHTML(item.case_id)}" aria-label="选择退步案例 ${escapeHTML(caseData ? caseLabel(caseData) : item.case_id)}" ${state.promptRegressionSelected.has(item.case_id) ? 'checked' : ''} ${state.promptDatasetSaving ? 'disabled' : ''}><span>选择复测</span></label>`
+      : '';
     return `<article class="comparison-case ${status}">
-      <div class="comparison-case-head"><strong>${escapeHTML(caseData ? caseLabel(caseData) : item.case_id)}</strong><span class="change-pill ${status}">${promptComparisonStatus(status)}</span><span class="score-change">${escapeHTML(change)}</span><button class="text-button prompt-inspect" type="button" data-case-id="${escapeHTML(item.case_id)}">查看回答</button></div>
+      <div class="comparison-case-head"><strong>${escapeHTML(caseData ? caseLabel(caseData) : item.case_id)}</strong><span class="change-pill ${status}">${promptComparisonStatus(status)}</span><span class="score-change">${escapeHTML(change)}</span>${selection}<button class="text-button prompt-inspect" type="button" data-case-id="${escapeHTML(item.case_id)}">查看回答</button></div>
       <div class="change-labels">${detail}</div>
     </article>`;
   }).join('');
+  $('#prompt-comparison-cases').querySelectorAll('.prompt-regression-select').forEach((input) => {
+    input.addEventListener('change', () => {
+      if (input.checked) state.promptRegressionSelected.add(input.dataset.caseId);
+      else state.promptRegressionSelected.delete(input.dataset.caseId);
+      updatePromptRegressionSelection();
+    });
+  });
   $('#prompt-comparison-cases').querySelectorAll('.prompt-inspect').forEach((button) => {
     button.addEventListener('click', () => inspectPromptComparisonCase(button.dataset.caseId));
   });
+}
+
+function resetPromptDatasetResult() {
+  $('#prompt-dataset-status').textContent = '';
+  $('#prompt-dataset-open').hidden = true;
+  $('#prompt-dataset-open').href = '#setup';
+}
+
+function updatePromptRegressionSelection() {
+  const count = state.promptRegressionSelected.size;
+  $('#prompt-regression-selection').textContent = `已选择 ${count} 个回归案例`;
+  $('#save-regression-dataset').disabled = !state.promptComparison || !count || !$('#prompt-dataset-name').value.trim() || state.promptDatasetSaving;
+  $('#prompt-swap').disabled = state.promptDatasetSaving;
+  document.querySelectorAll('.prompt-regression-select').forEach((input) => {
+    input.disabled = state.promptDatasetSaving;
+  });
+}
+
+async function savePromptRegressionDataset() {
+  const result = state.result;
+  const comparison = state.promptComparison;
+  const comparisonRequest = state.promptComparisonRequest;
+  const name = $('#prompt-dataset-name').value.trim();
+  const caseIds = [...state.promptRegressionSelected];
+  if (!result || !comparison || !name || !caseIds.length || state.promptDatasetSaving) return;
+
+  state.promptDatasetSaving = true;
+  const isCurrentComparison = () => state.result?.id === result.id
+    && state.promptComparisonRequest === comparisonRequest
+    && state.promptComparison === comparison;
+  $('#prompt-dataset-status').textContent = '正在保存所选案例…';
+  $('#prompt-baseline').disabled = true;
+  $('#prompt-candidate').disabled = true;
+  updatePromptRegressionSelection();
+  try {
+    const dataset = await api(`/api/evaluations/${encodeURIComponent(result.id)}/prompt-comparison/datasets`, {
+      method: 'POST',
+      body: JSON.stringify({
+        name,
+        baseline: comparison.baseline || $('#prompt-baseline').value,
+        candidate: comparison.candidate || $('#prompt-candidate').value,
+        case_ids: caseIds,
+      }),
+    });
+    const savedCount = Array.isArray(dataset.cases) ? dataset.cases.length : caseIds.length;
+    if (isCurrentComparison()) {
+      $('#prompt-dataset-status').textContent = `已保存 ${savedCount} 个回归案例到“${dataset.name || name}”。`;
+      const openLink = $('#prompt-dataset-open');
+      openLink.href = `/?dataset=${encodeURIComponent(dataset.id)}#setup`;
+      openLink.textContent = `载入数据集（${savedCount} 个案例）并返回评测设置`;
+      openLink.hidden = false;
+    }
+  } catch (error) {
+    if (isCurrentComparison()) $('#prompt-dataset-status').textContent = `保存失败：${error.message}`;
+  } finally {
+    state.promptDatasetSaving = false;
+    $('#prompt-baseline').disabled = false;
+    $('#prompt-candidate').disabled = false;
+    updatePromptRegressionSelection();
+  }
 }
 
 function inspectPromptComparisonCase(caseId) {
@@ -3006,6 +3084,8 @@ $('#prompt-swap').addEventListener('click', () => {
   loadPromptComparison();
 });
 $('#prompt-regressions-only').addEventListener('change', () => renderPromptComparison());
+$('#prompt-dataset-name').addEventListener('input', updatePromptRegressionSelection);
+$('#save-regression-dataset').addEventListener('click', savePromptRegressionDataset);
 $('#review-notes-filter-apply').addEventListener('click', () => loadReviewNotesFilter());
 $('#review-notes-filter-reset').addEventListener('click', () => {
   $('#review-notes-filter-has-note').value = '';

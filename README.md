@@ -51,27 +51,38 @@ uv run prompt-arena serve --config examples/ollama.yaml
 
 也可以从“已保存评测”重新打开结果继续比较。此功能读取同一次评测中已经保存的回答和自动评分，不会再次调用模型或改写评测记录；它与需要分别运行两次实验的“实验对比”不同。
 
-若要把退步样本保存为可复用的数据集，在“提示词版本对比”中选择基线和候选版本，勾选“仅看回归”，再勾选要复测的退步样本。输入数据集名称并点击“保存为数据集”；保存成功后，点击“载入新数据集并返回评测设置”，修改提示词并重新评测。未勾选的样本不会加入数据集，原评测结果保持不变。
+将退步样本保存为下一轮评测数据集只需四步：
 
-下面的浏览器烟测使用仓库附带的脱敏演示评测 JSON（`examples/blind_judging/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641.json`，含两版提示词结果和三条虚构发票样本）检查评分变化、回归筛选、样本详情跳转及原评测保留情况。脚本会启动真实应用 HTTP 服务，调用实际评测导入和查询路由，再用 Chromium 打开实际工作台页面；没有 mock 路由或模拟比较实现。此流程不需要外部模型服务，也不会现场调用模型。先安装项目依赖和 Chromium：
+1. 在当前结果或“已保存评测”中打开含两个提示词版本的评测，找到“提示词版本对比”。
+2. 选择基线和候选版本，勾选“仅看回归”，再勾选需要复测的样本旁的“选择复测”。
+3. 填写“数据集名称”，点击“保存为数据集”。保存内容为已勾选样本的输入、期望答案和评分检查项。
+4. 点击“载入数据集（N 个案例）并返回评测设置”，修改提示词并点击“开始对比评测”，即可用该数据集复测。
+
+### 验证退步数据集的完整流程
+
+`scripts/smoke_regression_dataset.py` 会启动本机 OpenAI 兼容 HTTP 模型测试端点和工作台服务，通过 Chromium 在实际页面运行三个虚构样本的两个提示词版本。样本 ID 为 `regression-smoke-regression`、`regression-smoke-improvement` 和 `regression-smoke-unchanged`，分别产生一条退步、一条改善和一条持平。模型测试端点按请求返回固定回答，评测运行器通过真实 HTTP 请求取得回答并评分。脚本随后在页面筛选退步、勾选唯一退步样本、命名保存数据集、重启工作台、重新载入数据集并修改提示词复测，全程使用本机服务。
+
+在仓库根目录执行以下命令。虚拟环境、依赖缓存和临时文件放在 `$TMPDIR`，浏览器沿用 `PLAYWRIGHT_BROWSERS_PATH` 指定的已有 Chromium；未设置时使用已有的默认浏览器缓存目录：
 
 ```sh
-uv sync
-uv run --with playwright python -m playwright install chromium
-uv run --with playwright python scripts/smoke_prompt_comparison.py
+export TMPDIR="$(mktemp -d)"
+export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/ms-playwright}"
+export PIP_CACHE_DIR="$TMPDIR/pip-cache"
+export XDG_CACHE_HOME="$TMPDIR/cache"
+export PYTHONPYCACHEPREFIX="$TMPDIR/pycache"
+python3 -m venv "$TMPDIR/venv"
+. "$TMPDIR/venv/bin/activate"
+python -m pip install -e . playwright
+python scripts/smoke_regression_dataset.py
 ```
 
-烟测成功时会打印 JSON 摘要，其中逐条列出基线 / 候选得分和变化量，并验证三条样本使用相同编号、退步样本可跳转到失败评分项，以及刷新后原评测历史和文件字节均未改变。CI 使用同一烟测命令：`uv run --with playwright python scripts/smoke_prompt_comparison.py`。
-
-可用以下浏览器烟测验证从提示词版本比较、选择退步样本、保存数据集到载入评测设置的流程。先同步项目依赖并安装 Chromium；CI 则通过 Playwright 安装 Chromium 及系统依赖：
+成功时脚本以退出码 `0` 结束并打印 JSON 摘要。摘要包含 `output_dir`、`model_service_request_count`、`comparison_summary`、`selected_case_ids`、`dataset`、`restart_reevaluation`、`screenshots` 和 `server_logs`。`comparison_summary` 列出 `regression`、`improvement`、`unchanged` 和 `unavailable` 计数；`dataset` 列出数据集 `id`、`case_count`、`case_ids` 和 `jsonl_path`；`restart_reevaluation` 列出 `dataset_opened`、`evaluation_id`、`case_count`、`case_ids`、`passed` 和 `model_request_count`。初次比较应有 3 条样本，计数依次为 1、1、1、0；模型测试端点应收到 7 次请求，其中首轮评测 6 次、重启后复测 1 次。`selected_case_ids`、`dataset.case_ids` 和 `restart_reevaluation.case_ids` 均应只含 `regression-smoke-regression`。截图和日志等产物默认写入系统临时目录下的唯一工作区；可通过 `--output-dir` 将产物写入指定目录：
 
 ```sh
-uv sync
-uv run --with playwright python -m playwright install chromium
-uv run --with playwright python scripts/smoke_regression_dataset.py
+python scripts/smoke_regression_dataset.py --output-dir "$TMPDIR/regression-dataset-smoke"
 ```
 
-烟测成功时以退出码 `0` 结束并打印 JSON 摘要，确认只保存已勾选的退步样本、保存的数据集可通过页面链接载入，且不需要调用外部模型服务。
+CI 使用 `uv run --with playwright python scripts/smoke_regression_dataset.py` 运行完整数据集流程。针对仓库内三条虚构发票样本的比较、回归筛选和详情跳转，也可在同一环境运行 `python scripts/smoke_prompt_comparison.py`。该脚本读取 `examples/blind_judging/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641.json`，预期为 1 条退步、2 条持平，并校验原评测文件字节与评测历史。CI 使用 `uv run --with playwright python scripts/smoke_prompt_comparison.py`。
 
 ## 逐条比较两个提示词的真实回答
 

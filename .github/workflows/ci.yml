@@ -10,15 +10,16 @@ jobs:
   test-and-build:
     runs-on: ubuntu-latest
     env:
-      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.prompt-arena/playwright-browsers
+      UV_CACHE_DIR: ${{ runner.temp }}/uv-cache
+      UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/venv
+      TMPDIR: ${{ runner.temp }}
+      PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: 设置 uv 虚拟环境路径
-        run: echo "UV_PROJECT_ENVIRONMENT=${RUNNER_TEMP}/venv" >> "${GITHUB_ENV}"
       - name: 编译检查
         run: uv run python -m compileall -q src/prompt_eval_arena src/prompt_arena
       - run: uv run --with pytest pytest -q
@@ -32,3 +33,4 @@ jobs:
       - run: uv run --with playwright python scripts/smoke_failure_dataset_ui.py
       - run: uv run --with playwright python scripts/smoke_shareable_report.py --evaluation examples/failure_workbench/saved-results/11111111-2222-4333-8444-555555555555.json
       - run: uv run --with playwright python -m prompt_eval_arena.blind_judging.smoke --output .prompt-arena/blind-judging-smoke
+      - run: uv run --with playwright python scripts/smoke_regression_dataset.py

@@ -11,6 +11,7 @@ from pathlib import Path
 
 from .conversation import ConversationRunner, load_scenario
 from .dataset import add_case, add_cases, clone_result_case, write_cases
+from .json_utils import json_values_equal
 from prompt_eval_arena.dataset_import import failures_csv, failures_jsonl, map_csv, map_jsonl
 from prompt_eval_arena.model_value_map import aggregate_evaluation, export_csv, filter_candidates
 from prompt_eval_arena.prompt_sweeps import preview_sweep, run_sweep
@@ -330,17 +331,12 @@ def _evaluation_import(args: argparse.Namespace) -> None:
     if args.source.resolve() == target_path.resolve():
         print(json.dumps({"evaluation_id": evaluation_id, "reused": True}, ensure_ascii=False))
         return
-    canonical_content = json.dumps(evaluation, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     if target_path.is_file():
         try:
             existing = _normalize_imported_evaluation(json.loads(target_path.read_text(encoding="utf-8")))
         except (OSError, ValueError, TypeError, json.JSONDecodeError):
             existing = None
-        existing_content = (
-            json.dumps(existing, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-            if existing is not None else None
-        )
-        if existing_content != canonical_content:
+        if existing is None or not json_values_equal(existing, evaluation):
             raise ValueError(f"评测编号已存在但内容不同：{evaluation_id}")
         reused = True
     else:

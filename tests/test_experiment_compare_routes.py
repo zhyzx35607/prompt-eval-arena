@@ -25,6 +25,8 @@ def test_saved_evaluation_import_is_reusable_and_does_not_overwrite_results(tmp_
     base_url = f"http://127.0.0.1:{server.server_port}/api/experiment-compare"
     source = Path(__file__).resolve().parents[1] / "examples/regression_baselines/base.json"
     evaluation = json.loads(source.read_text(encoding="utf-8"))
+    evaluation["metadata"] = {"enabled": True}
+    evaluation["variants"][0]["avg_latency_ms"] = 0.0
 
     def import_result(value):
         request = Request(
@@ -43,6 +45,14 @@ def test_saved_evaluation_import_is_reusable_and_does_not_overwrite_results(tmp_
         assert imported["case_count"] == 3 and not imported["reused"]
         status, imported = import_result(evaluation)
         assert status == 200 and imported["reused"]
+        equivalent_evaluation = json.loads(json.dumps(evaluation))
+        equivalent_evaluation["variants"][0]["avg_latency_ms"] = 0
+        status, imported = import_result(equivalent_evaluation)
+        assert status == 200 and imported["reused"]
+        boolean_changed = json.loads(json.dumps(evaluation))
+        boolean_changed["metadata"]["enabled"] = 1
+        status, conflict = import_result(boolean_changed)
+        assert status == 409 and "内容不同" in conflict["error"]
         with urlopen(base_url + "/evaluations") as response:
             assert [item["id"] for item in json.loads(response.read())] == [evaluation["id"]]
         original_response = evaluation["variants"][0]["rows"][0]["response"]

@@ -330,13 +330,23 @@ Ollama 示例支持 `PROMPT_ARENA_PROVIDER`、`PROMPT_ARENA_BASE_URL`、`PROMPT_
 
 ## 自定义案例与模板
 
-`examples/cases/extraction.jsonl` 内置六条发票抽取案例，覆盖不同日期格式、缺少到期日以及小计和税额干扰项。每个非空行是一个 JSON 对象，包含 `id`、输入对象 `input`、可选的参考答案 `expected` 和检查项数组 `checks`。支持 `exact`、`contains`、`regex` 和 `json_parse` 检查，例如：
+`examples/cases/extraction.jsonl` 内置六条发票抽取案例，覆盖不同日期格式、缺少到期日以及小计和税额干扰项。标准案例数据集采用 JSONL 格式：每个非空行都是一个独立的 JSON 对象，不要把所有案例再包成一个 JSON 数组。每个案例使用以下字段：
 
-```json
-{"id":"invoice-1","input":{"text":"Invoice A-17 from Cedar, total $39.00"},"expected":{"invoice_number":"A-17"},"checks":[{"type":"json_parse"},{"type":"contains","expected":"A-17"}]}
+- `id`：必填的非空字符串，作为样本的稳定标识，不能重复。
+- `input`：必填的输入对象。常见写法是 `{"text":"..."}`，模板可通过 `{{input.text}}` 读取，也可以放置其他嵌套字段。
+- `expected`：可选的参考答案，可以是字符串、对象、数组或数字；它用于结果查看和复核。
+- `checks`：必填的非空检查项数组；每个检查项都要有 `type`。支持 `exact`、`contains`、`regex` 和 `json_parse`。
+- `tags`：可选的字符串数组，用于按能力、来源或问题类型筛选案例。
+
+例如，下面是一个可以直接放入标准案例 JSONL 文件的完整案例：
+
+```jsonl
+{"id":"invoice-1","input":{"text":"Invoice A-17 from Cedar, total $39.00"},"expected":{"invoice_number":"A-17"},"checks":[{"type":"json_parse"},{"type":"contains","expected":"A-17"}],"tags":["invoice"]}
 ```
 
-所有检查项均通过时案例才算通过。`expected` 仅供查看，只有 `checks` 会影响评分。`exact` 会先去掉回答首尾空白再比较；`contains` 区分大小写；`regex` 搜索回答文本，可用 `ignore_case: true` 忽略大小写；`json_parse` 要求回答是有效 JSON，因此 Markdown 代码围栏会导致检查失败。
+所有检查项均通过时案例才算通过。`expected` 仅供查看，只有 `checks` 会影响评分。`exact` 使用检查项中的 `expected`，并先去掉回答首尾空白再比较；`contains` 区分大小写；`regex` 使用检查项中的 `pattern` 搜索回答文本，可用 `ignore_case: true` 忽略大小写；`json_parse` 要求回答是有效 JSON，因此 Markdown 代码围栏会导致检查失败。
+
+网页或命令行的“导入数据集”适合把外部问答文件转换成上述标准案例：例如源文件中的 `question` 会映射到 `input.text`，`reference_answer` 会映射到 `expected`，并自动生成一个 `exact` 检查项。源文件字段名可以不同；`question`、`reference_answer` 只是示例，不是标准案例格式的固定字段。若要保留自定义的 `contains`、`regex` 或多个检查项，请直接按上述标准格式编写 JSONL，或在工作台中编辑案例。
 
 模板是 `examples/templates` 下可复用的 `.txt`、`.md` 或 `.prompt` 文件。`{{text}}` 等占位符读取案例输入中的字段，也支持 `{{customer.name}}` 这样的嵌套路径。占位字段缺失时，程序会在发送模型请求前停止并说明问题。编辑或增删模板后，工作台会在重新读取模板时加载改动。
 
@@ -357,6 +367,13 @@ Ollama 示例支持 `PROMPT_ARENA_PROVIDER`、`PROMPT_ARENA_BASE_URL`、`PROMPT_
 
 保存数据集只会转换并保存样本，不会调用模型。随后在导入数据集列表中选择数据集并载入现有评测工作台；按平常流程选择模型和提示词版本，再启动评测时才会向配置的模型服务发起请求。提示词可用 `{{input.text}}` 插入映射的问题。导入样本会进入常规实验运行流程，实验结果可在结果页查看、复核和导出。一个数据集可以重复载入和评测，每次运行都会保存为常规评测。
 
+导入后立即运行一次评测的完整路径如下：
+
+1. 按[安装与快速开始](#安装与快速开始)启动工作台；使用 Ollama 时先启动 Ollama 并下载配置中的模型。
+2. 在首页“导入数据集”区域上传文件，映射“输入”“期望答案”和可选的“样本标识”（CSV 还可映射标签），点击“预览字段映射”确认有效样本和失败行，再填写名称并保存。
+3. 在“已导入的数据集”列表点击“载入工作台并评测”。工作台会载入这批样本并回到评测设置区；此时可以选择模型和一个或多个提示词版本。
+4. 确认提示词能读取导入的问题（通常使用 `{{input.text}}`），点击“开始评测”或“开始对比评测”。这一步才会调用模型；完成后在结果页查看逐题回答、检查项和汇总得分。
+
 以下浏览器烟测会在真实网页中上传 CSV、预览两条有效样本和一条无效样本、确认导入、载入数据集，并通过现有评测运行器完成评测。烟测使用本地 OpenAI 兼容测试端点返回固定回答，无需外部服务凭据；它还会检查保存的回答和问题行下载。安装 Chromium 后运行：
 
 ```sh
@@ -366,7 +383,9 @@ PLAYWRIGHT_BROWSERS_PATH=.prompt-arena/playwright-browsers UV_PROJECT_ENVIRONMEN
 
 ## 通过命令行导入数据集
 
-CLI 的 `dataset import` 默认把映射成功的样本追加到配置文件 `cases` 指向的 JSONL 数据集中。先用 `--dry-run` 检查映射和失败行，不修改目标数据集：
+CLI 的 `dataset import` 默认把映射成功的样本追加到配置文件 `cases` 指向的 JSONL 数据集中。建议先预览，再正式导入。下面的 JSONL 示例使用 `question` 作为输入、`reference_answer` 作为期望答案、`sample_id` 作为样本编号；这些字段名也可以替换成源文件中的实际字段名。
+
+先预览映射和失败行，不修改目标数据集：
 
 ```sh
 uv run prompt-arena dataset import examples/dataset_import/original_samples.jsonl \
@@ -375,7 +394,28 @@ uv run prompt-arena dataset import examples/dataset_import/original_samples.json
   --dry-run --failures-output .prompt-arena/import-failures.jsonl
 ```
 
-确认结果后，去掉 `--dry-run` 即可追加有效样本。CLI 支持顶层为数组的 JSON、JSONL、NDJSON 和 CSV；默认按扩展名判断格式。字段映射使用源文件中的 JSON 属性名或 CSV 列名；`--id-field` 可选，不指定时会按源行号生成样本标识。CSV 还可用 `--tags-field` 映射标签列。`--format` 可显式指定 `json`、`jsonl` 或 `csv`；失败行可输出为 JSONL，CSV 导入也可输出为 CSV。终端输出会列出导入数、失败数和失败原因。
+确认预览结果后，去掉 `--dry-run` 正式追加到配置数据集：
+
+```sh
+uv run prompt-arena dataset import examples/dataset_import/original_samples.jsonl \
+  --config examples/ollama.yaml \
+  --input-field question --expected-field reference_answer --id-field sample_id \
+  --failures-output .prompt-arena/import-failures.jsonl
+```
+
+如果不想修改配置文件中的默认数据集，可用 `--name` 保存为独立的命名数据集：
+
+```sh
+uv run prompt-arena dataset import examples/dataset_import/original_samples.jsonl \
+  --config examples/ollama.yaml \
+  --input-field question --expected-field reference_answer --id-field sample_id \
+  --name "Willow 示例数据集" \
+  --failures-output .prompt-arena/import-failures.jsonl
+```
+
+正式导入会输出 JSON 摘要，其中的 `dataset_id` 是独立命名数据集的编号；保留这个编号，后续导出时传给 `--dataset-id`。命名数据集也会出现在网页的“已导入的数据集”列表中，可按[导入后立即运行评测](#从网页导入数据集并运行评测)的步骤载入工作台。未使用 `--name` 时，`dataset_id` 为 `null`，有效样本会追加到配置的 `cases` 文件。
+
+CLI 支持顶层为数组的 JSON、JSONL、NDJSON 和 CSV；默认按扩展名判断格式。字段映射使用源文件中的 JSON 属性名或 CSV 列名；`--id-field` 可选，不指定时会按源行号生成样本标识。CSV 还可用 `--tags-field` 映射标签列。`--format` 可显式指定 `json`、`jsonl` 或 `csv`；失败行可输出为 JSONL，CSV 导入也可输出为 CSV。终端输出会列出导入数、失败数和失败原因。
 
 例如，将仓库 CSV 示例中的 `question` 和 `reference` 列映射为输入与期望答案：
 
@@ -392,6 +432,17 @@ uv run prompt-arena dataset import examples/dataset_import/original_samples.csv 
 uv run prompt-arena dataset export --config examples/ollama.yaml \
   --output .prompt-arena/cases-export.jsonl
 ```
+
+导出通过 `--name` 创建的独立数据集时，必须提供正式导入输出的 `dataset_id`：
+
+```sh
+DATASET_ID='替换为正式导入输出中的 dataset_id'
+uv run prompt-arena dataset export --config examples/ollama.yaml \
+  --dataset-id "$DATASET_ID" \
+  --output .prompt-arena/willow-export.jsonl
+```
+
+不提供 `--dataset-id` 时，命令导出的是配置文件 `cases` 指向的默认数据集；导出的每一行都是标准案例 JSONL 对象。
 
 ## 图片题与视觉模型对比
 

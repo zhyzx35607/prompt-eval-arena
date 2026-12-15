@@ -75,6 +75,7 @@ from .conversation import ConversationRunner as ScenarioConversationRunner
 from .conversation import load_scenario
 from .conversation_reviews import ConversationReviewStore
 from .dataset import clone_result_case
+from .json_utils import json_values_equal
 from .runner import ConversationRunner as LegacyConversationRunner
 from .runner import EvaluationRunner, load_cases
 from .templates import load_templates
@@ -1743,7 +1744,6 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     evaluation_id = evaluation["id"]
                     evaluation_path = runner.storage_dir / f"{evaluation_id}.json"
                     content = json.dumps(evaluation, ensure_ascii=False, indent=2)
-                    canonical_content = json.dumps(evaluation, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
                     with experiment_compare_import_lock:
                         if evaluation_path.exists():
                             try:
@@ -1752,11 +1752,7 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                                 )
                             except (OSError, ValueError, TypeError, json.JSONDecodeError):
                                 existing = None
-                            existing_content = (
-                                json.dumps(existing, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-                                if existing is not None else None
-                            )
-                            if existing_content != canonical_content:
+                            if existing is None or not json_values_equal(existing, evaluation):
                                 self._json(409, {"error": "该评测编号已存在，但内容不同"})
                                 return
                             reused = True

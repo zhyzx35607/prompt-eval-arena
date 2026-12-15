@@ -231,10 +231,16 @@ def _failure_categories(
 
     categories: list[str] = []
     for source in (row, case):
+        source_categories: list[str] = []
         for key in ("failure_categories", "failure_category", "category"):
             value = source.get(key)
+            if isinstance(value, list) and not value:
+                continue
             values = value if isinstance(value, list) else [value]
-            categories.extend(item.strip() for item in values if isinstance(item, str) and item.strip())
+            source_categories.extend(item.strip() for item in values if isinstance(item, str) and item.strip())
+        if source_categories:
+            categories.extend(source_categories)
+            break
     definitions = case.get("checks") if isinstance(case.get("checks"), list) else []
     for index, check in enumerate(checks):
         if check.get("passed") is True:

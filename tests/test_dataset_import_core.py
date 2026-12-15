@@ -30,3 +30,20 @@ def test_json_array_is_inspected_mapped_and_failed_rows_are_exportable():
     failed_rows = [json.loads(line) for line in failures_jsonl(mapped["failures"]).splitlines()]
     assert failed_rows[0]["sample_id"] == "original-2"
     assert failed_rows[0]["_import_error"] == mapped["failures"][0]["reason"]
+
+
+def test_jsonl_preserves_unicode_line_separators_inside_fields():
+    input_value = "before\u2028middle\u0085after"
+    content = json.dumps({
+        "question": input_value,
+        "answer": "reference",
+    }, ensure_ascii=False) + "\n"
+
+    inspected = inspect_jsonl(content)
+    mapped = map_jsonl(content, {"input": "question", "expected": "answer"})
+
+    assert inspected["row_count"] == 1
+    assert inspected["preview"][0]["values"]["question"] == input_value
+    assert len(mapped["cases"]) == 1
+    assert mapped["cases"][0]["input"]["text"] == input_value
+    assert mapped["failures"] == []

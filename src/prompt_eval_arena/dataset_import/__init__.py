@@ -55,7 +55,7 @@ def _read_jsonl(content: str) -> tuple[list[str], list[dict[str, Any]]]:
     headers: list[str] = []
     seen_headers: set[str] = set()
     records: list[dict[str, Any]] = []
-    for row_number, raw_line in enumerate(content.splitlines(), 1):
+    for row_number, raw_line in enumerate(content.split("\n"), 1):
         if not raw_line.strip():
             continue
         try:

@@ -394,7 +394,17 @@ def _evaluation_export(args: argparse.Namespace) -> None:
 
 def _run(args: argparse.Namespace) -> None:
     config, _ = load_config(args.config)
-    cases = load_cases(config["cases_path"])
+    dataset_id = None
+    cases_path = config["cases_path"]
+    if args.dataset_id:
+        try:
+            dataset_id = str(uuid.UUID(args.dataset_id))
+        except (ValueError, AttributeError):
+            raise ValueError("导入数据集编号必须是 UUID") from None
+        cases_path = config["storage_path"] / "dataset-import" / f"{dataset_id}.jsonl"
+        if not cases_path.is_file():
+            raise ValueError(f"找不到导入数据集：{dataset_id}")
+    cases = load_cases(cases_path)
     templates = load_templates(config["templates_path"])
     if args.template:
         wanted = {name.casefold() for name in args.template}
@@ -412,9 +422,11 @@ def _run(args: argparse.Namespace) -> None:
         case_ids=args.case_id,
         tags=args.tag,
         tag_match=args.tag_match,
+        dataset_id=dataset_id,
     )
     print(json.dumps({
         "evaluation_id": result["id"],
+        "dataset_id": dataset_id,
         "model": result["model"],
         "case_count": result["case_count"],
         "selected_case_ids": result["selected_case_ids"],
@@ -609,6 +621,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     run_parser = commands.add_parser("run", help="运行已保存的提示词模板，可筛选题目或标签")
     run_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"), help="配置文件路径")
+    run_parser.add_argument("--dataset-id", help="运行指定的命名导入数据集；默认使用配置数据集")
     run_parser.add_argument("--template", action="append", help="要运行的模板名称；可重复指定（默认运行全部）")
     run_parser.add_argument("--case-id", action="append", help="要包含的题目编号；可重复指定")
     run_parser.add_argument("--tag", action="append", help="只运行带有指定标签的题目；可重复指定")

@@ -16,6 +16,22 @@ function display(value) {
 
 function score(value) { return value == null ? "未评分" : `${Number(value).toFixed(1)} 分`; }
 function delta(value) { return value == null ? "不适用" : `${value > 0 ? "+" : ""}${Number(value).toFixed(1)} 分`; }
+function incomparable(sample) {
+  if (!sample.baseline || !sample.candidate) return false;
+  const status = String(sample.status || "").trim().toLowerCase();
+  return sample.score_comparable === false || [
+    "不可比较", "无法比较", "incomparable", "not_comparable", "not-comparable", "not comparable",
+  ].includes(status);
+}
+function comparisonReason(sample) {
+  const reason = sample.comparability_reason || sample.comparison_reason;
+  return ({
+    scoring_basis_mismatch: "两侧评分依据不同",
+    missing_scoring_basis: "至少一侧缺少评分依据",
+    missing_baseline: "基线未运行该样本",
+    missing_candidate: "候选未运行该样本",
+  })[reason] || reason || "评分依据不同或不完整";
+}
 function showError(error) { $("#page-error").textContent = error.message; $("#page-error").hidden = false; }
 function selection(side) { return state.evaluations.find((item) => item.id === $(`#${side}-evaluation`).value); }
 
@@ -121,25 +137,38 @@ function answer(sample, sideName, label) {
   const checks = node("div", "checks");
   for (const check of side?.checks || []) checks.append(node("span", check.passed ? "pass" : "fail", `${check.passed ? "✓" : "×"} ${display(check.detail || check.type || "评分项")}`));
   column.append(checks);
+  const basisDetails = node("details", "scoring-basis-details");
+  basisDetails.append(node("summary", "", "评分依据"));
+  basisDetails.append(node("pre", "", side?.scoring_basis?.length ? display(side.scoring_basis) : side ? "（缺少评分依据）" : "此实验未运行该样本"));
+  column.append(basisDetails);
   return column;
 }
 
 function renderSample(sample) {
-  const tone = sample.status === "退化" ? "regression" : sample.status === "改进" ? "improvement" : "unchanged";
+  const isNotComparable = incomparable(sample);
+  const status = isNotComparable ? "不可比较" : sample.status;
+  const tone = isNotComparable ? "incomparable" : status === "退化" ? "regression" : status === "改进" ? "improvement" : "unchanged";
   const card = node("article", `comparison-case is-${tone}`);
   card.dataset.caseId = sample.case_id;
   const header = node("header", "case-header");
   const title = node("div", "comparison-summary");
-  title.append(node("h3", "case-title", sample.case_id), node("span", `badge ${tone}`, sample.status));
-  if (sample.new_failure) title.append(node("span", "badge new-failure", "新增失败"));
+  title.append(node("h3", "case-title", sample.case_id), node("span", `badge ${tone}`, status));
+  if (sample.new_failure && !isNotComparable) title.append(node("span", "badge new-failure", "新增失败"));
   if (!sample.baseline || !sample.candidate) title.append(node("span", "badge coverage", sample.sample_presence));
-  header.append(title, node("span", "case-delta", `评分变化 ${delta(sample.score_delta)}`));
+  header.append(title, node("span", "case-delta", isNotComparable ? "评分变化 不可比较" : `评分变化 ${delta(sample.score_delta)}`));
+  if (isNotComparable) {
+    const notice = node("section", "comparability-note");
+    notice.append(node("strong", "", `不可比较原因：${comparisonReason(sample)}`));
+    card.append(header, notice);
+  } else {
+    card.append(header);
+  }
   const inputs = node("div", "case-context");
   inputs.append(context(sample.baseline, "基线"), context(sample.candidate, "候选"));
   const answers = node("div", "answers");
   answers.append(answer(sample, "baseline", "基线"), answer(sample, "candidate", "候选"));
-  card.append(header, inputs, answers);
-  const flags = [sample.score_changed && "评分变化", sample.failure_category_changed && "失败类别变化", sample.answer_changed && "回答文本变化", sample.input_changed && "输入变化"].filter(Boolean);
+  card.append(inputs, answers);
+  const flags = [!isNotComparable && sample.score_changed && "评分变化", sample.failure_category_changed && "失败类别变化", sample.answer_changed && "回答文本变化", sample.input_changed && "输入变化"].filter(Boolean);
   if (flags.length) card.append(node("div", "case-flags", flags.join(" · ")));
   return card;
 }
@@ -148,7 +177,7 @@ function renderCases() {
   if (!state.comparison) return;
   const filter = $("#change-filter").value;
   const key = { score: "score_changed", failure_category: "failure_category_changed", answer: "answer_changed" }[filter];
-  const samples = state.comparison.samples.filter((sample) => !key || sample[key]);
+  const samples = state.comparison.samples.filter((sample) => !key || (filter !== "score" || !incomparable(sample)) && sample[key]);
   $("#comparison-cases").replaceChildren(...samples.map(renderSample));
   if (!samples.length) $("#comparison-cases").append(node("p", "empty", "没有符合当前筛选条件的样本。"));
   $("#case-count-label").textContent = `当前显示 ${samples.length} / ${state.comparison.total_cases} 条样本`;
@@ -172,6 +201,7 @@ async function compare() {
       metric("对齐样本", summary.matched_cases, `新增 ${summary.added_cases} · 移除 ${summary.removed_cases}`),
       metric("改进", summary.improved_cases, "候选评分或通过状态提升", "delta positive"),
       metric("退化", summary.regressed_cases, `其中新增失败 ${summary.new_failures} 条`, "delta negative"),
+      metric("不可比较", summary.incomparable_cases ?? result.samples.filter(incomparable).length, "评分依据缺失或不一致"),
       metric("评分变化", summary.score_changes, "共同样本的评分变化"),
       metric("失败类别变化", summary.failure_category_changes, "两侧失败分类不同"),
       metric("回答文本变化", summary.answer_changes, `输入变化 ${summary.input_changes} 条`),

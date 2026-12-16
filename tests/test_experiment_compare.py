@@ -16,10 +16,14 @@ def test_saved_experiments_align_by_id_and_export_current_changes():
         json.loads((EXAMPLES / f"{name}.json").read_text(encoding="utf-8"))
         for name in ("base", "candidate")
     ]
+    baseline["variants"][0]["rows"].reverse()
     candidate["variants"][0]["rows"].reverse()
     comparison = build_comparison(baseline, candidate)
     samples = {sample["case_id"]: sample for sample in comparison["samples"]}
 
+    assert [sample["case_id"] for sample in comparison["samples"]] == [
+        "invoice-number", "total-due", "currency",
+    ]
     assert comparison["summary"]["matched_cases"] == 3
     assert comparison["summary"]["new_failures"] == 1
     assert samples["invoice-number"]["status"] == "退化"
@@ -58,3 +62,168 @@ def test_chinese_character_highlight_and_dataset_boundary():
     candidate["dataset_id"] = "other-invoices"
     with pytest.raises(ValueError, match="同一数据集"):
         build_comparison(baseline, candidate)
+
+
+def test_scores_compare_only_when_scoring_bases_match():
+    def experiment(identifier, response, passed, checks):
+        case = {"id": "shared", "input": "question", "expected": "answer", "checks": checks}
+        return {
+            "id": identifier,
+            "dataset_id": "dataset",
+            "variants": [{"name": identifier, "rows": [{
+                "case_id": "shared",
+                "case": case,
+                "input": case["input"],
+                "response": response,
+                "passed": passed,
+                "checks": [{"passed": passed}],
+            }]}],
+        }
+
+    definition = [{"type": "exact", "value": "answer"}]
+    reordered_definition = [{"value": "answer", "type": "exact"}]
+    same_basis = build_comparison(
+        experiment("before", "wrong", False, definition),
+        experiment("after", "answer", True, reordered_definition),
+    )
+    same_sample = same_basis["samples"][0]
+    assert same_sample["status"] == "改进"
+    assert same_sample["score_delta"] == 100
+    assert same_sample["score_changed"]
+    assert same_sample["comparison_reason"] == "matching_scoring_basis"
+    assert same_sample["baseline"]["scoring_basis"] == definition
+    assert same_sample["candidate"]["scoring_basis"] == reordered_definition
+    assert same_basis["summary"]["incomparable_cases"] == 0
+
+    different_basis = build_comparison(
+        experiment("before", "wrong", False, definition),
+        experiment("after", "answer", True, [{"type": "contains", "value": "answer"}]),
+    )
+    different_sample = different_basis["samples"][0]
+    assert different_sample["status"] == "不可比较"
+    assert different_sample["score_delta"] is None
+    assert not different_sample["score_changed"]
+    assert not different_sample["new_failure"]
+    assert different_sample["comparison_reason"] == "scoring_basis_mismatch"
+    assert different_sample["answer_changed"]
+    assert different_basis["summary"]["incomparable_cases"] == 1
+    assert different_basis["summary"]["improved_cases"] == 0
+    assert different_basis["summary"]["regressed_cases"] == 0
+    assert different_basis["summary"]["average_score_delta"] == 0.0
+
+
+@pytest.mark.parametrize("missing_side", ["baseline", "candidate", "both"])
+def test_missing_scoring_basis_makes_matched_scores_incomparable(missing_side):
+    def experiment(identifier, passed, include_basis):
+        case = {"id": "shared", "input": "question", "expected": "answer"}
+        if include_basis:
+            case["checks"] = [{"type": "exact", "value": "answer"}]
+        return {"id": identifier, "variants": [{"name": identifier, "rows": [{
+            "case_id": "shared", "case": case, "response": identifier,
+            "passed": passed, "checks": [{"passed": passed}],
+        }]}]}
+
+    baseline_has_basis = missing_side == "candidate"
+    candidate_has_basis = missing_side == "baseline"
+    comparison = build_comparison(
+        experiment("before", True, baseline_has_basis),
+        experiment("after", False, candidate_has_basis),
+    )
+    sample = comparison["samples"][0]
+    assert sample["status"] == "不可比较"
+    assert sample["comparison_reason"] == "missing_scoring_basis"
+    expected_basis = [{"type": "exact", "value": "answer"}]
+    assert sample["baseline"]["scoring_basis"] == (expected_basis if baseline_has_basis else None)
+    assert sample["candidate"]["scoring_basis"] == (expected_basis if candidate_has_basis else None)
+    assert sample["score_delta"] is None
+    assert not sample["score_changed"]
+    assert not sample["new_failure"]
+    assert sample["answer_changed"]
+    assert comparison["summary"]["incomparable_cases"] == 1
+
+
+def test_added_and_removed_cases_keep_presence_statuses_without_score_comparison():
+    def row(case_id, passed, checks):
+        case = {"id": case_id, "input": case_id, "checks": checks}
+        return {
+            "case_id": case_id,
+            "case": case,
+            "response": case_id,
+            "passed": passed,
+            "checks": [{"passed": passed}],
+        }
+
+    baseline = {"id": "before", "variants": [{"name": "before", "rows": [
+        row("shared", True, [{"type": "exact", "value": "shared"}]),
+        row("removed", True, []),
+    ]}]}
+    candidate = {"id": "after", "variants": [{"name": "after", "rows": [
+        row("shared", True, [{"type": "exact", "value": "shared"}]),
+        row("added", False, []),
+    ]}]}
+
+    comparison = build_comparison(baseline, candidate)
+    samples = {sample["case_id"]: sample for sample in comparison["samples"]}
+    assert samples["added"]["status"] == "新增样本"
+    assert samples["added"]["new_failure"]
+    assert samples["added"]["score_delta"] is None
+    assert samples["removed"]["status"] == "移除样本"
+    assert samples["removed"]["score_delta"] is None
+    assert comparison["summary"]["added_cases"] == 1
+    assert comparison["summary"]["removed_cases"] == 1
+    assert comparison["summary"]["incomparable_cases"] == 0
+    assert [sample["case_id"] for sample in comparison["samples"]] == ["added", "shared", "removed"]
+
+
+def test_comparison_orders_regressions_first_and_case_ids_stably():
+    matching_basis = [{"type": "exact", "value": "expected"}]
+
+    def row(case_id, passed, basis=matching_basis):
+        case = {"id": case_id, "input": f"问题 {case_id}"}
+        if basis is not None:
+            case["checks"] = basis
+        return {
+            "case_id": case_id,
+            "case": case,
+            "response": f"回答 {case_id}",
+            "passed": passed,
+            "checks": [{"passed": passed}],
+        }
+
+    baseline_rows = [
+        row("regression-z", True),
+        row("regression-a", True),
+        row("improvement", False),
+        row("unchanged", True),
+        row("mismatch", True, matching_basis),
+        row("missing", True, None),
+        row("removed", True),
+    ]
+    candidate_rows = [
+        row("regression-z", False),
+        row("regression-a", False),
+        row("improvement", True),
+        row("unchanged", True),
+        row("mismatch", True, [{"type": "contains", "value": "expected"}]),
+        row("missing", False, None),
+        row("added-failure", False),
+    ]
+
+    def experiment(identifier, rows):
+        return {"id": identifier, "variants": [{"name": identifier, "rows": rows}]}
+
+    expected_order = [
+        "regression-a", "regression-z", "added-failure", "improvement", "unchanged",
+        "mismatch", "missing", "removed",
+    ]
+    forward = build_comparison(experiment("before", baseline_rows), experiment("after", candidate_rows))
+    reversed_rows = build_comparison(
+        experiment("before", list(reversed(baseline_rows))),
+        experiment("after", list(reversed(candidate_rows))),
+    )
+
+    assert [sample["case_id"] for sample in forward["samples"]] == expected_order
+    assert [sample["case_id"] for sample in reversed_rows["samples"]] == expected_order
+    assert [sample["status"] for sample in forward["samples"]] == [
+        "退化", "退化", "新增样本", "改进", "无变化", "不可比较", "不可比较", "移除样本",
+    ]

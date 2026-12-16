@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import difflib
+import json
 from io import StringIO
 from typing import Any
 
@@ -54,6 +55,18 @@ def build_comparison(
         )
         for case_id in case_ids
     ]
+    status_priority = {
+        "退化": 0,
+        "改进": 2,
+        "无变化": 3,
+        "不可比较": 4,
+        "移除样本": 5,
+        "新增样本": 6,
+    }
+    samples.sort(key=lambda sample: (
+        1 if sample["new_failure"] and sample["status"] != "退化" else status_priority[sample["status"]],
+        sample["case_id"],
+    ))
 
     baseline_info = _experiment_info(baseline_eval, baseline)
     candidate_info = _experiment_info(candidate_eval, candidate)
@@ -67,6 +80,7 @@ def build_comparison(
         "improved_cases": sum(sample["status"] == "改进" for sample in samples),
         "regressed_cases": sum(sample["status"] == "退化" for sample in samples),
         "unchanged_cases": sum(sample["status"] == "无变化" for sample in samples),
+        "incomparable_cases": sum(sample["status"] == "不可比较" for sample in samples),
         "new_failures": sum(sample["new_failure"] for sample in samples),
         "score_changes": sum(sample["score_changed"] for sample in samples),
         "failure_category_changes": sum(sample["failure_category_changed"] for sample in samples),
@@ -142,12 +156,19 @@ def _compare_sample(
     old_categories = old["failure_categories"] if old else []
     new_categories = new["failure_categories"] if new else []
     category_changed = old_categories != new_categories
-    score_delta = round(new["score"] - old["score"], 1) if old is not None and new is not None else None
+    comparable, comparison_reason = _scoring_basis_comparability(old, new)
+    score_delta = (
+        round(new["score"] - old["score"], 1)
+        if comparable and old is not None and new is not None else None
+    )
+    score_changed = score_delta is not None and old["score"] != new["score"]
 
     if old is None:
         status = "新增样本"
     elif new is None:
         status = "移除样本"
+    elif not comparable:
+        status = "不可比较"
     elif old["passed"] != new["passed"]:
         status = "改进" if new["passed"] else "退化"
     elif score_delta is not None and score_delta > 0:
@@ -165,14 +186,41 @@ def _compare_sample(
         ),
         "baseline": old,
         "candidate": new,
+        "comparison_reason": comparison_reason,
         "score_delta": score_delta,
         "score_changed": score_changed,
         "failure_category_changed": category_changed,
         "answer_changed": answer_changed,
         "input_changed": input_changed,
-        "new_failure": new is not None and not new["passed"] and (old is None or old["passed"]),
+        "new_failure": (
+            new is not None and not new["passed"] and (old is None or old["passed"])
+            and (old is None or comparable)
+        ),
         "diff": _text_diff(old_response, new_response),
     }
+
+
+def _scoring_basis_comparability(
+    old: dict[str, Any] | None, new: dict[str, Any] | None,
+) -> tuple[bool, str]:
+    if old is None:
+        return False, "missing_baseline"
+    if new is None:
+        return False, "missing_candidate"
+    old_basis, new_basis = old["scoring_basis"], new["scoring_basis"]
+    if not _has_scoring_basis(old_basis) or not _has_scoring_basis(new_basis):
+        return False, "missing_scoring_basis"
+    if _canonical_scoring_basis(old_basis) != _canonical_scoring_basis(new_basis):
+        return False, "scoring_basis_mismatch"
+    return True, "matching_scoring_basis"
+
+
+def _has_scoring_basis(basis: Any) -> bool:
+    return isinstance(basis, list) and bool(basis) and all(isinstance(item, dict) for item in basis)
+
+
+def _canonical_scoring_basis(basis: list[dict[str, Any]]) -> str:
+    return json.dumps(basis, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
 def _sample_side(
@@ -195,6 +243,7 @@ def _sample_side(
         if checks else (100.0 if passed else 0.0)
     )
     case = row.get("case") if isinstance(row.get("case"), dict) else {}
+    scoring_basis = case.get("checks") if isinstance(case.get("checks"), list) else None
     raw_input = row.get("input", case.get("input"))
     raw_expected = row.get("expected", case.get("expected"))
     response = row.get("response", "")
@@ -212,6 +261,7 @@ def _sample_side(
         "passed": passed,
         "error": error,
         "checks": checks,
+        "scoring_basis": scoring_basis,
         "failure_categories": categories,
     }
 

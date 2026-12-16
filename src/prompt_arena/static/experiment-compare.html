@@ -18,7 +18,7 @@
     <section class="intro">
       <p class="eyebrow">逐条检查提示词修改</p>
       <h1>并排比较两次实验的回答差异</h1>
-      <p>选择同一数据集的两次实验，检查输入、评分和逐字差异，快速定位改进、退化与新增失败。</p>
+      <p>选择同一数据集的两次实验，检查输入、评分依据和逐字差异，快速定位改进、退化与新增失败。</p>
     </section>
 
     <section class="panel selection" aria-labelledby="selection-title">
@@ -39,7 +39,7 @@
       </div>
       <div class="selection-actions"><p id="page-status" class="status" role="status" aria-live="polite">正在读取已保存实验…</p><button id="compare-button" class="primary" type="button" disabled>开始对比</button></div>
       <div id="page-error" class="error" role="alert" hidden></div>
-      <details class="comparison-help"><summary>如何读取对比结果</summary><p>使用原始样本编号对齐两次实验。没有数据集标识的旧评测需包含共同样本；仅一侧运行的样本会单独标记。评分按通过的检查项折算为 0–100 分，包含已保存的人工复核结论。失败类别优先使用失败复盘中的分类。</p><p>左侧红色删除线表示移除内容，右侧绿色背景表示新增内容。筛选只保留所选类型有变化的样本；导出 CSV 与当前筛选一致。每侧的“原始样本详情”可查看完整评分卡和原始报告。</p></details>
+      <details class="comparison-help"><summary>如何读取对比结果</summary><p>使用原始样本编号对齐两次实验。没有数据集标识的旧评测需包含共同样本；仅一侧运行的样本会单独标记。只有两侧评分依据一致时才比较评分与通过状态；评分依据缺失或不同的样本会标记为“不可比较”，但仍可检查答案、输入、检查项和两侧各自的评分。失败类别优先使用失败复盘中的分类。</p><p>左侧红色删除线表示移除内容，右侧绿色背景表示新增内容。筛选只保留所选类型有变化的样本；评分筛选不会包含不可比较的样本；导出 CSV 与当前筛选一致。每侧的“原始样本详情”可查看完整评分卡和原始报告。</p></details>
     </section>
 
     <section id="comparison-result" hidden>

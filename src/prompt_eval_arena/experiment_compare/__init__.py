@@ -34,6 +34,11 @@ def build_comparison(
     baseline = _select_variant(baseline_eval, baseline_variant, "基线")
     candidate = _select_variant(candidate_eval, candidate_variant, "候选")
     _validate_same_dataset(baseline_eval, candidate_eval, baseline, candidate)
+    baseline_scoring = _score_configuration(baseline_eval, baseline)
+    candidate_scoring = _score_configuration(candidate_eval, candidate)
+    scoring_comparable, scoring_reason = _scoring_configuration_comparability(
+        baseline_scoring, candidate_scoring,
+    )
     baseline = _apply_ratings(baseline, baseline_ratings or [])
     candidate = _apply_ratings(candidate, candidate_ratings or [])
 
@@ -52,6 +57,8 @@ def build_comparison(
             candidate_rows.get(case_id),
             baseline_categories or {},
             candidate_categories or {},
+            scoring_comparable,
+            scoring_reason,
         )
         for case_id in case_ids
     ]
@@ -71,10 +78,21 @@ def build_comparison(
     baseline_info = _experiment_info(baseline_eval, baseline)
     candidate_info = _experiment_info(candidate_eval, candidate)
     total = len(samples)
-    score_deltas = [sample["score_delta"] for sample in samples if sample["score_delta"] is not None]
+    matched_cases = sum(sample["baseline"] is not None and sample["candidate"] is not None for sample in samples)
+    comparable_samples = [sample for sample in samples if sample["score_delta"] is not None]
+    baseline_scores = [sample["baseline"]["score"] for sample in comparable_samples]
+    candidate_scores = [sample["candidate"]["score"] for sample in comparable_samples]
+    has_shared_samples = matched_cases > 0
+    baseline_average_score = _average(baseline_scores)
+    candidate_average_score = _average(candidate_scores)
+    average_score_delta = (
+        round(candidate_average_score - baseline_average_score, 1)
+        if baseline_average_score is not None and candidate_average_score is not None else None
+    )
     summary = {
         "total_cases": total,
-        "matched_cases": sum(sample["baseline"] is not None and sample["candidate"] is not None for sample in samples),
+        "matched_cases": matched_cases,
+        "shared_cases": matched_cases,
         "added_cases": sum(sample["status"] == "新增样本" for sample in samples),
         "removed_cases": sum(sample["status"] == "移除样本" for sample in samples),
         "improved_cases": sum(sample["status"] == "改进" for sample in samples),
@@ -86,12 +104,29 @@ def build_comparison(
         "failure_category_changes": sum(sample["failure_category_changed"] for sample in samples),
         "answer_changes": sum(sample["answer_changed"] for sample in samples),
         "input_changes": sum(sample["input_changed"] for sample in samples),
-        "average_score_delta": round(sum(score_deltas) / len(score_deltas), 1) if score_deltas else 0.0,
+        "comparable_score_cases": len(comparable_samples),
+        "shared_baseline_average_score": baseline_average_score,
+        "shared_candidate_average_score": candidate_average_score,
+        "average_score_delta": average_score_delta,
+        "average_score_delta_status": "available" if comparable_samples else "no_comparable_scores",
+        "average_score_delta_message": (
+            f"按 {len(comparable_samples)} 个同评分口径样本计算。"
+            if comparable_samples else "没有可比较的评分，平均分与变化暂不可用。"
+        ),
     }
     return {
         "baseline": baseline_info,
         "candidate": candidate_info,
         "dataset_id": baseline_eval.get("dataset_id") or candidate_eval.get("dataset_id"),
+        "comparison_status": "ready" if has_shared_samples else "no_shared_samples",
+        "message": None if has_shared_samples else "两次实验没有共同样本，无法进行逐样本评分比较。",
+        "scoring_configuration": {
+            "baseline": baseline_scoring,
+            "candidate": candidate_scoring,
+            "comparable": scoring_comparable,
+            "reason": scoring_reason,
+            "message": _scoring_configuration_message(scoring_reason),
+        },
         "total_cases": total,
         "summary": summary,
         "samples": samples,
@@ -145,6 +180,8 @@ def _compare_sample(
     new_row: dict[str, Any] | None,
     baseline_categories: dict[str, str],
     candidate_categories: dict[str, str],
+    scoring_comparable: bool,
+    scoring_reason: str,
 ) -> dict[str, Any]:
     old = _sample_side(old_row, case_id, baseline_eval, baseline_variant, baseline_categories.get(case_id))
     new = _sample_side(new_row, case_id, candidate_eval, candidate_variant, candidate_categories.get(case_id))
@@ -156,7 +193,9 @@ def _compare_sample(
     old_categories = old["failure_categories"] if old else []
     new_categories = new["failure_categories"] if new else []
     category_changed = old_categories != new_categories
-    comparable, comparison_reason = _scoring_basis_comparability(old, new)
+    comparable, comparison_reason = _scoring_basis_comparability(
+        old, new, scoring_comparable, scoring_reason,
+    )
     score_delta = (
         round(new["score"] - old["score"], 1)
         if comparable and old is not None and new is not None else None
@@ -187,6 +226,8 @@ def _compare_sample(
         "baseline": old,
         "candidate": new,
         "comparison_reason": comparison_reason,
+        "comparability_reason": _scoring_configuration_message(comparison_reason),
+        "score_comparable": score_delta is not None,
         "score_delta": score_delta,
         "score_changed": score_changed,
         "failure_category_changed": category_changed,
@@ -201,18 +242,87 @@ def _compare_sample(
 
 
 def _scoring_basis_comparability(
-    old: dict[str, Any] | None, new: dict[str, Any] | None,
+    old: dict[str, Any] | None,
+    new: dict[str, Any] | None,
+    scoring_comparable: bool,
+    scoring_reason: str,
 ) -> tuple[bool, str]:
     if old is None:
         return False, "missing_baseline"
     if new is None:
         return False, "missing_candidate"
+    if not scoring_comparable:
+        return False, scoring_reason
     old_basis, new_basis = old["scoring_basis"], new["scoring_basis"]
     if not _has_scoring_basis(old_basis) or not _has_scoring_basis(new_basis):
         return False, "missing_scoring_basis"
     if _canonical_scoring_basis(old_basis) != _canonical_scoring_basis(new_basis):
         return False, "scoring_basis_mismatch"
     return True, "matching_scoring_basis"
+
+
+def _score_configuration(evaluation: dict[str, Any], variant: dict[str, Any]) -> dict[str, str | None]:
+    metric = _configured_value(evaluation, variant, "score_metric", "quality_metric")
+    scale = _configured_value(evaluation, variant, "score_scale")
+    return {"score_metric": metric, "score_scale": scale}
+
+
+def _configured_value(
+    evaluation: dict[str, Any], variant: dict[str, Any], key: str, alias: str | None = None,
+) -> str | None:
+    for source in (evaluation, variant):
+        for candidate_key in (key, alias) if alias else (key,):
+            value = source.get(candidate_key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+    return None
+
+
+def _scoring_configuration_comparability(
+    baseline: dict[str, str | None], candidate: dict[str, str | None],
+) -> tuple[bool, str]:
+    baseline_metric, candidate_metric = baseline["score_metric"], candidate["score_metric"]
+    baseline_scale, candidate_scale = baseline["score_scale"], candidate["score_scale"]
+    if baseline_metric and candidate_metric and (
+        _canonical_score_metric(baseline_metric) != _canonical_score_metric(candidate_metric)
+    ):
+        return False, "score_metric_mismatch"
+    if baseline_scale and candidate_scale and (
+        _canonical_score_scale(baseline_scale) != _canonical_score_scale(candidate_scale)
+    ):
+        return False, "score_scale_mismatch"
+    if baseline_metric and candidate_metric and baseline_scale and candidate_scale:
+        return True, "matching_score_configuration"
+    return True, "incomplete_score_configuration"
+
+
+def _average(values: list[float]) -> float | None:
+    return round(sum(values) / len(values), 1) if values else None
+
+
+def _canonical_score_metric(metric: str) -> str:
+    return metric.strip().casefold()
+
+
+def _canonical_score_scale(scale: str) -> str:
+    normalized = scale.strip().casefold()
+    return "0_to_1" if normalized == "0-1" else normalized
+
+
+def _scoring_configuration_message(reason: str) -> str:
+    return {
+        "matching_scoring_basis": "评分依据一致",
+        "scoring_basis_mismatch": "两侧评分依据不同",
+        "missing_scoring_basis": "至少一侧缺少评分依据",
+        "missing_baseline": "基线未运行该样本",
+        "missing_candidate": "候选未运行该样本",
+        "missing_score_metric": "至少一侧缺少全局评分指标",
+        "missing_score_scale": "至少一侧缺少全局评分尺度",
+        "incomplete_score_configuration": "全局评分口径未完整记录，将依据逐案例评分条件判断",
+        "score_metric_mismatch": "两侧全局评分指标不同",
+        "score_scale_mismatch": "两侧全局评分尺度不同",
+        "matching_score_configuration": "全局评分指标和尺度一致",
+    }.get(reason, reason)
 
 
 def _has_scoring_basis(basis: Any) -> bool:
@@ -350,10 +460,6 @@ def _validate_same_dataset(
     old_dataset, new_dataset = old_eval.get("dataset_id"), new_eval.get("dataset_id")
     if old_dataset and new_dataset and old_dataset != new_dataset:
         raise ValueError("只能比较同一数据集上的两次实验")
-    old_ids = set(_rows_by_id(old_variant))
-    new_ids = set(_rows_by_id(new_variant))
-    if not old_ids.intersection(new_ids):
-        raise ValueError("两次实验没有可对齐的共同样本")
 
 
 def _select_variant(evaluation: dict[str, Any], name: str | None, side: str) -> dict[str, Any]:

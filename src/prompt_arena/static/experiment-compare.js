@@ -15,6 +15,7 @@ function display(value) {
 }
 
 function score(value) { return value == null ? "未评分" : `${Number(value).toFixed(1)} 分`; }
+function average(value) { return value == null ? "暂不可用" : `${Number(value).toFixed(1)} 分`; }
 function delta(value) { return value == null ? "不适用" : `${value > 0 ? "+" : ""}${Number(value).toFixed(1)} 分`; }
 function incomparable(sample) {
   if (!sample.baseline || !sample.candidate) return false;
@@ -103,6 +104,21 @@ function metric(label, value, detail, tone = "") {
   const card = node("article", `metric ${tone}`);
   card.append(node("span", "metric-label", label), node("strong", "metric-value", value), node("span", "metric-detail", detail));
   return card;
+}
+
+function renderComparisonNotices(result, summary) {
+  const notices = [];
+  if (result.message) notices.push({ text: result.message, info: false });
+  const scoring = result.scoring_configuration;
+  if (scoring?.message && scoring.reason !== "matching_score_configuration") {
+    notices.push({ text: scoring.message, info: scoring.comparable });
+  }
+  if (summary.average_score_delta_message) {
+    notices.push({ text: summary.average_score_delta_message, info: summary.average_score_delta_status === "available" });
+  }
+  $("#comparison-notices").replaceChildren(...notices.map((notice) =>
+    node("p", `comparison-notice${notice.info ? " is-info" : ""}`, notice.text),
+  ));
 }
 
 function context(side, label) {
@@ -197,8 +213,14 @@ async function compare() {
     state.comparison = result;
     const summary = result.summary;
     $("#comparison-meta").textContent = `${result.baseline.variant} → ${result.candidate.variant} · ${result.dataset_id || "按共同样本对齐"} · 平均评分变化 ${delta(summary.average_score_delta)}`;
+    renderComparisonNotices(result, summary);
     $("#comparison-summary").replaceChildren(
       metric("对齐样本", summary.matched_cases, `新增 ${summary.added_cases} · 移除 ${summary.removed_cases}`),
+      metric("基线平均评分", average(summary.shared_baseline_average_score), "仅统计可比较的共同样本"),
+      metric("候选平均评分", average(summary.shared_candidate_average_score), "仅统计可比较的共同样本"),
+      metric("平均评分变化", delta(summary.average_score_delta), summary.average_score_delta_message,
+        summary.average_score_delta == null ? "" : summary.average_score_delta > 0 ? "delta positive" : summary.average_score_delta < 0 ? "delta negative" : ""),
+      metric("可比较评分样本", summary.comparable_score_cases, `共同样本 ${summary.matched_cases} 条`),
       metric("改进", summary.improved_cases, "候选评分或通过状态提升", "delta positive"),
       metric("退化", summary.regressed_cases, `其中新增失败 ${summary.new_failures} 条`, "delta negative"),
       metric("不可比较", summary.incomparable_cases ?? result.samples.filter(incomparable).length, "评分依据缺失或不一致"),

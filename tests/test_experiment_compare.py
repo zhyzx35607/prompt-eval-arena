@@ -94,6 +94,7 @@ def test_scores_compare_only_when_scoring_bases_match():
     assert same_sample["baseline"]["scoring_basis"] == definition
     assert same_sample["candidate"]["scoring_basis"] == reordered_definition
     assert same_basis["summary"]["incomparable_cases"] == 0
+    assert same_basis["scoring_configuration"]["reason"] == "incomplete_score_configuration"
 
     different_basis = build_comparison(
         experiment("before", "wrong", False, definition),
@@ -109,7 +110,111 @@ def test_scores_compare_only_when_scoring_bases_match():
     assert different_basis["summary"]["incomparable_cases"] == 1
     assert different_basis["summary"]["improved_cases"] == 0
     assert different_basis["summary"]["regressed_cases"] == 0
-    assert different_basis["summary"]["average_score_delta"] == 0.0
+    assert different_basis["summary"]["comparable_score_cases"] == 0
+    assert different_basis["summary"]["shared_baseline_average_score"] is None
+    assert different_basis["summary"]["shared_candidate_average_score"] is None
+    assert different_basis["summary"]["average_score_delta"] is None
+    assert different_basis["summary"]["average_score_delta_status"] == "no_comparable_scores"
+
+
+def test_comparison_without_shared_samples_returns_unavailable_averages():
+    def experiment(identifier, case_id):
+        case = {"id": case_id, "input": case_id, "checks": [{"type": "exact", "value": case_id}]}
+        return {"id": identifier, "dataset_id": "dataset", "variants": [{"name": identifier, "rows": [{
+            "case_id": case_id,
+            "case": case,
+            "response": case_id,
+            "passed": True,
+            "checks": [{"passed": True}],
+        }]}]}
+
+    comparison = build_comparison(experiment("before", "old-only"), experiment("after", "new-only"))
+
+    assert comparison["comparison_status"] == "no_shared_samples"
+    assert comparison["message"]
+    assert comparison["summary"]["matched_cases"] == 0
+    assert comparison["summary"]["shared_cases"] == 0
+    assert comparison["summary"]["added_cases"] == 1
+    assert comparison["summary"]["removed_cases"] == 1
+    assert comparison["summary"]["comparable_score_cases"] == 0
+    assert comparison["summary"]["shared_baseline_average_score"] is None
+    assert comparison["summary"]["shared_candidate_average_score"] is None
+    assert comparison["summary"]["average_score_delta"] is None
+    assert comparison["summary"]["average_score_delta_status"] == "no_comparable_scores"
+    assert all(sample["score_delta"] is None for sample in comparison["samples"])
+
+
+def test_summary_averages_only_scores_with_matching_per_case_basis():
+    matching_basis = [{"type": "exact", "value": "expected"}]
+    mismatched_basis = [{"type": "contains", "value": "expected"}]
+
+    def row(case_id, basis, checks):
+        return {
+            "case_id": case_id,
+            "case": {"id": case_id, "input": case_id, "checks": basis},
+            "response": case_id,
+            "passed": all(check["passed"] for check in checks),
+            "checks": checks,
+        }
+
+    baseline = {"id": "before", "variants": [{"name": "before", "rows": [
+        row("first", matching_basis, [{"passed": True}]),
+        row("second", matching_basis, [{"passed": False}]),
+        row("different-basis", matching_basis, [{"passed": False}]),
+    ]}]}
+    candidate = {"id": "after", "variants": [{"name": "after", "rows": [
+        row("first", matching_basis, [{"passed": True}]),
+        row("second", matching_basis, [{"passed": True}]),
+        row("different-basis", mismatched_basis, [{"passed": True}]),
+    ]}]}
+
+    summary = build_comparison(baseline, candidate)["summary"]
+
+    assert summary["comparable_score_cases"] == 2
+    assert summary["shared_baseline_average_score"] == 50.0
+    assert summary["shared_candidate_average_score"] == 100.0
+    assert summary["average_score_delta"] == 50.0
+    assert summary["average_score_delta_status"] == "available"
+
+
+@pytest.mark.parametrize(
+    ("configuration_key", "baseline_value", "candidate_value", "reason"),
+    [
+        ("score_metric", "accuracy", "f1", "score_metric_mismatch"),
+        ("score_scale", "0-1", "0-100", "score_scale_mismatch"),
+    ],
+)
+def test_explicit_scoring_configuration_conflicts_make_scores_incomparable(
+    configuration_key, baseline_value, candidate_value, reason,
+):
+    basis = [{"type": "exact", "value": "expected"}]
+
+    def experiment(identifier, value, passed):
+        row = {
+            "case_id": "shared",
+            "case": {"id": "shared", "input": "question", "checks": basis},
+            "response": identifier,
+            "passed": passed,
+            "checks": [{"passed": passed}],
+        }
+        return {
+            "id": identifier,
+            configuration_key: value,
+            "variants": [{"name": identifier, "rows": [row]}],
+        }
+
+    comparison = build_comparison(
+        experiment("before", baseline_value, False),
+        experiment("after", candidate_value, True),
+    )
+    sample = comparison["samples"][0]
+
+    assert comparison["scoring_configuration"]["comparable"] is False
+    assert comparison["scoring_configuration"]["reason"] == reason
+    assert sample["status"] == "不可比较"
+    assert sample["comparison_reason"] == reason
+    assert sample["score_delta"] is None
+    assert comparison["summary"]["average_score_delta"] is None
 
 
 @pytest.mark.parametrize("missing_side", ["baseline", "candidate", "both"])

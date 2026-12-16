@@ -2,7 +2,9 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
+    branches: [main]
   workflow_dispatch:
 
 jobs:
@@ -39,7 +41,7 @@ jobs:
       - run: uv run --with playwright python scripts/smoke_regression_report.py
       - run: uv run --with playwright python examples/regression_review/smoke.py
       - run: uv run --with playwright python scripts/smoke_experiment_compare.py
-      - run: uv run --with playwright python scripts/smoke_eval_run_diff.py
+      - run: uv run --with playwright python scripts/smoke_eval_run_comparison.py
 
   browser-smoke-review:
     runs-on: ubuntu-latest

@@ -1,6 +1,7 @@
 """在本地真实网页中核验 CLI 生成的已保存评测差异。"""
 
 import argparse
+import csv
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -108,6 +109,43 @@ def run_evaluation(environment: dict[str, str], config_path: Path, template: str
         raise RuntimeError(f"CLI 未返回有效 JSON：{completed.stdout}\n{completed.stderr}") from error
 
 
+def run_comparison(environment: dict[str, str], config_path: Path, baseline: dict,
+                   candidate: dict, baseline_variant: str, candidate_variant: str,
+                   output: Path, timeout: int) -> tuple[dict, list[dict[str, str]]]:
+    command = [sys.executable, "-m", "prompt_arena.cli", "evaluation", "compare",
+               "--config", str(config_path), "--baseline-id", baseline["evaluation_id"],
+               "--candidate-id", candidate["evaluation_id"], "--baseline-variant", baseline_variant,
+               "--candidate-variant", candidate_variant]
+    completed = subprocess.run(command, cwd=ROOT, env=environment, capture_output=True,
+                               text=True, timeout=timeout, check=False)
+    if completed.returncode:
+        raise RuntimeError(f"CLI JSON 对比失败：{' '.join(command)}\n{completed.stdout}\n{completed.stderr}")
+    try:
+        comparison = json.loads(completed.stdout)
+    except json.JSONDecodeError as error:
+        raise RuntimeError(f"CLI 未返回有效对比 JSON：{completed.stdout}\n{completed.stderr}") from error
+    (output / "cli-comparison.json").write_text(completed.stdout, encoding="utf-8")
+
+    csv_path = output / "cli-comparison.csv"
+    csv_command = [*command, "--format", "csv", "--output", str(csv_path)]
+    completed = subprocess.run(csv_command, cwd=ROOT, env=environment, capture_output=True,
+                               text=True, timeout=timeout, check=False)
+    if completed.returncode:
+        raise RuntimeError(f"CLI CSV 对比失败：{' '.join(csv_command)}\n{completed.stdout}\n{completed.stderr}")
+    try:
+        csv_status = json.loads(completed.stdout)
+    except json.JSONDecodeError as error:
+        raise RuntimeError(f"CLI 未返回有效 CSV 状态：{completed.stdout}\n{completed.stderr}") from error
+    if csv_status.get("status") != "comparable" or not csv_path.is_file():
+        raise AssertionError(f"CLI CSV 导出状态异常：{csv_status}")
+    with csv_path.open(encoding="utf-8-sig", newline="") as csv_file:
+        reader = csv.DictReader(csv_file)
+        if not reader.fieldnames or "候选回答" not in reader.fieldnames:
+            raise AssertionError(f"CLI CSV 缺少预期列：{reader.fieldnames}")
+        csv_rows = list(reader)
+    return comparison, csv_rows
+
+
 def stop_process(process: subprocess.Popen | None) -> None:
     if process is None or process.poll() is not None:
         return
@@ -119,8 +157,11 @@ def stop_process(process: subprocess.Popen | None) -> None:
         process.wait(timeout=5)
 
 
-def main() -> None:
-    parser = ChineseArgumentParser(description="通过 CLI 运行两次真实评测，并在实验对比页核验逐条差异。")
+def main(homepage_entry: bool = False) -> None:
+    description = "从首页打开已保存评测并核验实验对比。" if homepage_entry else (
+        "运行两次真实评测，通过对比 CLI 和实验对比页核验差异。"
+    )
+    parser = ChineseArgumentParser(description=description)
     parser.add_argument("--timeout", type=int, default=30, help="等待本地网页启动的秒数")
     parser.add_argument("--output", type=Path, help="保留生成评测、网页日志和摘要的目录")
     args = parser.parse_args()
@@ -199,10 +240,34 @@ def main() -> None:
         sys.path.insert(0, str(ROOT / "src"))
         from prompt_eval_arena.experiment_compare import build_comparison
 
-        comparison = build_comparison(evaluations[0], evaluations[1], "Baseline", "Candidate")
+        variant_names = [evaluation["variants"][0]["name"] for evaluation in evaluations]
+        comparison = build_comparison(evaluations[0], evaluations[1], *variant_names)
         assert [(sample["case_id"], sample["status"]) for sample in comparison["samples"]] == [
             ("shared-answer", "改进"), ("baseline-only", "移除样本"), ("candidate-only", "新增样本")
         ]
+        cli_comparison, cli_csv_rows = run_comparison(
+            environment, config_path, baseline_run, candidate_run,
+            *variant_names, output, args.timeout,
+        )
+        assert cli_comparison["status"] == "comparable"
+        assert cli_comparison["baseline"]["id"] == evaluations[0]["id"]
+        assert cli_comparison["candidate"]["id"] == evaluations[1]["id"]
+        assert cli_comparison["summary"]["improved_cases"] == 1
+        assert [(sample["case_id"], sample["status"]) for sample in cli_comparison["samples"]] == [
+            ("shared-answer", "改进"), ("baseline-only", "移除样本"), ("candidate-only", "新增样本")
+        ]
+        assert [row["样本编号"] for row in cli_csv_rows] == [
+            "shared-answer", "baseline-only", "candidate-only"
+        ]
+        csv_by_case = {row["样本编号"]: row for row in cli_csv_rows}
+        assert csv_by_case["shared-answer"]["变化"] == "改进"
+        assert csv_by_case["shared-answer"]["基线评分"] == "50.0"
+        assert csv_by_case["shared-answer"]["候选评分"] == "100.0"
+        assert csv_by_case["shared-answer"]["评分变化"] == "50.0"
+        assert csv_by_case["shared-answer"]["基线回答"] == shared_baseline["response"]
+        assert csv_by_case["shared-answer"]["候选回答"] == shared_candidate["response"]
+        assert csv_by_case["baseline-only"]["变化"] == "移除样本"
+        assert csv_by_case["candidate-only"]["变化"] == "新增样本"
 
         with log_path.open("wb") as log_file:
             app_process = subprocess.Popen(
@@ -222,16 +287,54 @@ def main() -> None:
                     page.on("response", lambda response: page_errors.append(
                         f"HTTP {response.status}: {response.url}"
                     ) if response.status >= 500 else None)
-                    page.goto(base_url + "/experiment-compare.html", wait_until="networkidle")
-                    expect(page.locator("#evaluation-count")).to_have_text(
-                        "已保存 2 次实验", timeout=args.timeout * 1000
-                    )
-                    page.locator("#baseline-evaluation").select_option(evaluations[0]["id"])
-                    page.locator("#candidate-evaluation").select_option(evaluations[1]["id"])
-                    page.locator("#baseline-variant").select_option("Baseline")
-                    page.locator("#candidate-variant").select_option("Candidate")
-                    page.locator("#compare-button").click()
+                    if homepage_entry:
+                        page.goto(base_url + "/", wait_until="networkidle")
+                        evaluation_picker = page.locator("#saved-evaluation")
+                        for evaluation in evaluations:
+                            evaluation_picker.select_option(evaluation["id"])
+                            page.locator("#load-evaluation").click()
+                            expect(page.locator("#results-section")).to_be_visible(
+                                timeout=args.timeout * 1000
+                            )
+                            expect(page.locator("#download-evaluation-jsonl-link")).to_have_attribute(
+                                "href", f"/api/evaluations/{evaluation['id']}/export.jsonl",
+                                timeout=args.timeout * 1000,
+                            )
+                        page.locator("#compare-baseline-evaluation").select_option(evaluations[0]["id"])
+                        page.locator("#compare-candidate-evaluation").select_option(evaluations[1]["id"])
+                        compare_button = page.locator("#compare-saved-evaluations")
+                        expect(compare_button).to_be_enabled()
+                        compare_button.click()
+                        page.wait_for_url("**/experiment-compare.html?*")
+                    else:
+                        page.goto(base_url + "/experiment-compare.html", wait_until="networkidle")
+                        expect(page.locator("#evaluation-count")).to_have_text(
+                            "已保存 2 次实验", timeout=args.timeout * 1000
+                        )
+                        page.locator("#baseline-evaluation").select_option(evaluations[0]["id"])
+                        page.locator("#candidate-evaluation").select_option(evaluations[1]["id"])
+                        page.locator("#baseline-variant").select_option("Baseline")
+                        page.locator("#candidate-variant").select_option("Candidate")
+                        page.locator("#compare-button").click()
                     expect(page.locator("#comparison-result")).to_be_visible()
+                    expect(page.locator("#baseline-evaluation")).to_have_value(evaluations[0]["id"])
+                    expect(page.locator("#candidate-evaluation")).to_have_value(evaluations[1]["id"])
+                    expect(page.locator("#comparison-meta")).to_contain_text("平均评分变化 +50.0 分")
+                    metrics = page.locator("#comparison-summary .metric")
+                    expect(metrics).to_have_count(11)
+                    expect(metrics.nth(0)).to_contain_text("对齐样本")
+                    expect(metrics.nth(0).locator(".metric-value")).to_have_text("1")
+                    expect(metrics.nth(0)).to_contain_text("新增 1 · 移除 1")
+                    expect(metrics.nth(1)).to_contain_text("基线平均评分")
+                    expect(metrics.nth(1).locator(".metric-value")).to_have_text("50.0 分")
+                    expect(metrics.nth(2)).to_contain_text("候选平均评分")
+                    expect(metrics.nth(2).locator(".metric-value")).to_have_text("100.0 分")
+                    expect(metrics.nth(3)).to_contain_text("平均评分变化")
+                    expect(metrics.nth(3).locator(".metric-value")).to_have_text("+50.0 分")
+                    expect(metrics.nth(4)).to_contain_text("可比较评分样本")
+                    expect(metrics.nth(4).locator(".metric-value")).to_have_text("1")
+                    expect(page.locator("#comparison-notices")).to_contain_text("按 1 个同评分口径样本计算")
+                    expect(metrics.nth(5).locator(".metric-value")).to_have_text("1")
                     cards = page.locator("#comparison-cases .comparison-case")
                     expect(cards).to_have_count(3)
 
@@ -266,6 +369,10 @@ def main() -> None:
                         "provider_requests": len(evaluations[0]["variants"][0]["rows"])
                         + len(evaluations[1]["variants"][0]["rows"]),
                         "comparison": comparison["summary"],
+                        "cli_comparison": cli_comparison["summary"],
+                        "cli_json_and_csv": "已验证",
+                        "homepage_evaluation_picker_and_comparison": "已验证" if homepage_entry else "未运行",
+                        "comparison_metrics": "已验证",
                         "shared_sample_answer_score_and_checks": "已验证",
                         "one_sided_sample_states": "已验证",
                         "browser_errors_or_http_5xx": page_errors,

@@ -685,12 +685,24 @@ def _run_conversation(args: argparse.Namespace) -> None:
 
 
 def _compare_baseline(args: argparse.Namespace) -> None:
+    named_baseline = False
     if args.baseline:
         if not args.evaluation_id:
             raise ValueError("使用 --baseline 时必须同时提供 --evaluation-id")
         config, _ = load_config(args.config)
         runner = EvaluationRunner(config, [], config["storage_path"])
-        summary = runner.compare_baseline(args.baseline, args.evaluation_id, args.variant)
+        baseline = runner.get_baseline(args.baseline)
+        if baseline is None:
+            raise ValueError(f"Baseline not found: {args.baseline}")
+        candidate = runner.get_evaluation(args.evaluation_id)
+        if candidate is None:
+            raise ValueError(f"Evaluation not found: {args.evaluation_id}")
+        summary = build_comparison(
+            baseline["evaluation"], candidate,
+            baseline.get("source_variant_name"), args.candidate_variant,
+        )
+        summary["baseline"].update({"baseline_id": baseline["id"], "name": baseline["name"]})
+        named_baseline = True
     else:
         if not args.baseline_file or not args.candidate_file:
             raise ValueError("请提供两份评测 JSON 文件，或同时使用 --baseline 和 --evaluation-id")
@@ -699,7 +711,12 @@ def _compare_baseline(args: argparse.Namespace) -> None:
         summary = compare_evaluations(baseline, candidate, args.variant, args.candidate_variant)
 
     if args.export:
-        rendered = render_markdown(summary) if args.export.suffix.lower() in {".md", ".markdown"} else render_json(summary)
+        is_markdown = args.export.suffix.lower() in {".md", ".markdown"}
+        rendered = (
+            export_experiment_comparison_markdown(summary)
+            if named_baseline and is_markdown else
+            render_markdown(summary) if is_markdown else render_json(summary)
+        )
         args.export.write_text(rendered, encoding="utf-8")
     print(render_json(summary), end="")
 

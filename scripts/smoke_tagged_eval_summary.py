@@ -99,7 +99,7 @@ def wait_for_server(url: str, process: subprocess.Popen, log_path: Path, timeout
     raise TimeoutError(f"等待本地应用启动超时：{url}")
 
 
-def run_evaluation(environment: dict[str, str], config_path: Path, timeout: int) -> dict:
+def run_evaluation(environment: dict[str, str], config_path: Path, timeout: int) -> tuple[dict, list[str]]:
     command = [sys.executable, "-m", "prompt_arena.cli", "run", "--config", str(config_path),
                "--template", TEMPLATE_NAME]
     completed = subprocess.run(command, cwd=ROOT, env=environment, capture_output=True,
@@ -107,7 +107,7 @@ def run_evaluation(environment: dict[str, str], config_path: Path, timeout: int)
     if completed.returncode:
         raise RuntimeError(f"CLI 评测运行失败：{' '.join(command)}\n{completed.stdout}\n{completed.stderr}")
     try:
-        return json.loads(completed.stdout)
+        return json.loads(completed.stdout), command
     except json.JSONDecodeError as error:
         raise RuntimeError(f"CLI 未返回有效 JSON：{completed.stdout}\n{completed.stderr}") from error
 
@@ -237,9 +237,9 @@ def main() -> None:
     app_process = None
     summary = {}
     try:
-        baseline_run = run_evaluation(environment, config_path, args.timeout)
+        baseline_run, baseline_command = run_evaluation(environment, config_path, args.timeout)
         template_path.write_text("Fixture mode: candidate\n{{input.text}}\n", encoding="utf-8")
-        current_run = run_evaluation(environment, config_path, args.timeout)
+        current_run, current_command = run_evaluation(environment, config_path, args.timeout)
         evaluation_paths = [storage / f"{run['evaluation_id']}.json" for run in (baseline_run, current_run)]
         evaluations = [json.loads(path.read_text(encoding="utf-8")) for path in evaluation_paths]
         assert all(not run["provider_errors"] for run in (baseline_run, current_run))
@@ -288,15 +288,23 @@ def main() -> None:
                     baseline_selector = page.locator("#tag-aggregation-baseline")
                     expect(baseline_selector.locator(f'option[value="{baseline_run["evaluation_id"]}"]')).to_have_count(1)
                     baseline_selector.select_option(baseline_run["evaluation_id"])
+                    model_selector = page.locator("#tag-aggregation-model")
+                    expect(model_selector.locator(f'option[value="{MODEL}"]')).to_have_count(1)
+                    model_selector.select_option(MODEL)
+                    rows = page.locator("#tag-aggregation-rows tr[data-model][data-tag]")
+                    expect(rows).to_have_count(4, timeout=args.timeout * 1000)
                     tag_selector = page.locator("#tag-aggregation-tag")
                     expect(tag_selector.locator(f'option[value="{IMPROVING_TAG}"]')).to_have_count(1)
                     tag_selector.select_option(IMPROVING_TAG)
-                    rows = page.locator("#tag-aggregation-rows tr[data-model][data-tag]")
                     expect(rows).to_have_count(1, timeout=args.timeout * 1000)
                     expect(rows.first).to_have_attribute("data-tag", IMPROVING_TAG)
                     expect(rows.first).to_have_attribute("data-model", MODEL)
                     expect(rows.first).to_contain_text("100")
                     expect(rows.first).to_contain_text("50")
+                    expect(rows.first).to_contain_text("100.0%")
+                    expect(rows.first).to_contain_text("0.0%")
+                    expect(rows.first).to_contain_text("通过率 +100.0 个百分点")
+                    expect(rows.first).to_contain_text("失败 -1")
 
                     notice = page.locator("#tag-aggregation-notice")
                     expect(notice).to_contain_text("未分类失败案例 1 条，选择“未分类”查看案例。")
@@ -317,12 +325,38 @@ def main() -> None:
                     assert not page_errors, page_errors
                     summary = {
                         "evaluation_ids": [evaluation["id"] for evaluation in evaluations],
+                        "evaluation_runs": [
+                            {
+                                "command": command,
+                                "evaluation_id": run["evaluation_id"],
+                                "model": run["model"],
+                                "sample_count": len(evaluation["variants"][0]["rows"]),
+                                "passed_samples": sum(row["passed"] is True for row in evaluation["variants"][0]["rows"]),
+                                "failed_samples": sum(row["passed"] is not True for row in evaluation["variants"][0]["rows"]),
+                                "provider_errors": run["provider_errors"],
+                            }
+                            for command, run, evaluation in zip(
+                                (baseline_command, current_command),
+                                (baseline_run, current_run),
+                                evaluations,
+                            )
+                        ],
                         "model": MODEL,
                         "variant_name": TEMPLATE_NAME,
                         "provider_requests": sum(len(item["variants"][0]["rows"]) for item in evaluations),
                         "improving_tag_api_summary": api_summary["filtered_group"],
-                        "unclassified_case_navigation": UNCLASSIFIED_CASE,
-                        "unclassified_failure_prompt": "已验证",
+                        "unclassified_failure_prompt": "未分类失败案例 1 条，选择“未分类”查看案例。",
+                        "case_navigation": {
+                            "evaluation_id": params["evaluation"],
+                            "case_id": params["case_id"],
+                        },
+                        "verified_checks": [
+                            "按标签筛选聚合结果",
+                            "未分类失败提示与空标签汇总",
+                            "按模型筛选聚合结果",
+                            "平均分、通过率和失败数量变化",
+                            "从聚合结果跳转到具体案例",
+                        ],
                         "browser_errors_or_http_5xx": page_errors,
                     }
                     (output / "summary.json").write_text(

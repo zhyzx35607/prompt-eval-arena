@@ -5,7 +5,12 @@ from pathlib import Path
 
 import pytest
 
-from prompt_eval_arena.experiment_compare import build_comparison, export_csv, filter_comparison
+from prompt_eval_arena.experiment_compare import (
+    build_comparison,
+    export_csv,
+    export_markdown,
+    filter_comparison,
+)
 
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples" / "regression_baselines"
@@ -278,6 +283,41 @@ def test_added_and_removed_cases_keep_presence_statuses_without_score_comparison
     assert comparison["summary"]["removed_cases"] == 1
     assert comparison["summary"]["incomparable_cases"] == 0
     assert [sample["case_id"] for sample in comparison["samples"]] == ["added", "shared", "removed"]
+
+
+def test_markdown_export_summarizes_presence_scores_and_applies_filter():
+    basis = [{"type": "exact", "value": "expected"}]
+
+    def row(case_id, passed):
+        return {
+            "case_id": case_id,
+            "case": {"id": case_id, "input": case_id, "checks": basis},
+            "response": case_id,
+            "passed": passed,
+            "checks": [{"passed": passed}],
+        }
+
+    baseline = {"id": "before", "variants": [{"name": "基线版", "rows": [
+        row("shared", False), row("missing", True),
+    ]}]}
+    candidate = {"id": "after", "variants": [{"name": "候选版", "rows": [
+        row("shared", True), row("added", False),
+    ]}]}
+    comparison = build_comparison(baseline, candidate)
+
+    report = export_markdown(comparison)
+    assert "共同 1 个、候选新增 1 个、候选缺失 1 个" in report
+    assert "基线均分 0，候选均分 100，平均变化 +100" in report
+    assert "| shared | 共同样本 | 改进 | 0 | 100 | +100 | 失败 | 通过 |" in report
+    assert "| added | 候选新增 | 新增样本 | — | 0 | — | — | 失败 |" in report
+    assert "| missing | 候选缺失 | 移除样本 | 100 | — | — | 通过 | — |" in report
+
+    score_report = export_markdown(comparison, "score")
+    assert "明细筛选：评分变化，列出 1 / 3 个样本" in score_report
+    assert "| shared | 共同样本 | 改进 | 0 | 100 | +100 | 失败 | 通过 |" in score_report
+    assert "| added |" not in score_report
+    with pytest.raises(ValueError, match="筛选类型"):
+        export_markdown(comparison, "unknown")
 
 
 def test_comparison_orders_regressions_first_and_case_ids_stably():

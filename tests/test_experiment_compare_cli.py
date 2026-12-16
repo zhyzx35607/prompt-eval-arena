@@ -3,6 +3,7 @@ import json
 import sys
 from io import StringIO
 
+import pytest
 import yaml
 
 import prompt_arena.cli as cli
@@ -86,6 +87,25 @@ def test_evaluation_compare_exports_csv_to_file(tmp_path, monkeypatch, capsys):
     assert row["评分变化"] == "100.0"
 
 
+@pytest.mark.parametrize("format_name", ("markdown", "md"))
+def test_evaluation_compare_exports_markdown_with_chinese_differences(
+    tmp_path, monkeypatch, capsys, format_name,
+):
+    config = _write_saved_evaluations(tmp_path)
+    output = tmp_path / "comparison.md"
+
+    _invoke_compare(monkeypatch, config, "--format", format_name, "--output", str(output))
+
+    status = json.loads(capsys.readouterr().out)
+    markdown = output.read_text(encoding="utf-8")
+    assert status["status"] == "comparable"
+    assert status["output"] == str(output)
+    assert "改进" in markdown
+    assert "基线均分 0" in markdown
+    assert "候选均分 100" in markdown
+    assert "评分变化" in markdown
+
+
 def test_evaluation_compare_reports_dataset_incompatibility(tmp_path, monkeypatch, capsys):
     config = _write_saved_evaluations(tmp_path, candidate_dataset_id="other-dataset")
 
@@ -94,3 +114,20 @@ def test_evaluation_compare_reports_dataset_incompatibility(tmp_path, monkeypatc
     comparison = json.loads(capsys.readouterr().out)
     assert comparison["status"] == "not_comparable"
     assert comparison["reason"] == "只能比较同一数据集上的两次实验"
+
+
+def test_evaluation_compare_exports_markdown_reason_for_incompatible_evaluations(
+    tmp_path, monkeypatch, capsys,
+):
+    config = _write_saved_evaluations(tmp_path, candidate_dataset_id="other-dataset")
+    output = tmp_path / "comparison.md"
+
+    _invoke_compare(monkeypatch, config, "--format", "markdown", "--output", str(output))
+
+    status = json.loads(capsys.readouterr().out)
+    markdown = output.read_text(encoding="utf-8")
+    assert status["status"] == "not_comparable"
+    assert status["reason"] == "只能比较同一数据集上的两次实验"
+    assert "- 对比状态：无法比较" in markdown
+    assert "- 原因：只能比较同一数据集上的两次实验" in markdown
+    assert "总体摘要" not in markdown

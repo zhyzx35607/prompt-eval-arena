@@ -43,6 +43,7 @@ from prompt_eval_arena.cost_report import aggregate_evaluation, validate_prices
 from prompt_eval_arena.dataset_sampling import preview_sample, save_sampled_dataset
 from prompt_eval_arena.experiment_compare import build_comparison as build_experiment_comparison
 from prompt_eval_arena.experiment_compare import export_csv as export_experiment_comparison_csv
+from prompt_eval_arena.experiment_compare import export_markdown as export_experiment_comparison_markdown
 from prompt_eval_arena.experiment_compare import filter_comparison as filter_experiment_comparison
 from prompt_eval_arena.experiment_scorecard import (
     build_model_tag_aggregation,
@@ -1275,7 +1276,11 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                         ],
                     })
                 self._json(200, summaries)
-            elif path in {"/api/experiment-compare", "/api/experiment-compare/export.csv"}:
+            elif path in {
+                "/api/experiment-compare",
+                "/api/experiment-compare/export.csv",
+                "/api/experiment-compare/export.md",
+            }:
                 query = parse_qs(parsed.query, keep_blank_values=True)
                 baseline_id = query.get("baseline_id", [""])[-1]
                 candidate_id = query.get("candidate_id", [""])[-1]
@@ -1302,6 +1307,10 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                         body = export_experiment_comparison_csv(comparison, filter_by).encode("utf-8-sig")
                         self._send(200, body, "text/csv; charset=utf-8",
                                    f"experiment-differences-{baseline_id}-{candidate_id}.csv")
+                    elif path.endswith(".md"):
+                        body = export_experiment_comparison_markdown(comparison, filter_by).encode("utf-8")
+                        self._send(200, body, "text/markdown; charset=utf-8",
+                                   f"experiment-differences-{baseline_id}-{candidate_id}.md")
                     else:
                         self._json(200, filter_experiment_comparison(comparison, filter_by))
                 except (ValueError, KeyError, TypeError) as error:

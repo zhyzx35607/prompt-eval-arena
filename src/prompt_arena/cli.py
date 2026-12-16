@@ -14,6 +14,7 @@ from pathlib import Path
 from .conversation import ConversationRunner, load_scenario
 from .dataset import add_case, add_cases, clone_result_case, write_cases
 from .json_utils import json_values_equal
+from .regression_suites import RegressionSuiteStore
 from prompt_eval_arena.dataset_import import failures_csv, failures_jsonl, map_csv, map_jsonl
 from prompt_eval_arena.error_buckets import ErrorBucketStore
 from prompt_eval_arena.experiment_compare import build_comparison, export_csv as export_experiment_comparison_csv
@@ -723,6 +724,106 @@ def _model_value_map(args: argparse.Namespace) -> None:
     }, ensure_ascii=False, indent=2))
 
 
+def _saved_evaluation(config: dict[str, object], evaluation_id: str, label: str) -> dict[str, object]:
+    try:
+        normalized_id = str(uuid.UUID(evaluation_id))
+    except (ValueError, AttributeError):
+        raise ValueError(f"{label}评测编号必须是 UUID") from None
+    evaluation_path = config["storage_path"] / f"{normalized_id}.json"
+    if not evaluation_path.is_file():
+        raise ValueError(f"找不到已保存的{label}评测：{normalized_id}")
+    evaluation = json.loads(evaluation_path.read_text(encoding="utf-8"))
+    if not isinstance(evaluation, dict):
+        raise ValueError(f"已保存的{label}评测格式无效：{normalized_id}")
+    return evaluation
+
+
+def _regression_suite_create(args: argparse.Namespace) -> None:
+    config, _ = load_config(args.config)
+    baseline = _saved_evaluation(config, args.baseline_id, "基线")
+    candidate = _saved_evaluation(config, args.candidate_id, "候选")
+    suite = RegressionSuiteStore(config["storage_path"]).create(
+        args.name,
+        baseline,
+        candidate,
+        case_ids=args.case_id,
+        baseline_variant=args.baseline_variant,
+        candidate_variant=args.candidate_variant,
+    )
+    print(json.dumps(suite, ensure_ascii=False, indent=2))
+
+
+def _regression_suite_list(args: argparse.Namespace) -> None:
+    config, _ = load_config(args.config)
+    suites = RegressionSuiteStore(config["storage_path"]).list()
+    print(json.dumps(suites, ensure_ascii=False, indent=2))
+
+
+def _regression_suite_show(args: argparse.Namespace) -> None:
+    config, _ = load_config(args.config)
+    suite = RegressionSuiteStore(config["storage_path"]).get(args.suite_id)
+    if suite is None:
+        raise ValueError(f"找不到回归套件：{args.suite_id}")
+    print(json.dumps(suite, ensure_ascii=False, indent=2))
+
+
+def _regression_suite_run(args: argparse.Namespace) -> None:
+    config, _ = load_config(args.config)
+    store = RegressionSuiteStore(config["storage_path"])
+    suite = store.get(args.suite_id)
+    if suite is None:
+        raise ValueError(f"找不到回归套件：{args.suite_id}")
+
+    templates = load_templates(config["templates_path"])
+    template = next((item for item in templates if item["name"].casefold() == args.template.casefold()), None)
+    if template is None:
+        raise ValueError(f"找不到提示词模板：{args.template}")
+
+    saved_cases = suite.get("cases")
+    if not isinstance(saved_cases, list) or not saved_cases:
+        raise ValueError("回归套件不包含题目快照")
+    case_snapshots = [item.get("case") for item in saved_cases if isinstance(item, dict)]
+    if len(case_snapshots) != len(saved_cases) or any(
+        not isinstance(case, dict) or not isinstance(case.get("id"), str) or not case["id"].strip()
+        for case in case_snapshots
+    ):
+        raise ValueError("回归套件题目快照格式无效")
+    if any(not isinstance(case.get("checks"), list) or not case["checks"] for case in case_snapshots):
+        raise ValueError("回归套件题目快照缺少有效评分项")
+
+    runner = EvaluationRunner(config, [], config["storage_path"])
+    evaluation = runner.run(
+        [{"name": template["name"], "template": template["template"]}],
+        case_snapshots=case_snapshots,
+        dataset_id=suite.get("dataset_id"),
+        model=args.model,
+    )
+    recorded = store.record_run(args.suite_id, evaluation, template["name"])
+    latest_run = recorded.get("latest_run")
+    if not isinstance(latest_run, dict):
+        raise ValueError("无法保存回归套件运行结果")
+    print(json.dumps({
+        "suite_id": args.suite_id,
+        "evaluation_id": evaluation.get("id"),
+        "variant_name": latest_run.get("variant_name"),
+        "model": latest_run.get("model"),
+        "recorded_at": latest_run.get("recorded_at"),
+        "cases": [
+            {
+                "case_id": case.get("case_id"),
+                "input": case.get("input"),
+                "baseline_response": case.get("baseline_response"),
+                "candidate_response": case.get("candidate_response"),
+                "baseline_score": case.get("baseline_score"),
+                "candidate_score": case.get("candidate_score"),
+                "score_delta": case.get("score_delta"),
+                "status": case.get("status"),
+            }
+            for case in latest_run.get("cases", [])
+        ],
+    }, ensure_ascii=False, indent=2))
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = ChineseArgumentParser(prog="prompt-eval-arena", description="使用自己的评测样本比较提示词版本")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -799,6 +900,31 @@ def build_parser() -> argparse.ArgumentParser:
     run_parser.add_argument("--tag", action="append", help="只运行带有指定标签的题目；可重复指定")
     run_parser.add_argument("--tag-match", choices=("any", "all"), default="any", help="多个标签的匹配方式：任一标签或全部标签")
 
+    regression_suite_parser = commands.add_parser("regression-suite", help="保存并重跑已确认的回归题目")
+    regression_suite_commands = regression_suite_parser.add_subparsers(dest="regression_suite_command", required=True)
+
+    regression_suite_create_parser = regression_suite_commands.add_parser("create", help="从两份已保存评测创建回归套件")
+    regression_suite_create_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"), help="配置文件路径")
+    regression_suite_create_parser.add_argument("--name", required=True, help="回归套件名称")
+    regression_suite_create_parser.add_argument("--baseline-id", required=True, help="已保存基线评测的编号")
+    regression_suite_create_parser.add_argument("--candidate-id", required=True, help="已保存候选评测的编号")
+    regression_suite_create_parser.add_argument("--baseline-variant", help="基线评测中的提示词版本名称")
+    regression_suite_create_parser.add_argument("--candidate-variant", help="候选评测中的提示词版本名称")
+    regression_suite_create_parser.add_argument("--case-id", action="append", help="要包含的退步题目编号；可重复指定")
+
+    regression_suite_list_parser = regression_suite_commands.add_parser("list", help="列出已保存的回归套件")
+    regression_suite_list_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"), help="配置文件路径")
+
+    regression_suite_show_parser = regression_suite_commands.add_parser("show", help="显示回归套件及最近运行结果")
+    regression_suite_show_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"), help="配置文件路径")
+    regression_suite_show_parser.add_argument("--suite-id", required=True, help="回归套件编号")
+
+    regression_suite_run_parser = regression_suite_commands.add_parser("run", help="使用已保存题目快照重跑回归套件")
+    regression_suite_run_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"), help="配置文件路径")
+    regression_suite_run_parser.add_argument("--suite-id", required=True, help="回归套件编号")
+    regression_suite_run_parser.add_argument("--template", required=True, help="要运行的提示词模板名称")
+    regression_suite_run_parser.add_argument("--model", help="覆盖配置文件中的模型名称")
+
     baseline_parser = commands.add_parser("baseline", help="比较已保存评测并检查版本回归")
     baseline_commands = baseline_parser.add_subparsers(dest="baseline_command", required=True)
     compare_parser = baseline_commands.add_parser("compare", help="比较两份评测 JSON，或比较已命名的基准")
@@ -863,6 +989,14 @@ def main() -> None:
             _evaluation_tag_summary(args)
         elif args.command == "run":
             _run(args)
+        elif args.command == "regression-suite" and args.regression_suite_command == "create":
+            _regression_suite_create(args)
+        elif args.command == "regression-suite" and args.regression_suite_command == "list":
+            _regression_suite_list(args)
+        elif args.command == "regression-suite" and args.regression_suite_command == "show":
+            _regression_suite_show(args)
+        elif args.command == "regression-suite" and args.regression_suite_command == "run":
+            _regression_suite_run(args)
         elif args.command == "sweep" and args.sweep_command == "preview":
             _sweep_preview(args)
         elif args.command == "sweep" and args.sweep_command == "run":

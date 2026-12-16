@@ -1,8 +1,9 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { config: {}, cases: [], templates: [], evaluations: [], baselines: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, scorecard: null, scorecardDimension: '', scorecardRequest: 0, tagAggregation: null, tagAggregationRequest: 0, tagAggregationEvaluationId: '', tagAggregationBaselineId: '', tagAggregationModel: '', tagAggregationTag: '', promptComparison: null, promptComparisonRequest: 0, sideBySideRequest: 0, reviewNotesFilterRequest: 0, sampleReviewNoteKey: '', sampleReviewNoteRequest: 0, sampleReviewNote: null, errorBuckets: null, costReport: null, reviewQueueVariants: [], reviewQueueSaving: false, promptRevision: { evaluationId: '', revisions: [], selectedCaseIds: new Set(), activeRevisionId: '', defaultRevisionId: '' }, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', datasetSource: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
+const state = { config: {}, cases: [], templates: [], evaluations: [], baselines: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, scorecard: null, scorecardDimension: '', scorecardRequest: 0, tagAggregation: null, tagAggregationRequest: 0, tagAggregationEvaluationId: '', tagAggregationBaselineId: '', tagAggregationModel: '', tagAggregationTag: '', promptComparison: null, promptComparisonRequest: 0, sideBySideRequest: 0, reviewNotesFilterRequest: 0, sampleReviewNoteKey: '', sampleReviewNoteRequest: 0, sampleReviewNote: null, casePromptTrial: { key: '', requestId: 0, draftKey: '', savingKey: '', loading: false, saving: false, trials: [], message: '' }, errorBuckets: null, costReport: null, reviewQueueVariants: [], reviewQueueSaving: false, promptRevision: { evaluationId: '', revisions: [], selectedCaseIds: new Set(), activeRevisionId: '', defaultRevisionId: '' }, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', datasetSource: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
 const draftKey = 'prompt-arena-variants-v1';
 const conversationDraftKey = 'prompt-arena-conversation-variants-v1';
 const sweepDraftKey = 'prompt-arena-sweep-v1';
+const casePromptTrialDraftKey = 'prompt-arena-case-prompt-trial-v1';
 const starterPrompt = '从这条记录中提取所需字段，只返回有效 JSON。\n\n记录：\n{{input.text}}';
 const starterConversation = {
   candidates: [
@@ -1123,6 +1124,176 @@ function findCase(caseId) {
   return state.cases.find((item) => item.id === caseId);
 }
 
+function casePromptTrialDraftId(evaluationId, caseId, variantName) {
+  return JSON.stringify([evaluationId, caseId, variantName]);
+}
+
+function getCasePromptTrialDraft(draftId) {
+  try {
+    const drafts = JSON.parse(localStorage.getItem(casePromptTrialDraftKey) || '{}');
+    return typeof drafts[draftId] === 'string' ? drafts[draftId] : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function saveCasePromptTrialDraft(draftId, prompt) {
+  try {
+    const drafts = JSON.parse(localStorage.getItem(casePromptTrialDraftKey) || '{}');
+    drafts[draftId] = prompt;
+    localStorage.setItem(casePromptTrialDraftKey, JSON.stringify(drafts));
+  } catch (_) { /* Keep the editor usable when local storage is unavailable. */ }
+}
+
+function setCasePromptTrialStatus(message, isError = false) {
+  const status = $('#case-prompt-trial-status');
+  status.textContent = message;
+  status.classList.toggle('error-text', isError);
+}
+
+function renderCasePromptTrialHistory(trials) {
+  const host = $('#case-prompt-trial-history');
+  if (!trials.length) {
+    host.innerHTML = '<p class="case-prompt-trial-empty">还没有此案例的提示词试跑记录。</p>';
+    return;
+  }
+  const renderChecks = (checks) => checks?.length
+    ? `<div class="checks">${checks.map((check) => `<div class="check-line ${check.passed ? 'pass' : 'fail'}"><span class="check-mark">${check.passed ? '✓' : '×'}</span><span>${escapeHTML(checkTypeLabel(check.type))}${check.detail ? `<span class="check-detail"> — ${escapeHTML(check.detail)}</span>` : ''}</span></div>`).join('')}</div>`
+    : '<p class="case-prompt-trial-no-checks">没有可显示的检查结果。</p>';
+  const renderSide = (answer, label) => {
+    const passed = Boolean(answer?.passed);
+    const score = answer?.score === null || answer?.score === undefined ? '未评分' : `${(Number(answer.score) * 100).toFixed(1)}%`;
+    return `<section class="case-prompt-trial-side">
+      <div class="case-prompt-trial-side-heading"><h5>${label}</h5><span class="status-pill ${passed ? 'pass' : 'fail'}">${passed ? '✓ 通过' : '× 未通过'}</span></div>
+      <p class="case-prompt-trial-score">检查得分：${escapeHTML(score)}</p>
+      <div class="case-prompt-trial-field"><strong>提示词模板</strong><pre>${escapeHTML(answer?.template || '（未保存）')}</pre></div>
+      <div class="case-prompt-trial-field"><strong>实际发送的提示词</strong><pre>${escapeHTML(answer?.prompt || '（未保存）')}</pre></div>
+      <div class="case-prompt-trial-field"><strong>模型回答</strong><pre>${escapeHTML(answer?.response || answer?.error || '（空回答）')}</pre></div>
+      ${renderChecks(answer?.checks)}
+    </section>`;
+  };
+  host.innerHTML = [...trials].reverse().map((trial) => `<article class="case-prompt-trial-record">
+    <div class="case-prompt-trial-record-heading"><strong>${escapeHTML(trial.variant_name || trial.source?.variant?.name || '提示词试跑')}</strong><span>${escapeHTML(trial.created_at || '')}</span><small>${escapeHTML(trial.provider || '')} · ${escapeHTML(trial.model || '模型未知')}</small></div>
+    <div class="case-prompt-trial-comparison">${renderSide(trial.original, '来源提示词')}${renderSide(trial.trial, '修改后提示词')}</div>
+  </article>`).join('');
+}
+
+function updateCasePromptTrialControls() {
+  const sourceSelect = $('#case-prompt-trial-source');
+  const promptInput = $('#case-prompt-trial-prompt');
+  const selectedVariant = state.casePromptTrial.eligibleVariants?.find((variant) => variant.name === sourceSelect.value);
+  sourceSelect.disabled = !state.casePromptTrial.eligibleVariants?.length || state.casePromptTrial.saving;
+  promptInput.disabled = !selectedVariant || state.casePromptTrial.saving;
+  $('#case-prompt-trial-run').disabled = !selectedVariant || state.casePromptTrial.loading || state.casePromptTrial.saving || !promptInput.value.trim();
+}
+
+async function loadCasePromptTrialHistory(evaluationId, caseId, key) {
+  const requestId = ++state.casePromptTrial.requestId;
+  state.casePromptTrial.loading = true;
+  state.casePromptTrial.trials = [];
+  setCasePromptTrialStatus('正在读取此案例的试跑历史…');
+  renderCasePromptTrialHistory([]);
+  try {
+    const data = await api(`/api/evaluations/${encodeURIComponent(evaluationId)}/cases/${encodeURIComponent(caseId)}/prompt-trials`);
+    if (requestId !== state.casePromptTrial.requestId || state.casePromptTrial.key !== key || state.result?.id !== evaluationId || $('#inspect-case').value !== caseId) return;
+    state.casePromptTrial.trials = Array.isArray(data.trials) ? data.trials : [];
+    renderCasePromptTrialHistory(state.casePromptTrial.trials);
+    setCasePromptTrialStatus(!state.casePromptTrial.eligibleVariants?.length
+      ? '此失败案例缺少可安全试跑的单轮来源提示词快照。'
+      : state.casePromptTrial.message || '编辑提示词后可试跑；草稿会按评测、案例和来源版本分别保留。', !state.casePromptTrial.eligibleVariants?.length);
+  } catch (error) {
+    if (requestId !== state.casePromptTrial.requestId || state.casePromptTrial.key !== key) return;
+    state.casePromptTrial.trials = [];
+    renderCasePromptTrialHistory([]);
+    setCasePromptTrialStatus(!state.casePromptTrial.eligibleVariants?.length
+      ? '此失败案例缺少可安全试跑的单轮来源提示词快照。'
+      : `读取试跑历史失败：${error.message}`, true);
+  } finally {
+    if (requestId === state.casePromptTrial.requestId && state.casePromptTrial.key === key) {
+      state.casePromptTrial.loading = false;
+      updateCasePromptTrialControls();
+    }
+  }
+}
+
+function renderCasePromptTrial(result, caseId, rowsByVariant) {
+  const panel = $('#case-prompt-trial');
+  const failures = rowsByVariant.some(({ row }) => row && !rowPassed(row));
+  if (!result || !caseId || !failures) {
+    panel.hidden = true;
+    state.casePromptTrial.key = '';
+    state.casePromptTrial.requestId += 1;
+    state.casePromptTrial.loading = false;
+    state.casePromptTrial.saving = false;
+    return;
+  }
+  panel.hidden = false;
+  $('#case-prompt-trial-case').textContent = `案例：${caseId}`;
+  const eligibleVariants = (result.variants || []).filter((variant) => {
+    const row = (variant.rows || []).find((item) => item.case_id === caseId);
+    return typeof variant.template === 'string' && row?.case?.id === caseId && row.case.case_type !== 'multiturn';
+  });
+  state.casePromptTrial.eligibleVariants = eligibleVariants;
+  const sourceSelect = $('#case-prompt-trial-source');
+  const previousVariantName = sourceSelect.value;
+  sourceSelect.innerHTML = eligibleVariants.map((variant) => `<option value="${escapeHTML(variant.name)}">${escapeHTML(variant.name || '未命名版本')}</option>`).join('');
+  sourceSelect.value = eligibleVariants.some((variant) => variant.name === previousVariantName)
+    ? previousVariantName : eligibleVariants[0]?.name || '';
+  const key = `${result.id}\t${caseId}`;
+  if (state.casePromptTrial.key !== key) {
+    state.casePromptTrial.key = key;
+    state.casePromptTrial.message = '';
+    state.casePromptTrial.saving = false;
+    loadCasePromptTrialHistory(result.id, caseId, key);
+  }
+  const variant = eligibleVariants.find((item) => item.name === sourceSelect.value);
+  const draftId = variant ? casePromptTrialDraftId(result.id, caseId, variant.name) : '';
+  state.casePromptTrial.draftKey = draftId;
+  $('#case-prompt-trial-prompt').value = variant ? getCasePromptTrialDraft(draftId) ?? variant.template : '';
+  if (!eligibleVariants.length) {
+    setCasePromptTrialStatus('此失败案例缺少可安全试跑的单轮来源提示词快照。', true);
+  } else if (!state.casePromptTrial.message && !state.casePromptTrial.loading) {
+    setCasePromptTrialStatus('编辑提示词后可试跑；草稿会按评测、案例和来源版本分别保留。');
+  }
+  updateCasePromptTrialControls();
+}
+
+async function runCasePromptTrial() {
+  const evaluationId = state.result?.id;
+  const caseId = $('#inspect-case').value;
+  const variantName = $('#case-prompt-trial-source').value;
+  const prompt = $('#case-prompt-trial-prompt').value;
+  const key = `${evaluationId}\t${caseId}`;
+  const variant = state.casePromptTrial.eligibleVariants?.find((item) => item.name === variantName);
+  if (!evaluationId || !caseId || !variant || !prompt.trim()) return;
+  saveCasePromptTrialDraft(casePromptTrialDraftId(evaluationId, caseId, variantName), prompt);
+  state.casePromptTrial.saving = true;
+  state.casePromptTrial.message = '';
+  setCasePromptTrialStatus('正在使用原评测配置试跑当前案例…');
+  updateCasePromptTrialControls();
+  try {
+    const trial = await api(`/api/evaluations/${encodeURIComponent(evaluationId)}/cases/${encodeURIComponent(caseId)}/prompt-trials`, {
+      method: 'POST',
+      body: JSON.stringify({ variant_name: variantName, prompt }),
+    });
+    if (state.casePromptTrial.key !== key || state.result?.id !== evaluationId || $('#inspect-case').value !== caseId) return;
+    state.casePromptTrial.requestId += 1;
+    state.casePromptTrial.trials = [...state.casePromptTrial.trials, trial];
+    renderCasePromptTrialHistory(state.casePromptTrial.trials);
+    state.casePromptTrial.message = '试跑已保存。修改后的提示词草稿仍保留，可继续编辑或再次试跑。';
+    setCasePromptTrialStatus(state.casePromptTrial.message);
+  } catch (error) {
+    if (state.casePromptTrial.key !== key || state.result?.id !== evaluationId || $('#inspect-case').value !== caseId) return;
+    state.casePromptTrial.message = `试跑失败：${error.message} 已保留编辑内容，可修改后重试。`;
+    setCasePromptTrialStatus(state.casePromptTrial.message, true);
+  } finally {
+    if (state.casePromptTrial.key === key) {
+      state.casePromptTrial.saving = false;
+      updateCasePromptTrialControls();
+    }
+  }
+}
+
 function renderReviewNotesFilter(data, error = '') {
   const list = $('#review-notes-filter-list');
   const status = $('#review-notes-filter-status');
@@ -1568,12 +1739,14 @@ function renderAnswers() {
   updateReviewQueueControls();
   renderManualReviewConclusion(result, $('#inspect-case').value);
   if (!$('#inspect-case').value) {
+    renderCasePromptTrial(result, '', []);
     $('#inspect-context').innerHTML = '';
     $('#answer-grid').innerHTML = '<p class="empty-inline">所有版本均通过了全部案例。</p>';
     loadSampleReviewNote(result.id, '');
     return;
   }
   const rowsByVariant = (result.variants || []).map((variant) => ({ variant, row: (variant.rows || []).find((item) => item.case_id === $('#inspect-case').value) }));
+  renderCasePromptTrial(result, $('#inspect-case').value, rowsByVariant);
   loadSampleReviewNote(result.id, $('#inspect-case').value);
   const caseData = findCase($('#inspect-case').value);
   const caseRow = rowsByVariant.find(({ row }) => row)?.row;
@@ -3174,6 +3347,25 @@ $('#blind-comparison').addEventListener('change', () => {
 $('#blind-results-criterion').addEventListener('change', () => renderBlindResults(state.blindSession));
 $('#inspect-failures').addEventListener('change', renderInspectCases);
 $('#inspect-case').addEventListener('change', renderAnswers);
+$('#case-prompt-trial-source').addEventListener('change', () => {
+  const evaluationId = state.result?.id;
+  const caseId = $('#inspect-case').value;
+  const variantName = $('#case-prompt-trial-source').value;
+  const variant = state.casePromptTrial.eligibleVariants?.find((item) => item.name === variantName);
+  const draftId = evaluationId && caseId && variant ? casePromptTrialDraftId(evaluationId, caseId, variantName) : '';
+  state.casePromptTrial.draftKey = draftId;
+  $('#case-prompt-trial-prompt').value = draftId ? getCasePromptTrialDraft(draftId) ?? variant.template : '';
+  state.casePromptTrial.message = '';
+  setCasePromptTrialStatus(draftId && getCasePromptTrialDraft(draftId) !== null
+    ? '已载入此来源版本的本地草稿。'
+    : '编辑提示词后可试跑；草稿会按评测、案例和来源版本分别保留。');
+  updateCasePromptTrialControls();
+});
+$('#case-prompt-trial-prompt').addEventListener('input', () => {
+  if (state.casePromptTrial.draftKey) saveCasePromptTrialDraft(state.casePromptTrial.draftKey, $('#case-prompt-trial-prompt').value);
+  updateCasePromptTrialControls();
+});
+$('#case-prompt-trial-run').addEventListener('click', runCasePromptTrial);
 $('#prompt-baseline').addEventListener('change', (event) => {
   keepPromptComparisonPairDistinct(event.currentTarget);
   loadPromptComparison();

@@ -58,6 +58,7 @@ from prompt_eval_arena.multiturn_cases import (
 )
 from prompt_eval_arena.prompt_comparison import build_prompt_comparison
 from prompt_eval_arena.prompt_revision import PromptRevisionStore
+from prompt_eval_arena.prompt_trials import PromptTrialStore
 from prompt_eval_arena.regression_report import build_report as build_regression_report
 from prompt_eval_arena.regression_report import render_csv as render_regression_csv
 from prompt_eval_arena.regression_review import build_review, export_markdown, filter_review
@@ -346,6 +347,7 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
     blind_review = BlindReviewStore(config["storage_path"])
     blind_preference = BlindPreferenceStore(config["storage_path"])
     prompt_revisions = PromptRevisionStore(config["storage_path"])
+    prompt_trials = PromptTrialStore(config["storage_path"])
     review_board = ReviewBoardStore(config["storage_path"])
     side_by_side_review = SideBySideReviewStore(config["storage_path"])
     judge_calibration = JudgeCalibrationStore(config["storage_path"])
@@ -507,6 +509,16 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
         if len(parts) == 3 and parts[0] and parts[1] == "cases" and parts[2]:
             return unquote(parts[0]), unquote(parts[2])
         return "", ""
+
+    def parse_prompt_trial_path(raw_path: str) -> tuple[str, str] | None:
+        prefix = "/api/evaluations/"
+        suffix = "/prompt-trials"
+        if not raw_path.startswith(prefix) or not raw_path.endswith(suffix):
+            return None
+        parts = raw_path.removeprefix(prefix).removesuffix(suffix).strip("/").split("/cases/")
+        if len(parts) != 2 or not parts[0] or not parts[1] or "/" in parts[1]:
+            return None
+        return unquote(parts[0]), unquote(parts[1])
 
     def side_by_side_summaries(evaluation: dict[str, Any]) -> list[dict[str, Any]]:
         variants = [
@@ -880,7 +892,20 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
             path = unquote(parsed.path)
             raw_path = parsed.path
             error_bucket_prefix = "/api/error-buckets/evaluations/"
-            if raw_path.startswith(error_bucket_prefix):
+            prompt_trial_route = parse_prompt_trial_path(raw_path)
+            if prompt_trial_route is not None:
+                evaluation_id, case_id = prompt_trial_route
+                evaluation = runner.get_evaluation(evaluation_id)
+                if evaluation is None:
+                    self._json(404, {"error": "找不到这份评测结果"})
+                elif case_id not in evaluation_case_ids(evaluation):
+                    self._json(404, {"error": "找不到这份评测结果中的样本"})
+                else:
+                    try:
+                        self._json(200, prompt_trials.get_for_case(evaluation_id, case_id))
+                    except ValueError as error:
+                        self._json(400, {"error": str(error)})
+            elif raw_path.startswith(error_bucket_prefix):
                 evaluation_id = unquote(raw_path.removeprefix(error_bucket_prefix).strip("/"))
                 evaluation = runner.get_evaluation(evaluation_id)
                 if evaluation is None:
@@ -1731,6 +1756,37 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
             parsed = urlparse(self.path)
             path = unquote(parsed.path)
             raw_path = parsed.path
+            prompt_trial_route = parse_prompt_trial_path(raw_path)
+            if prompt_trial_route is not None:
+                evaluation_id, case_id = prompt_trial_route
+                evaluation = runner.get_evaluation(evaluation_id)
+                if evaluation is None:
+                    self._json(404, {"error": "找不到这份评测结果"})
+                    return
+                if case_id not in evaluation_case_ids(evaluation):
+                    self._json(404, {"error": "找不到这份评测结果中的样本"})
+                    return
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if not isinstance(payload, dict):
+                        raise ValueError("试跑请求必须是 JSON 对象")
+                    trial = prompt_trials.create(
+                        runner,
+                        evaluation,
+                        case_id,
+                        payload.get("variant_name"),
+                        payload.get("prompt"),
+                    )
+                    self._json(201, trial)
+                except json.JSONDecodeError:
+                    self._json(400, {"error": "JSON 格式有误，请检查请求内容"})
+                except (ValueError, KeyError, TypeError) as error:
+                    self._json(400, {"error": str(error)})
+                except RuntimeError as error:
+                    self._json(502, {"error": str(error)})
+                except OSError:
+                    self._json(500, {"error": "提示词试跑结果保存失败，请重试"})
+                return
             if path == "/api/blind-preference/sessions":
                 try:
                     payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))

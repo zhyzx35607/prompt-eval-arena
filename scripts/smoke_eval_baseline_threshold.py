@@ -141,11 +141,12 @@ def main() -> None:
                 "regressions": 1,
                 "improvements": 1,
                 "unchanged": 1,
+                "incomparable": 0,
             }, comparison["counts"]
             assert comparison["pass_rate_delta"] == 0, comparison["pass_rate_delta"]
 
             markdown = render_markdown(comparison)
-            assert "# Release regression summary" in markdown
+            assert "# 发布回归摘要" in markdown
             assert "case-a" in markdown and "case-b" in markdown
             markdown_path = root / "comparison.md"
             markdown_path.write_text(markdown, encoding="utf-8")

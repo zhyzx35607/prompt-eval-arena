@@ -210,7 +210,7 @@ uv run prompt-arena evaluation compare \
 
 将示例中的评测编号替换为本机记录中的值。`--format` 可选 `json`、`csv` 或 `markdown`（也可写作 `md`），默认输出 JSON 到终端；指定 `--output` 可保存到文件。命令读取本机已保存的评测，不会重新运行模型。
 
-要端到端验证本地评测与逐条对比，可运行 `python scripts/smoke_eval_run_compare.py`。脚本会启动本地兼容接口测试服务，通过真实 CLI 执行两次评测和 JSON / CSV / Markdown 对比，再从首页的已保存评测选择器依次打开两次评测，并通过首页导航进入实验对比页检查回答、评分、新增 / 移除样本和缺失提示；不需要外部模型服务，并会确认原始评测文件未被改写。运行前需安装 Playwright，并准备好 Chromium。原入口 `python scripts/smoke_eval_run_diff.py` 仍可使用。
+要端到端验证本地评测与逐条对比，可运行 `python scripts/smoke_prompt_side_by_side.py`。脚本会在隔离目录生成测试数据，通过真实 CLI 执行两次评测和 JSON / CSV / Markdown 对比，再从首页的已保存评测选择器依次打开两次评测，并通过首页导航进入实验对比页检查回答、评分变化、新增 / 移除样本和缺失提示；不需要外部模型服务，并会确认原始评测文件未被改写。运行前需安装 Playwright，并准备好 Chromium。旧入口 `python scripts/smoke_eval_run_compare.py` 和 `python scripts/smoke_eval_run_diff.py` 仍可使用。
 
 以下冒烟验证会启动真实网页，导入仓库保存的两份评测示例，检查逐条对比、三种变化筛选、原样本详情跳转和当前列表 CSV 导出。它无需外部模型服务，也不会现场调用模型。先安装 Chromium，再运行：
 

@@ -17,7 +17,11 @@ from .json_utils import json_values_equal
 from .regression_suites import RegressionSuiteStore
 from prompt_eval_arena.dataset_import import failures_csv, failures_jsonl, map_csv, map_jsonl
 from prompt_eval_arena.error_buckets import ErrorBucketStore
-from prompt_eval_arena.experiment_compare import build_comparison, export_csv as export_experiment_comparison_csv
+from prompt_eval_arena.experiment_compare import (
+    build_comparison,
+    export_csv as export_experiment_comparison_csv,
+    export_markdown as export_experiment_comparison_markdown,
+)
 from prompt_eval_arena.experiment_scorecard import build_model_tag_aggregation
 from prompt_eval_arena.judge_calibration import JudgeCalibrationStore
 from prompt_eval_arena.model_value_map import aggregate_evaluation, export_csv, filter_candidates
@@ -446,6 +450,9 @@ def _evaluation_compare(args: argparse.Namespace) -> None:
 
     if args.format == "json":
         content = json.dumps(comparison, ensure_ascii=False, indent=2) + "\n"
+        encoding = "utf-8"
+    elif args.format in {"markdown", "md"}:
+        content = export_experiment_comparison_markdown(comparison, filter_by="all")
         encoding = "utf-8"
     elif not_comparable:
         output = io.StringIO(newline="")
@@ -876,8 +883,8 @@ def build_parser() -> argparse.ArgumentParser:
     evaluation_compare_parser.add_argument("--candidate-id", required=True, help="已保存候选评测的编号")
     evaluation_compare_parser.add_argument("--baseline-variant", help="基线评测中的提示词版本名称")
     evaluation_compare_parser.add_argument("--candidate-variant", help="候选评测中的提示词版本名称")
-    evaluation_compare_parser.add_argument("--format", choices=("json", "csv"), default="json",
-                                           help="输出格式（默认：json）")
+    evaluation_compare_parser.add_argument("--format", choices=("json", "csv", "markdown", "md"), default="json",
+                                           help="输出格式：json、csv 或 markdown（md）（默认：json）")
     evaluation_compare_parser.add_argument("--output", type=Path, help="可选的输出文件路径；默认输出到终端")
 
     evaluation_tag_summary_parser = evaluation_commands.add_parser(

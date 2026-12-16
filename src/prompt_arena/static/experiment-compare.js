@@ -73,6 +73,12 @@ function updateVariants(side, desired = "") {
 function clearComparison() {
   state.comparison = null;
   $("#comparison-result").hidden = true;
+  for (const format of ["csv", "markdown"]) {
+    const link = $(`#export-${format}`);
+    link.removeAttribute("href");
+    link.setAttribute("aria-disabled", "true");
+    link.tabIndex = -1;
+  }
   $("#page-error").hidden = true;
   updateControls();
 }
@@ -197,7 +203,14 @@ function renderCases() {
   $("#comparison-cases").replaceChildren(...samples.map(renderSample));
   if (!samples.length) $("#comparison-cases").append(node("p", "empty", "没有符合当前筛选条件的样本。"));
   $("#case-count-label").textContent = `当前显示 ${samples.length} / ${state.comparison.total_cases} 条样本`;
-  $("#export-csv").href = `/api/experiment-compare/export.csv?${query()}`;
+  const csvLink = $("#export-csv");
+  csvLink.href = `/api/experiment-compare/export.csv?${query()}`;
+  csvLink.removeAttribute("aria-disabled");
+  csvLink.removeAttribute("tabindex");
+  const markdownLink = $("#export-markdown");
+  markdownLink.href = `/api/experiment-compare/export.md?${query()}`;
+  markdownLink.removeAttribute("aria-disabled");
+  markdownLink.removeAttribute("tabindex");
   history.replaceState(null, "", `${location.pathname}?${query()}`);
 }
 

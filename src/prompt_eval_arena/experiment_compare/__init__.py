@@ -170,6 +170,130 @@ def export_csv(comparison: dict[str, Any], filter_by: str = "all") -> str:
     return output.getvalue()
 
 
+def export_markdown(comparison: dict[str, Any], filter_by: str = "all") -> str:
+    """Render a shareable Chinese summary and the selected sample rows."""
+    filtered = filter_comparison(comparison, filter_by)
+    status = comparison.get("status")
+    if comparison.get("comparable") is False or status in {
+        "not_comparable", "not-comparable", "incomparable", "无法比较",
+    }:
+        reason = comparison.get("reason") or comparison.get("message") or "两次评测无法比较"
+        return "\n".join((
+            "# 实验对比报告",
+            "",
+            "- 对比状态：无法比较",
+            f"- 原因：{_markdown_cell(reason)}",
+            "",
+        ))
+
+    summary = comparison.get("summary", {})
+    baseline = comparison.get("baseline", {})
+    candidate = comparison.get("candidate", {})
+    filter_labels = {
+        "all": "全部样本",
+        "score": "评分变化",
+        "failure_category": "失败类别变化",
+        "answer": "回答变化",
+    }
+    shared_cases = summary.get("shared_cases", summary.get("matched_cases", 0))
+    added_cases = summary.get("added_cases", 0)
+    removed_cases = summary.get("removed_cases", 0)
+    average_delta = summary.get("average_score_delta")
+    score_summary = (
+        f"按 {summary.get('comparable_score_cases', 0)} 个评分口径一致的共同样本计算："
+        f"基线均分 {_markdown_score(summary.get('shared_baseline_average_score'))}，"
+        f"候选均分 {_markdown_score(summary.get('shared_candidate_average_score'))}，"
+        f"平均变化 {_markdown_delta(average_delta)}。"
+        if average_delta is not None else
+        f"平均评分变化暂不可用：{summary.get('average_score_delta_message', '没有可比较的评分。')}"
+    )
+
+    lines = [
+        "# 实验对比报告",
+        "",
+        f"- 数据集：{_markdown_cell(comparison.get('dataset_id') or '未指定')}",
+        f"- 基线：{_markdown_cell(_experiment_label(baseline))}",
+        f"- 候选：{_markdown_cell(_experiment_label(candidate))}",
+        "",
+        "## 总体摘要",
+        (
+            f"- 样本覆盖：共 {summary.get('total_cases', comparison.get('total_cases', 0))} 个样本，"
+            f"共同 {shared_cases} 个、候选新增 {added_cases} 个、候选缺失 {removed_cases} 个。"
+        ),
+        f"- 评分变化：{score_summary}",
+        (
+            f"- 对比结果：改进 {summary.get('improved_cases', 0)} 个、"
+            f"退化 {summary.get('regressed_cases', 0)} 个、"
+            f"无变化 {summary.get('unchanged_cases', 0)} 个、"
+            f"不可比较 {summary.get('incomparable_cases', 0)} 个。"
+        ),
+        f"- 新增失败：{summary.get('new_failures', 0)} 个。",
+        (
+            f"- 明细筛选：{filter_labels[filter_by]}，列出 {len(filtered['samples'])} / "
+            f"{len(comparison.get('samples', []))} 个样本。"
+        ),
+    ]
+    if comparison.get("message"):
+        lines.append(f"- 提示：{_markdown_cell(comparison['message'])}")
+
+    lines.extend((
+        "",
+        f"## 逐样本明细（{len(filtered['samples'])}）",
+        "",
+        "| 样本编号 | 样本关系 | 结果 | 基线评分 | 候选评分 | 评分变化 | 基线状态 | 候选状态 |",
+        "| --- | --- | --- | ---: | ---: | ---: | --- | --- |",
+    ))
+    for sample in filtered["samples"]:
+        old, new = sample.get("baseline"), sample.get("candidate")
+        if old is None:
+            relationship = "候选新增"
+        elif new is None:
+            relationship = "候选缺失"
+        else:
+            relationship = "共同样本"
+        lines.append("| " + " | ".join((
+            _markdown_cell(sample.get("case_id", "")),
+            relationship,
+            _markdown_cell(sample.get("status", "")),
+            _markdown_score(_cell(old, "score")),
+            _markdown_score(_cell(new, "score")),
+            _markdown_delta(sample.get("score_delta")),
+            _passed_label(old) or "—",
+            _passed_label(new) or "—",
+        )) + " |")
+    if not filtered["samples"]:
+        lines.extend(("", "_没有符合筛选条件的样本。_"))
+    return "\n".join(lines) + "\n"
+
+
+def _experiment_label(experiment: dict[str, Any]) -> str:
+    label = experiment.get("variant") or "未命名版本"
+    details = []
+    if experiment.get("model"):
+        details.append(f"模型：{experiment['model']}")
+    if experiment.get("id"):
+        details.append(f"实验 ID：{experiment['id']}")
+    return f"{label}（{'；'.join(details)}）" if details else str(label)
+
+
+def _markdown_cell(value: Any) -> str:
+    text = "" if value is None else str(value)
+    text = text.replace("\\", "\\\\").replace("|", "\\|")
+    return text.replace("\r\n", "<br>").replace("\r", "<br>").replace("\n", "<br>")
+
+
+def _markdown_score(value: Any) -> str:
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return "—"
+    return f"{value:g}"
+
+
+def _markdown_delta(value: Any) -> str:
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return "—"
+    return f"{value:+g}"
+
+
 def _compare_sample(
     case_id: str,
     baseline_eval: dict[str, Any],
@@ -516,4 +640,4 @@ def _passed_label(side: dict[str, Any] | None) -> str:
     return "" if side is None else ("通过" if side["passed"] else "失败")
 
 
-__all__ = ["FILTERS", "build_comparison", "filter_comparison", "export_csv"]
+__all__ = ["FILTERS", "build_comparison", "filter_comparison", "export_csv", "export_markdown"]

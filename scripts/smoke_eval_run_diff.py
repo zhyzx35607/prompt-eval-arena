@@ -111,7 +111,7 @@ def run_evaluation(environment: dict[str, str], config_path: Path, template: str
 
 def run_comparison(environment: dict[str, str], config_path: Path, baseline: dict,
                    candidate: dict, baseline_variant: str, candidate_variant: str,
-                   output: Path, timeout: int) -> tuple[dict, list[dict[str, str]]]:
+                   output: Path, timeout: int) -> tuple[dict, list[dict[str, str]], str]:
     command = [sys.executable, "-m", "prompt_arena.cli", "evaluation", "compare",
                "--config", str(config_path), "--baseline-id", baseline["evaluation_id"],
                "--candidate-id", candidate["evaluation_id"], "--baseline-variant", baseline_variant,
@@ -143,7 +143,32 @@ def run_comparison(environment: dict[str, str], config_path: Path, baseline: dic
         if not reader.fieldnames or "候选回答" not in reader.fieldnames:
             raise AssertionError(f"CLI CSV 缺少预期列：{reader.fieldnames}")
         csv_rows = list(reader)
-    return comparison, csv_rows
+
+    markdown_path = output / "cli-comparison.md"
+    markdown_command = [*command, "--format", "markdown", "--output", str(markdown_path)]
+    completed = subprocess.run(markdown_command, cwd=ROOT, env=environment, capture_output=True,
+                               text=True, timeout=timeout, check=False)
+    if completed.returncode:
+        raise RuntimeError(
+            f"CLI Markdown 对比失败：{' '.join(markdown_command)}\n{completed.stdout}\n{completed.stderr}"
+        )
+    try:
+        markdown_status = json.loads(completed.stdout)
+    except json.JSONDecodeError as error:
+        raise RuntimeError(
+            f"CLI 未返回有效 Markdown 状态：{completed.stdout}\n{completed.stderr}"
+        ) from error
+    if markdown_status.get("status") != "comparable" or not markdown_path.is_file():
+        raise AssertionError(f"CLI Markdown 导出状态异常：{markdown_status}")
+    markdown_report = markdown_path.read_text(encoding="utf-8")
+    required_markdown = (
+        "shared-answer", "共同样本", "改进", "baseline-only", "候选缺失", "移除样本",
+        "candidate-only", "候选新增", "新增样本", "评分变化", "+50",
+    )
+    missing_markdown = [fragment for fragment in required_markdown if fragment not in markdown_report]
+    if missing_markdown:
+        raise AssertionError(f"CLI Markdown 报告缺少关键信息 {missing_markdown}：\n{markdown_report}")
+    return comparison, csv_rows, markdown_report
 
 
 def stop_process(process: subprocess.Popen | None) -> None:
@@ -245,7 +270,7 @@ def main(homepage_entry: bool = False) -> None:
         assert [(sample["case_id"], sample["status"]) for sample in comparison["samples"]] == [
             ("shared-answer", "改进"), ("baseline-only", "移除样本"), ("candidate-only", "新增样本")
         ]
-        cli_comparison, cli_csv_rows = run_comparison(
+        cli_comparison, cli_csv_rows, _cli_markdown_report = run_comparison(
             environment, config_path, baseline_run, candidate_run,
             *variant_names, output, args.timeout,
         )
@@ -370,7 +395,7 @@ def main(homepage_entry: bool = False) -> None:
                         + len(evaluations[1]["variants"][0]["rows"]),
                         "comparison": comparison["summary"],
                         "cli_comparison": cli_comparison["summary"],
-                        "cli_json_and_csv": "已验证",
+                        "cli_json_csv_and_markdown": "已验证",
                         "homepage_evaluation_picker_and_comparison": "已验证" if homepage_entry else "未运行",
                         "comparison_metrics": "已验证",
                         "shared_sample_answer_score_and_checks": "已验证",

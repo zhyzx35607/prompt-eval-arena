@@ -128,6 +128,18 @@ uv run prompt-eval-arena run --config examples/ollama.yaml \
 
 运行前请按“安装与快速开始”启动 Ollama 并下载 `llama3.2`。得分卡只汇总已保存的实验、标签和人工评分，不会额外调用模型。
 
+也可用命令行汇总已保存评测中的模型、提示词版本和标签得分，并与基线评测计算变化：
+
+```sh
+uv run prompt-arena evaluation tag-summary \
+  --config prompt-arena.yaml \
+  --evaluation-id CURRENT_EVALUATION_UUID \
+  --baseline-id BASELINE_EVALUATION_UUID \
+  --tag invoice
+```
+
+`--baseline-id` 可省略，也可写作 `--baseline`；`--tag` 和 `--model` 可选。结果以 JSON 输出到终端，也可用 `--output summary.json` 保存。该命令只读取本地已保存评测，不会重新调用模型。
+
 ## 并排审阅评测结果
 
 启动网页工作台后，在顶部导航点击“并排审阅”，或直接打开 <http://127.0.0.1:8000/review-board.html>。选择一份已保存的评测，即可按样本并排查看输入、参考内容、不同提示词或模型版本的回答和评分。可按复核状态筛选，也可选择“仅看有分差”快速定位不同版本评分不一致的样本；列表会显示各版本的分差。审阅台复用现有实验结果，不会重新调用模型。

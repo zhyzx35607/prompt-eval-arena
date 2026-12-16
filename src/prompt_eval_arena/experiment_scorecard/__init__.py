@@ -1,5 +1,6 @@
-"""Summaries for a saved prompt evaluation and its manually reviewed scores."""
+"""Summaries for saved prompt evaluations and their manually reviewed scores."""
 
+from collections.abc import Mapping
 from typing import Any
 
 
@@ -8,7 +9,7 @@ def build_scorecard(
     ratings: list[dict[str, Any]] | tuple[dict[str, Any], ...] = (),
     variant_name: str | None = None,
     failure_limit: int = 3,
-    error_categories: dict[str, str] | None = None,
+    error_categories: Mapping[Any, Any] | None = None,
 ) -> dict[str, Any]:
     """Summarize one saved prompt variant by its sample tags.
 
@@ -110,7 +111,7 @@ def build_scorecard(
             "reviewed_check_count": reviewed_check_count,
             "failed_checks": failed_checks,
             "error": error,
-            "error_category": (error_categories or {}).get(row["case_id"]),
+            "error_category": _error_category(error_categories, selected_name, row["case_id"]),
         }
         samples.append(sample)
 
@@ -156,4 +157,153 @@ def _summarize(samples: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-__all__ = ["build_scorecard"]
+def build_model_tag_aggregation(
+    current_evaluation: dict[str, Any] | list[dict[str, Any]] | tuple[dict[str, Any], ...],
+    baseline_evaluation: dict[str, Any] | list[dict[str, Any]] | tuple[dict[str, Any], ...] | None = None,
+    tag: str | None = None,
+    model: str | None = None,
+    *,
+    current_ratings: Mapping[str, Any] | list[dict[str, Any]] | tuple[dict[str, Any], ...] | None = None,
+    baseline_ratings: Mapping[str, Any] | list[dict[str, Any]] | tuple[dict[str, Any], ...] | None = None,
+    current_categories: Mapping[Any, Any] | None = None,
+    baseline_categories: Mapping[Any, Any] | None = None,
+) -> dict[str, Any]:
+    """Aggregate scorecards into comparable model, variant, and tag groups.
+
+    Evaluation inputs may be a single saved evaluation or a sequence. Ratings
+    and categories may be passed directly for a single evaluation or keyed by
+    evaluation id for a sequence. Tags with no labels are grouped as 未分类.
+    """
+    current_groups = _collect_variant_tag_samples(
+        _as_evaluations(current_evaluation), current_ratings, current_categories,
+    )
+    baseline_groups = _collect_variant_tag_samples(
+        _as_evaluations(baseline_evaluation, allow_none=True), baseline_ratings, baseline_categories,
+    )
+
+    groups = []
+    group_keys = current_groups.keys() | baseline_groups.keys()
+    for group_model, variant_name, group_tag in sorted(group_keys):
+        if model is not None and group_model != model:
+            continue
+        if tag is not None and group_tag != tag:
+            continue
+        current_samples = current_groups.get((group_model, variant_name, group_tag), [])
+        baseline_samples = baseline_groups.get((group_model, variant_name, group_tag), [])
+        current = _group_summary(current_samples)
+        baseline = _group_summary(baseline_samples)
+        groups.append({
+            "model": group_model,
+            "variant_name": variant_name,
+            "tag": group_tag,
+            "current": current,
+            "baseline": baseline,
+            "change": _scorecard_changes(current, baseline),
+        })
+
+    return {"groups": groups}
+
+
+def _as_evaluations(value: Any, allow_none: bool = False) -> list[dict[str, Any]]:
+    if allow_none and value is None:
+        return []
+    if isinstance(value, dict):
+        return [value]
+    if isinstance(value, (list, tuple)) and all(isinstance(item, dict) for item in value):
+        return list(value)
+    raise TypeError("评测结果必须是对象或评测结果列表")
+
+
+def _evidence_for_evaluation(value: Any, evaluation_id: str, *, ratings: bool) -> Any:
+    if value is None:
+        return () if ratings else {}
+    if ratings:
+        selected = value.get(evaluation_id, ()) if isinstance(value, Mapping) else value
+        if not isinstance(selected, (list, tuple)):
+            raise TypeError("人工评分必须是列表")
+        return selected
+    if not isinstance(value, Mapping):
+        raise TypeError("错误分类必须是映射")
+    selected = value.get(evaluation_id, value)
+    if not isinstance(selected, Mapping):
+        raise TypeError("错误分类必须是映射")
+    return selected
+
+
+def _collect_variant_tag_samples(
+    evaluations: list[dict[str, Any]],
+    ratings: Any,
+    categories: Any,
+) -> dict[tuple[str, str, str], list[dict[str, Any]]]:
+    grouped: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    for evaluation in evaluations:
+        evaluation_id = evaluation.get("id")
+        if not isinstance(evaluation_id, str):
+            raise ValueError("找不到有效的评测结果")
+        variants = evaluation.get("variants")
+        if not isinstance(variants, list) or not any(isinstance(item, dict) for item in variants):
+            raise ValueError("评测结果中没有提示词版本")
+        evaluation_ratings = _evidence_for_evaluation(ratings, evaluation_id, ratings=True)
+        evaluation_categories = _evidence_for_evaluation(categories, evaluation_id, ratings=False)
+
+        for variant in variants:
+            if not isinstance(variant, dict):
+                continue
+            selected_evaluation = dict(evaluation)
+            selected_evaluation["variants"] = [variant]
+            variant_name = variant.get("name")
+            scorecard = build_scorecard(
+                selected_evaluation,
+                evaluation_ratings,
+                variant_name=variant_name if isinstance(variant_name, str) else None,
+                error_categories=evaluation_categories,
+            )
+            raw_model = variant.get("model") or evaluation.get("model")
+            selected_model = raw_model.strip() if isinstance(raw_model, str) and raw_model.strip() else "未知模型"
+            for sample in scorecard["samples"]:
+                for sample_tag in sample["tags"]:
+                    grouped.setdefault((selected_model, scorecard["variant_name"], sample_tag), []).append({
+                        **sample,
+                        "evaluation_id": evaluation_id,
+                        "created_at": evaluation.get("created_at"),
+                        "variant_name": scorecard["variant_name"],
+                        "model": selected_model,
+                    })
+    return grouped
+
+
+def _group_summary(samples: list[dict[str, Any]]) -> dict[str, Any]:
+    summary = _summarize(samples)
+    return {
+        **{
+            key: summary[key]
+            for key in ("score", "pass_rate", "sample_count", "passed_samples", "failed_samples")
+        },
+        "case_ids": [sample["case_id"] for sample in samples],
+        "cases": samples,
+    }
+
+
+def _scorecard_changes(current: dict[str, Any], baseline: dict[str, Any]) -> dict[str, Any]:
+    if current["sample_count"] == 0 or baseline["sample_count"] == 0:
+        return {"score_delta": None, "pass_rate_delta": None, "failed_samples_delta": None}
+    return {
+        "score_delta": round(current["score"] - baseline["score"], 1),
+        "pass_rate_delta": round(current["pass_rate"] - baseline["pass_rate"], 4),
+        "failed_samples_delta": current["failed_samples"] - baseline["failed_samples"],
+    }
+
+
+def _error_category(categories: Mapping[Any, Any] | None, variant_name: str, case_id: str) -> str | None:
+    if not isinstance(categories, Mapping):
+        return None
+    variant_categories = categories.get(variant_name)
+    if isinstance(variant_categories, Mapping):
+        category = variant_categories.get(case_id)
+        if isinstance(category, str):
+            return category
+    category = categories.get((variant_name, case_id), categories.get(case_id))
+    return category if isinstance(category, str) else None
+
+
+__all__ = ["build_model_tag_aggregation", "build_scorecard"]

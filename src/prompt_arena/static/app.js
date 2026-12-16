@@ -1,5 +1,5 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { config: {}, cases: [], templates: [], evaluations: [], baselines: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, scorecard: null, scorecardDimension: '', scorecardRequest: 0, promptComparison: null, promptComparisonRequest: 0, sideBySideRequest: 0, reviewNotesFilterRequest: 0, sampleReviewNoteKey: '', sampleReviewNoteRequest: 0, sampleReviewNote: null, errorBuckets: null, costReport: null, reviewQueueVariants: [], reviewQueueSaving: false, promptRevision: { evaluationId: '', revisions: [], selectedCaseIds: new Set(), activeRevisionId: '', defaultRevisionId: '' }, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', datasetSource: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
+const state = { config: {}, cases: [], templates: [], evaluations: [], baselines: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, scorecard: null, scorecardDimension: '', scorecardRequest: 0, tagAggregation: null, tagAggregationRequest: 0, tagAggregationEvaluationId: '', tagAggregationBaselineId: '', tagAggregationModel: '', tagAggregationTag: '', promptComparison: null, promptComparisonRequest: 0, sideBySideRequest: 0, reviewNotesFilterRequest: 0, sampleReviewNoteKey: '', sampleReviewNoteRequest: 0, sampleReviewNote: null, errorBuckets: null, costReport: null, reviewQueueVariants: [], reviewQueueSaving: false, promptRevision: { evaluationId: '', revisions: [], selectedCaseIds: new Set(), activeRevisionId: '', defaultRevisionId: '' }, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', datasetSource: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
 const draftKey = 'prompt-arena-variants-v1';
 const conversationDraftKey = 'prompt-arena-conversation-variants-v1';
 const sweepDraftKey = 'prompt-arena-sweep-v1';
@@ -243,6 +243,176 @@ async function loadErrorBuckets(evaluationId) {
     if (state.result?.id !== evaluationId) return;
     state.errorBuckets = null;
     host.innerHTML = `<p class="empty-inline">无法读取失败问题类型：${escapeHTML(error.message)}</p>`;
+  }
+}
+
+function renderTagAggregationBaselineOptions() {
+  const select = $('#tag-aggregation-baseline');
+  const currentId = state.result?.id || '';
+  const options = state.evaluations
+    .filter((evaluation) => evaluation.id && evaluation.id !== currentId)
+    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  if (!options.some((evaluation) => evaluation.id === state.tagAggregationBaselineId)) {
+    state.tagAggregationBaselineId = '';
+  }
+  select.innerHTML = `<option value="">不比较</option>${options.map((evaluation) => {
+    const date = evaluation.created_at ? new Date(evaluation.created_at).toLocaleString('zh-CN') : '已保存评测';
+    const label = `${date} · ${evaluation.case_count ?? evaluation.selected_case_ids?.length ?? 0} 个案例`;
+    return `<option value="${escapeHTML(evaluation.id)}">${escapeHTML(label)}</option>`;
+  }).join('')}`;
+  select.value = state.tagAggregationBaselineId;
+  select.disabled = options.length === 0;
+}
+
+function tagAggregationNumber(value, digits = 1) {
+  if (value === null || value === undefined || value === '') return '—';
+  const number = Number(value);
+  return Number.isFinite(number) ? number.toFixed(digits) : '—';
+}
+
+function tagAggregationSigned(value, digits = 1) {
+  if (value === null || value === undefined || value === '') return '—';
+  const number = Number(value);
+  if (!Number.isFinite(number)) return '—';
+  const rounded = Number(number.toFixed(digits));
+  return `${rounded > 0 ? '+' : ''}${rounded.toFixed(digits)}`;
+}
+
+function tagAggregationPercent(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? `${(number * 100).toFixed(1)}%` : '—';
+}
+
+function tagAggregationSummaryValue(summary, key, formatter = tagAggregationNumber) {
+  if (!summary || Number(summary.sample_count || 0) <= 0 || summary[key] === null || summary[key] === undefined) return '—';
+  return formatter(summary[key]);
+}
+
+function tagAggregationCaseLink(sample, group, side) {
+  const caseId = sample?.case_id;
+  if (!caseId) return '';
+  const evaluationId = sample.evaluation_id || (side === 'baseline' ? state.tagAggregationBaselineId : state.tagAggregationEvaluationId);
+  if (!evaluationId) return '';
+  const variantName = sample.variant_name || group.variant_name || '';
+  const params = new URLSearchParams({ evaluation: evaluationId, variant_name: variantName, case_id: caseId });
+  const resultUrl = `/#${params}`;
+  const resultLabel = sample.passed === false ? '失败' : sample.passed === true ? '通过' : '查看';
+  const score = sample.score === null || sample.score === undefined ? '' : ` · ${tagAggregationNumber(sample.score)} 分`;
+  return `<li><a class="tag-aggregation-inspect" href="${escapeHTML(resultUrl)}" data-case-id="${escapeHTML(caseId)}"><strong>${escapeHTML(caseId)}</strong><span>${resultLabel}${score} ›</span></a></li>`;
+}
+
+function renderTagAggregationCaseList(group, side) {
+  const cases = Array.isArray(group?.[side]?.cases) ? group[side].cases : [];
+  const links = cases.map((sample) => tagAggregationCaseLink(sample, group, side)).filter(Boolean);
+  if (!links.length) return '<span class="tag-aggregation-no-cases">暂无案例</span>';
+  const label = side === 'baseline' ? '对比评测' : '当前评测';
+  return `<details class="tag-aggregation-case-details"><summary>${label} · 查看 ${links.length} 个案例</summary><ul>${links.join('')}</ul></details>`;
+}
+
+function tagAggregationDeltaStatus(change) {
+  const values = [change?.score_delta, change?.pass_rate_delta, change?.failed_samples_delta]
+    .map((value, index) => {
+      if (value === null || value === undefined || value === '') return null;
+      const number = Number(value);
+      return Number.isFinite(number) ? (index === 2 ? -number : number) : null;
+    }).filter((value) => value !== null && value !== 0);
+  if (!values.length) return 'neutral';
+  if (values.some((value) => value > 0) && values.some((value) => value < 0)) return 'mixed';
+  return values[0] > 0 ? 'positive' : 'negative';
+}
+
+function renderTagAggregation(data = state.tagAggregation) {
+  const host = $('#tag-aggregation-content');
+  const groups = Array.isArray(data?.groups) ? data.groups : [];
+  const models = [...new Set(groups.map((group) => group.model).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), 'zh-CN'));
+  const tags = [...new Set(groups.map((group) => group.tag).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), 'zh-CN'));
+  const modelSelect = $('#tag-aggregation-model');
+  const tagSelect = $('#tag-aggregation-tag');
+  if (!models.includes(state.tagAggregationModel)) state.tagAggregationModel = '';
+  if (!tags.includes(state.tagAggregationTag)) state.tagAggregationTag = '';
+  modelSelect.innerHTML = `<option value="">全部模型</option>${models.map((model) => `<option value="${escapeHTML(model)}">${escapeHTML(model)}</option>`).join('')}`;
+  tagSelect.innerHTML = `<option value="">全部标签</option>${tags.map((tag) => `<option value="${escapeHTML(tag)}">${escapeHTML(tag)}</option>`).join('')}`;
+  modelSelect.value = state.tagAggregationModel;
+  tagSelect.value = state.tagAggregationTag;
+  modelSelect.disabled = models.length === 0;
+  tagSelect.disabled = tags.length === 0;
+
+  const unclassifiedFailures = groups
+    .filter((group) => group.tag === '未分类')
+    .reduce((total, group) => total + Number(group.current?.failed_samples || 0), 0);
+  $('#tag-aggregation-notice').innerHTML = unclassifiedFailures
+    ? `未分类失败案例 ${unclassifiedFailures} 条，选择“未分类”查看案例。 <button class="tag-aggregation-show-unclassified" type="button" data-tag="未分类">查看未分类 ›</button>`
+    : '未发现未分类失败案例。';
+  $('#tag-aggregation-notice').classList.toggle('has-unclassified-failures', unclassifiedFailures > 0);
+  $('#tag-aggregation-notice').querySelector('.tag-aggregation-show-unclassified')?.addEventListener('click', () => {
+    state.tagAggregationModel = '';
+    state.tagAggregationTag = '未分类';
+    renderTagAggregation(data);
+  });
+
+  if (!groups.length) {
+    host.innerHTML = '<p class="tag-aggregation-empty">样本尚无标签，无法按标签汇总。</p>';
+    return;
+  }
+  const visible = groups.filter((group) => (!state.tagAggregationModel || group.model === state.tagAggregationModel)
+    && (!state.tagAggregationTag || group.tag === state.tagAggregationTag));
+  if (!visible.length) {
+    host.innerHTML = '<p class="tag-aggregation-empty">没有符合所选模型和标签的汇总。</p>';
+    return;
+  }
+  const hasBaseline = Boolean(state.tagAggregationBaselineId);
+  const rows = visible.map((group) => {
+    const current = group.current || {};
+    const baseline = group.baseline || {};
+    const change = group.change || {};
+    const status = tagAggregationDeltaStatus(change);
+    const passRateDelta = change.pass_rate_delta === null || change.pass_rate_delta === undefined || change.pass_rate_delta === ''
+      ? '—' : Number.isFinite(Number(change.pass_rate_delta))
+        ? `${tagAggregationSigned(Number(change.pass_rate_delta) * 100)} 个百分点` : '—';
+    const changeText = hasBaseline
+      ? `<span class="tag-aggregation-delta ${status}"><span>评分 ${tagAggregationSigned(change.score_delta)}</span><span>通过率 ${passRateDelta}</span><span>失败 ${tagAggregationSigned(change.failed_samples_delta, 0)}</span></span>`
+      : '<span class="tag-aggregation-unavailable">未选择对比评测</span>';
+    return `<tr data-model="${escapeHTML(group.model)}" data-tag="${escapeHTML(group.tag)}">
+      <td><strong>${escapeHTML(group.model || '未知模型')}</strong></td>
+      <td>${escapeHTML(group.variant_name || '未命名版本')}</td>
+      <td><span class="tag-aggregation-tag">${escapeHTML(group.tag || '未分类')}</span></td>
+      <td><strong>${tagAggregationSummaryValue(current, 'score')}</strong><small> / 100 分</small></td>
+      <td>${tagAggregationSummaryValue(current, 'pass_rate', tagAggregationPercent)}</td>
+      <td><strong class="tag-aggregation-failed-count">${current.sample_count ? Number(current.failed_samples || 0) : '—'}</strong><small> / ${current.sample_count || 0} 条</small></td>
+      <td>${hasBaseline ? `<strong>${tagAggregationSummaryValue(baseline, 'score')}</strong><small> / 100 分</small>` : '—'}</td>
+      <td>${hasBaseline ? tagAggregationSummaryValue(baseline, 'pass_rate', tagAggregationPercent) : '—'}</td>
+      <td>${hasBaseline ? `<strong>${baseline.sample_count ? Number(baseline.failed_samples || 0) : '—'}</strong><small> / ${baseline.sample_count || 0} 条</small>` : '—'}</td>
+      <td>${changeText}</td>
+      <td class="tag-aggregation-cases"><div>${renderTagAggregationCaseList(group, 'current')}${hasBaseline ? renderTagAggregationCaseList(group, 'baseline') : ''}</div></td>
+    </tr>`;
+  }).join('');
+  host.innerHTML = `<div class="tag-aggregation-table-wrap"><table class="tag-aggregation-table"><thead><tr>
+    <th>模型</th><th>版本</th><th>标签</th><th>当前评分</th><th>当前通过率</th><th>当前失败案例</th><th>对比评分</th><th>对比通过率</th><th>对比失败案例</th><th>变化</th><th>案例</th>
+  </tr></thead><tbody id="tag-aggregation-rows">${rows}</tbody></table></div>`;
+}
+
+async function loadTagAggregation(evaluationId) {
+  state.tagAggregationEvaluationId = evaluationId || '';
+  renderTagAggregationBaselineOptions();
+  const requestId = ++state.tagAggregationRequest;
+  if (!evaluationId) {
+    state.tagAggregation = null;
+    renderTagAggregation(null);
+    return;
+  }
+  const params = new URLSearchParams();
+  if (state.tagAggregationBaselineId) params.set('baseline_id', state.tagAggregationBaselineId);
+  $('#tag-aggregation-content').innerHTML = '<p class="loading-line">正在汇总标签与模型…</p>';
+  try {
+    const query = params.toString();
+    const data = await api(`/api/tagged-summary/evaluations/${encodeURIComponent(evaluationId)}${query ? `?${query}` : ''}`);
+    if (requestId !== state.tagAggregationRequest || state.result?.id !== evaluationId) return;
+    state.tagAggregation = data;
+    renderTagAggregation(data);
+  } catch (error) {
+    if (requestId !== state.tagAggregationRequest || state.result?.id !== evaluationId) return;
+    state.tagAggregation = null;
+    $('#tag-aggregation-content').innerHTML = `<p class="tag-aggregation-error">无法载入标签与模型汇总：${escapeHTML(error.message)}</p>`;
   }
 }
 
@@ -1877,6 +2047,7 @@ function renderResult(result) {
   failureDatasetLink.href = failureWorkbenchLink(result.id);
   state.errorBuckets = null;
   loadErrorBuckets(result.id);
+  loadTagAggregation(result.id);
   const reviewButton = $('#blind-review-button');
   reviewButton.hidden = (result.variants || []).length < 2;
   reviewButton.href = `/blind-review?evaluation_id=${encodeURIComponent(result.id)}`;
@@ -2939,6 +3110,18 @@ async function load() {
 }
 
 $('#load-evaluation').addEventListener('click', () => openEvaluation($('#saved-evaluation').value));
+$('#tag-aggregation-baseline').addEventListener('change', (event) => {
+  state.tagAggregationBaselineId = event.currentTarget.value;
+  if (state.result?.id) loadTagAggregation(state.result.id);
+});
+$('#tag-aggregation-model').addEventListener('change', (event) => {
+  state.tagAggregationModel = event.currentTarget.value;
+  renderTagAggregation();
+});
+$('#tag-aggregation-tag').addEventListener('change', (event) => {
+  state.tagAggregationTag = event.currentTarget.value;
+  renderTagAggregation();
+});
 $('#scorecard-variant').addEventListener('change', async () => {
   if (!state.result) return;
   const evaluationId = state.result.id;

@@ -346,6 +346,18 @@
         <div class="panel-title-row"><div><h3 id="error-buckets-title">失败问题类型</h3><p id="error-buckets-meta">按失败回答分类，统计范围为本次评测。</p></div><a class="secondary-button" id="error-buckets-unassigned-link" href="#">查看未分类</a></div>
         <div class="error-buckets-summary" id="error-buckets-summary" aria-live="polite"><p class="loading-line">正在读取失败样本…</p></div>
       </section>
+      <section class="panel tag-aggregation-panel" id="tag-model-aggregation" aria-labelledby="tag-aggregation-title">
+        <div class="panel-title-row tag-aggregation-heading">
+          <div><h3 id="tag-aggregation-title">标签与模型汇总</h3><p>按模型和样本标签查看评分、失败案例及与另一评测的变化。</p></div>
+          <div class="tag-aggregation-filters">
+            <label for="tag-aggregation-baseline">对比评测<select id="tag-aggregation-baseline"><option value="">不比较</option></select></label>
+            <label for="tag-aggregation-model">模型<select id="tag-aggregation-model"><option value="">全部模型</option></select></label>
+            <label for="tag-aggregation-tag">标签<select id="tag-aggregation-tag"><option value="">全部标签</option></select></label>
+          </div>
+        </div>
+        <div id="tag-aggregation-notice" class="tag-aggregation-notice" role="status" aria-live="polite"></div>
+        <div id="tag-aggregation-content" aria-live="polite"><p class="loading-line">正在汇总标签与模型…</p></div>
+      </section>
       <section class="panel scorecard-panel" id="experiment-scorecard" aria-labelledby="scorecard-title">
         <div class="panel-title-row scorecard-heading">
           <div><h3 id="scorecard-title">提示词能力得分卡</h3><p>按样本标签汇总评分，可进入样本查看回答并完成人工复核。</p></div>

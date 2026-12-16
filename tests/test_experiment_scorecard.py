@@ -1,4 +1,4 @@
-from prompt_eval_arena.experiment_scorecard import build_scorecard
+from prompt_eval_arena.experiment_scorecard import build_model_tag_aggregation, build_scorecard
 from prompt_eval_arena.judge_calibration import JudgeCalibrationStore
 
 
@@ -83,3 +83,103 @@ def test_revising_human_rating_restores_all_tag_scores_and_keeps_other_failures(
     assert dimensions(restored) == {"事实准确": (100, []), "中文表达": (50, ["病句"])}
     unrelated = next(row for row in rejected["samples"] if row["case_id"] == "病句")
     assert unrelated in restored["samples"]
+
+
+def test_model_tag_aggregation_combines_evaluations_and_compares_baseline():
+    current = {
+        "id": "current-1",
+        "created_at": "2026-12-15T10:00:00+00:00",
+        "variants": [
+            {
+                "name": "候选提示词",
+                "model": "model-a",
+                "rows": [
+                    {"case_id": "current-1", "tags": ["检索", "引用"], "input": "问一",
+                     "response": "答一", "checks": [{"passed": True}]},
+                    {"case_id": "current-2", "tags": ["检索"], "input": "问二",
+                     "response": "答二", "checks": [{"passed": False}]},
+                ],
+            },
+            {
+                "name": "另一提示词",
+                "model": "model-b",
+                "rows": [
+                    {"case_id": "unclassified", "input": "问三", "response": "答三",
+                     "checks": [{"passed": True}]},
+                ],
+            },
+        ],
+    }
+    current_second = {
+        "id": "current-2",
+        "created_at": "2026-12-16T10:00:00+00:00",
+        "variants": [{
+            "name": "候选提示词",
+            "model": "model-a",
+            "rows": [{"case_id": "current-3", "tags": ["检索"], "checks": [{"passed": True}]}],
+        }],
+    }
+    baseline = {
+        "id": "baseline-1",
+        "created_at": "2026-12-01T10:00:00+00:00",
+        "variants": [{
+            "name": "候选提示词",
+            "model": "model-a",
+            "rows": [{"case_id": "old-failure", "tags": ["检索"], "checks": [{"passed": False}]}],
+        }],
+    }
+
+    result = build_model_tag_aggregation(
+        [current, current_second],
+        baseline,
+        current_ratings={"current-1": [{
+            "variant_name": "候选提示词", "case_id": "current-2", "check_index": 0,
+            "human_passed": True,
+        }]},
+        current_categories={"current-1": {("候选提示词", "current-2"): "人工归类"}},
+    )
+    groups = {(item["model"], item["variant_name"], item["tag"]): item for item in result["groups"]}
+
+    retrieval = groups[("model-a", "候选提示词", "检索")]
+    assert retrieval["current"]["sample_count"] == 3
+    assert retrieval["current"]["score"] == 100
+    assert retrieval["current"]["pass_rate"] == 1
+    assert retrieval["current"]["case_ids"] == ["current-1", "current-2", "current-3"]
+    assert retrieval["baseline"]["case_ids"] == ["old-failure"]
+    assert retrieval["change"] == {
+        "score_delta": 100,
+        "pass_rate_delta": 1,
+        "failed_samples_delta": -1,
+    }
+    reviewed_case = next(row for row in retrieval["current"]["cases"] if row["case_id"] == "current-2")
+    assert reviewed_case["reviewed_check_count"] == 1
+    assert reviewed_case["error_category"] == "人工归类"
+    assert reviewed_case["evaluation_id"] == "current-1"
+    assert reviewed_case["variant_name"] == "候选提示词"
+    assert reviewed_case["model"] == "model-a"
+
+    reference = groups[("model-a", "候选提示词", "引用")]
+    assert reference["current"]["case_ids"] == ["current-1"]
+    assert reference["baseline"]["sample_count"] == 0
+    assert reference["change"]["score_delta"] is None
+
+    unclassified = groups[("model-b", "另一提示词", "未分类")]
+    assert unclassified["current"]["case_ids"] == ["unclassified"]
+    assert unclassified["current"]["cases"][0]["tags"] == ["未分类"]
+
+
+def test_model_tag_aggregation_applies_model_and_tag_filters():
+    evaluation = {
+        "id": "filter-test",
+        "variants": [{
+            "name": "v1",
+            "model": "model-a",
+            "rows": [{"case_id": "case-1", "tags": ["tag-a", "tag-b"], "passed": True}],
+        }],
+    }
+
+    result = build_model_tag_aggregation(evaluation, tag="tag-a", model="model-a")
+
+    assert len(result["groups"]) == 1
+    assert result["groups"][0]["tag"] == "tag-a"
+    assert result["groups"][0]["model"] == "model-a"

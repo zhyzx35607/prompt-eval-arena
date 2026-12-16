@@ -2,15 +2,13 @@ name: CI
 
 on:
   push:
-    branches: [main]
   pull_request:
-    branches: [main]
+  workflow_dispatch:
 
 jobs:
   test-and-build:
     runs-on: ubuntu-latest
-    env:
-      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.prompt-arena/playwright-browsers
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -23,14 +21,59 @@ jobs:
         run: uv run python -m compileall -q src/prompt_eval_arena src/prompt_arena
       - run: uv run --with pytest pytest -q
       - run: uv build
+
+  browser-smoke-core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.prompt-arena/playwright-browsers
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: 设置 uv 虚拟环境路径
+        run: echo "UV_PROJECT_ENVIRONMENT=${RUNNER_TEMP}/venv" >> "${GITHUB_ENV}"
       - run: uv run --with playwright python -m playwright install --with-deps chromium
       - run: uv run --with playwright python scripts/smoke_regression_report.py
       - run: uv run --with playwright python examples/regression_review/smoke.py
       - run: uv run --with playwright python scripts/smoke_experiment_compare.py
       - run: uv run --with playwright python scripts/smoke_eval_run_diff.py
+
+  browser-smoke-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.prompt-arena/playwright-browsers
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: 设置 uv 虚拟环境路径
+        run: echo "UV_PROJECT_ENVIRONMENT=${RUNNER_TEMP}/venv" >> "${GITHUB_ENV}"
+      - run: uv run --with playwright python -m playwright install --with-deps chromium
       - run: uv run --with playwright python scripts/smoke_prompt_comparison.py
       - run: uv run --with playwright python scripts/smoke_blind_voting.py
       - run: uv run --with playwright python scripts/smoke_failure_dataset_ui.py
+      - run: uv run --with playwright python scripts/smoke_case_prompt_trial.py
+
+  browser-smoke-reports:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.prompt-arena/playwright-browsers
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: 设置 uv 虚拟环境路径
+        run: echo "UV_PROJECT_ENVIRONMENT=${RUNNER_TEMP}/venv" >> "${GITHUB_ENV}"
+      - run: uv run --with playwright python -m playwright install --with-deps chromium
       - run: uv run --with playwright python scripts/smoke_shareable_report.py --evaluation examples/failure_workbench/saved-results/11111111-2222-4333-8444-555555555555.json
       - run: uv run --with playwright python -m prompt_eval_arena.blind_judging.smoke --output .prompt-arena/blind-judging-smoke
       - run: uv run --with playwright python scripts/smoke_tagged_eval_summary.py

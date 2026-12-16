@@ -1,0 +1,18 @@
+{
+  "result": "PASS",
+  "browser": "Chromium",
+  "evaluation_id": "11111111-2222-4333-8444-555555555555",
+  "selected_case_id": "capital-answer",
+  "unselected_case_id": "status-json",
+  "provider_attempts": 2,
+  "failure_preserved_prompt_and_enabled_retry": true,
+  "source_input_model_temperature_and_exact_check_reused": true,
+  "side_by_side_scores": {
+    "original": 0.0,
+    "trial": 1.0
+  },
+  "history_visible_after_refresh": true,
+  "saved_record_count": 1,
+  "original_evaluation_sha256_unchanged": "6f31d5eaa32afbfbf83983181c8b82791ca9e3ef87447212a8928e4cf41f59c8",
+  "screenshot": "artifacts/case-prompt-trial-smoke/case-prompt-trial.png"
+}

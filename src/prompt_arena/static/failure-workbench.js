@@ -8,6 +8,7 @@ const state = {
   evaluations: [], evaluation: null, datasets: [], answers: [], reviews: new Map(),
   errorBuckets: { category_names: [], assignments: [], items: [] }, bucketCategories: new Map(), bucketFailures: new Set(),
   samplingEvaluation: null, samplingPreview: null,
+  savingRepairDataset: false, savingCasePack: false,
 };
 
 function escapeHTML(value) {
@@ -42,9 +43,22 @@ function sourceBucketCategory(answer) {
 }
 
 function answerScore(answer) {
+  if (Number.isFinite(answer.row.score)) return answer.row.score;
   const checks = Array.isArray(answer.row.checks) ? answer.row.checks : [];
   if (!checks.length) return answer.row.passed ? 1 : 0;
   return checks.filter((check) => check.passed).length / checks.length;
+}
+
+function hasUsableAnswer(answer) {
+  return !answer.row.error && typeof answer.row.response === 'string';
+}
+
+function answerFailed(answer) {
+  return hasUsableAnswer(answer) && (!Boolean(answer.row.passed) || answerScore(answer) < 1);
+}
+
+function answerPassed(answer) {
+  return hasUsableAnswer(answer) && Boolean(answer.row.passed) && answerScore(answer) >= 1;
 }
 
 function answerInputText(answer) {
@@ -85,7 +99,7 @@ function reviewFor(answer) {
     const sourceCase = answer.row.case || {};
     const sourceCategory = bucketCategory(answer);
     state.reviews.set(key, {
-      selected: answer.row.passed !== true && !answer.row.error && typeof answer.row.response === 'string',
+      selected: answerFailed(answer),
       input: answerInputText(answer),
       expected: sourceCase.expected ?? answer.row.expected ?? '',
       notes: '',
@@ -102,6 +116,20 @@ function setError(message = '') {
   host.hidden = !message;
 }
 
+function setCasePackError(message = '') {
+  const host = $('#failure-case-pack-error');
+  host.textContent = message;
+  host.hidden = !message;
+}
+
+function updateSelectionControls() {
+  const selectedCount = state.answers.filter((answer) => reviewFor(answer).selected).length;
+  $('#selected-failure-count').textContent = `已选择 ${selectedCount} 条回答`;
+  $('#selected-case-pack-count').textContent = `已选择 ${selectedCount} 条回答`;
+  $('#save-failure-dataset').disabled = selectedCount === 0 || state.savingRepairDataset;
+  $('#save-failure-case-pack').disabled = selectedCount === 0 || state.savingCasePack;
+}
+
 function filteredAnswers() {
   const query = $('#filter-case').value.trim().toLowerCase();
   const status = $('#filter-score').value;
@@ -112,10 +140,11 @@ function filteredAnswers() {
     const sourceCase = answer.row.case || {};
     const searchable = `${answer.caseId} ${sourceCase.name || ''} ${answerInputText(answer)}`.toLowerCase();
     const score = answerScore(answer);
-    const passed = Boolean(answer.row.passed) && !answer.row.error;
+    const failed = answerFailed(answer);
+    const passed = answerPassed(answer);
     const review = reviewFor(answer);
     if (query && !searchable.includes(query)) return false;
-    if (status === 'failed' && passed) return false;
+    if (status === 'failed' && !failed) return false;
     if (status === 'passed' && !passed) return false;
     if (minimum !== null && score < minimum) return false;
     if (model && answer.model !== model) return false;
@@ -137,9 +166,7 @@ function renderAnswers() {
   const visible = filteredAnswers();
   const host = $('#failure-answer-list');
   $('#failure-count').textContent = `显示 ${visible.length} / ${state.answers.length} 条回答`;
-  const selectedCount = state.answers.filter((answer) => reviewFor(answer).selected).length;
-  $('#selected-failure-count').textContent = `已选择 ${selectedCount} 条回答`;
-  $('#save-failure-dataset').disabled = selectedCount === 0;
+  updateSelectionControls();
   if (!visible.length) {
     host.innerHTML = '<div class="empty-inline">没有符合这些筛选条件的已保存回答。</div>';
     return;
@@ -148,7 +175,7 @@ function renderAnswers() {
     const review = reviewFor(answer);
     const sourceCase = answer.row.case || {};
     const score = answerScore(answer);
-    const passed = Boolean(answer.row.passed) && !answer.row.error;
+    const passed = answerPassed(answer);
     const checks = Array.isArray(answer.row.checks) ? answer.row.checks : [];
     const sourceUrl = `/#evaluation=${encodeURIComponent(state.evaluation.id)}&case_id=${encodeURIComponent(answer.caseId)}`;
     const sourceCategory = bucketCategory(answer);
@@ -472,6 +499,7 @@ async function saveDataset() {
   if (reviews.some((review) => !review.expected.trim())) return setError('请为每个选中的案例填写参考答案。');
   if (reviews.some((review) => !review.categories.length)) return setError('请为每个选中的案例至少选择一个失败类别。');
   const button = $('#save-failure-dataset');
+  state.savingRepairDataset = true;
   button.disabled = true;
   button.textContent = '正在保存…';
   try {
@@ -486,8 +514,50 @@ async function saveDataset() {
   } catch (error) {
     setError(`无法保存修复数据集：${error.message}`);
   } finally {
-    button.disabled = state.answers.filter((answer) => reviewFor(answer).selected).length === 0;
+    state.savingRepairDataset = false;
+    updateSelectionControls();
     button.textContent = '生成下一轮数据集';
+  }
+}
+
+async function saveFailureCasePack() {
+  setCasePackError();
+  const name = $('#failure-case-pack-name').value.trim();
+  const selectedAnswers = state.answers.filter((answer) => reviewFor(answer).selected);
+  if (!state.evaluation) return setCasePackError('请先打开一项已保存的评测。');
+  if (!name) return setCasePackError('请填写复跑包名称。');
+  if (!selectedAnswers.length) return setCasePackError('请至少选择一条回答。');
+
+  const button = $('#save-failure-case-pack');
+  state.savingCasePack = true;
+  updateSelectionControls();
+  button.textContent = '正在保存…';
+  try {
+    const dataset = await api('/api/failure-workbench/case-packs', {
+      method: 'POST',
+      body: JSON.stringify({
+        evaluation_id: state.evaluation.id,
+        name,
+        selections: selectedAnswers.map((answer) => ({
+          variant_name: answer.variantName,
+          case_id: answer.caseId,
+        })),
+      }),
+    });
+    if (!dataset.id) throw new Error('保存结果缺少数据集编号。');
+    const downloadUrl = `/api/failure-workbench/datasets/${encodeURIComponent(dataset.id)}.jsonl`;
+    const evaluationUrl = `/?dataset=${encodeURIComponent(dataset.id)}`;
+    const caseCount = Number(dataset.case_count ?? dataset.cases?.length ?? selectedAnswers.length);
+    const saved = $('#failure-case-pack-result');
+    saved.hidden = false;
+    saved.innerHTML = `<strong>${escapeHTML(dataset.name || name)}</strong> 已保存，包含 ${caseCount} 条原始案例。<a href="${downloadUrl}" download>下载 JSONL</a> <a href="${evaluationUrl}">评测此数据集</a>`;
+    await loadDatasets();
+  } catch (error) {
+    setCasePackError(`无法保存原始复跑包：${error.message}`);
+  } finally {
+    state.savingCasePack = false;
+    updateSelectionControls();
+    button.textContent = '保存原始复跑包';
   }
 }
 
@@ -508,9 +578,7 @@ function updateReviewsFromCard(card, event) {
     renderAnswers();
     return;
   }
-  const selectedCount = state.answers.filter((item) => reviewFor(item).selected).length;
-  $('#selected-failure-count').textContent = `已选择 ${selectedCount} 条回答`;
-  $('#save-failure-dataset').disabled = selectedCount === 0;
+  updateSelectionControls();
 }
 
 function handleAnswerEdit(event) {
@@ -548,6 +616,7 @@ async function load() {
 $('#open-failure-run').addEventListener('click', () => openRun($('#failure-run').value));
 $('#failure-run').addEventListener('change', () => openRun($('#failure-run').value));
 $('#save-failure-dataset').addEventListener('click', saveDataset);
+$('#save-failure-case-pack').addEventListener('click', saveFailureCasePack);
 $('#sampling-evaluation').addEventListener('change', () => loadSamplingEvaluation($('#sampling-evaluation').value));
 $('#sampling-variant').addEventListener('change', invalidateSamplingPreview);
 $('#preview-sample').addEventListener('click', previewSamples);

@@ -4,6 +4,7 @@ import html
 import csv
 import io
 import json
+import tempfile
 import threading
 import uuid
 from datetime import datetime, timezone
@@ -32,6 +33,7 @@ from prompt_eval_arena.dataset_import import (
 from prompt_eval_arena.dataset_import import inspect_csv, inspect_jsonl, map_csv, map_jsonl
 from prompt_eval_arena.error_buckets import DEFAULT_CATEGORIES, ErrorBucketStore
 from prompt_eval_arena.failure_workbench import (
+    build_failure_case_pack,
     build_repair_cases,
     list_datasets,
     load_dataset,
@@ -802,6 +804,26 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
             selected["expected"] = selected["answer"]
         return selected
 
+    def load_native_jsonl(content: str) -> list[dict[str, Any]] | None:
+        summary = inspect_jsonl(content, preview_limit=0)
+        rows = inspect_jsonl(content, preview_limit=summary["row_count"])["preview"]
+        native_fields = {"id", "input", "checks"}
+        if not any(
+            isinstance(row.get("values"), dict) and native_fields.issubset(row["values"])
+            for row in rows
+        ):
+            return None
+
+        source = content.removeprefix("\ufeff")
+        if source.lstrip().startswith("["):
+            if any(row.get("error") for row in rows):
+                raise ValueError("JSON 数组中的每个元素都必须是对象")
+            source = "".join(json.dumps(row["values"], ensure_ascii=False) + "\n" for row in rows)
+        with tempfile.TemporaryDirectory(prefix="prompt-arena-jsonl-") as directory:
+            cases_path = Path(directory) / "cases.jsonl"
+            cases_path.write_text(source, encoding="utf-8")
+            return load_cases(cases_path)
+
     def save_import_artifacts(dataset_id: str, cases: list[dict[str, Any]], failures: list[dict[str, Any]],
                               headers: list[str], format: str = "csv") -> str | None:
         dataset_import_dir.mkdir(parents=True, exist_ok=True)
@@ -1472,26 +1494,7 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     except ValueError:
                         dataset["processed_sources"] = []
                         continue
-                    sources = []
-                    seen_sources = set()
-                    for case in saved["cases"]:
-                        source = case.get("source")
-                        if not isinstance(source, dict):
-                            continue
-                        evaluation_id = source.get("evaluation_id")
-                        variant = source.get("variant")
-                        case_id = source.get("case_id")
-                        identity = (evaluation_id, variant, case_id)
-                        if (not all(isinstance(value, str) and value for value in identity)
-                                or identity in seen_sources):
-                            continue
-                        seen_sources.add(identity)
-                        sources.append({
-                            "evaluation_id": evaluation_id,
-                            "variant": variant,
-                            "case_id": case_id,
-                        })
-                    dataset["processed_sources"] = sources
+                    dataset["processed_sources"] = saved["processed_sources"]
                 self._json(200, datasets)
             elif path.startswith("/api/failure-workbench/datasets/"):
                 dataset_route = path.removeprefix("/api/failure-workbench/datasets/")
@@ -2067,7 +2070,15 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     if json_key in payload:
                         content = payload.get(json_key)
                         inspected = inspect_jsonl(content)
-                        if mapping is not None:
+                        native_cases = load_native_jsonl(content)
+                        if native_cases is not None:
+                            inspected.update({
+                                "valid_count": len(native_cases),
+                                "failure_count": 0,
+                                "cases": native_cases[:8],
+                                "failures": [],
+                            })
+                        elif mapping is not None:
                             mapped = map_jsonl(content, dataset_mapping(payload))
                             case_rows = [
                                 {"id": case["id"], "input": case["input"],
@@ -2114,8 +2125,12 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     json_key = "json_text" if "json_text" in payload else "jsonl_text"
                     is_jsonl = json_key in payload
                     content = payload.get(json_key if is_jsonl else "csv_text")
-                    mapped = (map_jsonl(content, dataset_mapping(payload)) if is_jsonl
-                              else map_csv(content, dataset_mapping(payload)))
+                    native_cases = load_native_jsonl(content) if is_jsonl else None
+                    mapped = ({"cases": native_cases, "failures": [],
+                               "headers": inspect_jsonl(content)["headers"]}
+                              if native_cases is not None else
+                              map_jsonl(content, dataset_mapping(payload)) if is_jsonl else
+                              map_csv(content, dataset_mapping(payload)))
                     cases, failures = mapped["cases"], mapped["failures"]
                     failed_url_key = "failed_jsonl_url" if is_jsonl else "failed_csv_url"
                     dataset_id = str(uuid.uuid4())
@@ -2375,6 +2390,31 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     cases = build_repair_cases(evaluation, payload.get("reviews"))
                     dataset = save_dataset(config["failure_workbench_path"], payload.get("name", "Failure repairs"), cases)
                     self._json(201, load_dataset(config["failure_workbench_path"], dataset["id"]))
+                except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+                    self._json(400, {"error": str(error)})
+                return
+            if path == "/api/failure-workbench/case-packs":
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if not isinstance(payload, dict):
+                        raise TypeError("Request body must be a JSON object")
+                    evaluation_id = payload.get("evaluation_id")
+                    if not isinstance(evaluation_id, str) or not evaluation_id:
+                        raise ValueError("Choose a saved evaluation")
+                    selections = payload.get("selections")
+                    if not isinstance(selections, list) or not selections:
+                        raise ValueError("Select at least one failure case")
+                    evaluation = runner.get_evaluation(evaluation_id)
+                    if evaluation is None:
+                        self._json(404, {"error": "Evaluation not found"})
+                        return
+                    cases = build_failure_case_pack(evaluation, selections)
+                    dataset = save_dataset(
+                        config["failure_workbench_path"], payload.get("name"), cases
+                    )
+                    saved = load_dataset(config["failure_workbench_path"], dataset["id"])
+                    saved["download_url"] = f"/api/failure-workbench/datasets/{dataset['id']}.jsonl"
+                    self._json(201, saved)
                 except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
                     self._json(400, {"error": str(error)})
                 return

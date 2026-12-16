@@ -88,6 +88,20 @@
       </div>
       <div class="error-banner" id="failure-error" role="alert" hidden></div>
       <div class="failure-saved-dataset" id="saved-dataset-result" hidden></div>
+
+      <div class="failure-case-pack-section">
+        <div class="failure-case-pack-heading">
+          <strong>保存原始失败复跑包</strong>
+          <p>复跑包保留原始输入和检查项，不包含上方编辑的输入、参考答案或复盘备注。</p>
+        </div>
+        <div class="failure-case-pack-save-row">
+          <label class="failure-dataset-name">复跑包名称<input id="failure-case-pack-name" maxlength="100" placeholder="例如：账单失败复跑"></label>
+          <span class="run-note" id="selected-case-pack-count">已选择 0 条回答</span>
+          <button class="secondary-button" id="save-failure-case-pack" type="button" disabled>保存原始复跑包</button>
+        </div>
+        <div class="error-banner" id="failure-case-pack-error" role="alert" hidden></div>
+        <div class="failure-saved-dataset" id="failure-case-pack-result" role="status" hidden></div>
+      </div>
     </section>
 
     <section class="panel saved-datasets-panel">

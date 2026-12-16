@@ -1,4 +1,4 @@
-"""Exercise saved-run review, JSONL export, and real evaluation end to end."""
+"""Verify a saved failure can be exported, re-imported, and re-evaluated."""
 
 import json
 import shutil
@@ -47,8 +47,10 @@ class LocalProviderHandler(BaseHTTPRequestHandler):
         pass
 
 
-def api_request(base_url: str, path: str, payload: dict | None = None) -> tuple[int, bytes, dict[str, str]]:
-    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+def api_request(
+    base_url: str, path: str, payload: dict | None = None
+) -> tuple[int, bytes, dict[str, str]]:
+    data = json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else None
     headers = {"Content-Type": "application/json"} if data is not None else {}
     request = Request(base_url + path, data=data, headers=headers)
     try:
@@ -56,6 +58,11 @@ def api_request(base_url: str, path: str, payload: dict | None = None) -> tuple[
             return response.status, response.read(), dict(response.headers.items())
     except HTTPError as error:
         return error.code, error.read(), dict(error.headers.items())
+
+
+def require_json(status: int, body: bytes, expected_status: int) -> dict:
+    assert status == expected_status, body.decode("utf-8", errors="replace")
+    return json.loads(body)
 
 
 def main() -> None:
@@ -78,7 +85,7 @@ def main() -> None:
             "cases": str(cases_path),
             "templates_dir": str(EXAMPLE),
             "conversation_scenarios_dir": str(root / "no-scenarios"),
-            "failure_workbench_dir": str(root / "repair-datasets"),
+            "failure_workbench_dir": str(root / "failure-workbench"),
             "storage_dir": str(storage_path),
             "provider": {
                 "type": "openai-compatible",
@@ -90,6 +97,7 @@ def main() -> None:
         }), encoding="utf-8")
 
         app = None
+        app_thread = None
         try:
             config, _ = load_config(config_path)
             runner = EvaluationRunner(config, load_cases(cases_path), config["storage_path"])
@@ -104,98 +112,100 @@ def main() -> None:
             assert status == 200 and b"/failure-workbench.html" in body
 
             status, body, _ = api_request(base_url, f"/api/evaluations/{EVALUATION_ID}")
-            assert status == 200, body.decode("utf-8")
-            saved_run = json.loads(body)
-            assert len(saved_run["variants"][0]["rows"]) == 2
+            saved_run = require_json(status, body, 200)
+            source_cases = {case["id"]: case for case in load_cases(cases_path)}
+            variant = next(item for item in saved_run["variants"] if item["name"] == "Support prompt")
+            failed_rows = [row for row in variant["rows"] if row.get("passed") is False]
+            assert len(failed_rows) == 2
+            for row in failed_rows:
+                source = source_cases[row["case_id"]]
+                assert row["input"] == source["input"]
+                assert row["response"] in {"Paris.", 'The service is running. {"ok":true}'}
+                assert row["case"]["checks"] == source["checks"]
+                assert any(check.get("passed") is False and check.get("detail") for check in row["checks"])
 
-            status, body, _ = api_request(base_url, "/api/failure-workbench/datasets")
-            assert status == 200, body.decode("utf-8")
-            assert json.loads(body) == []
-
-            reviews = [
-                {
-                    "case_id": "capital-answer",
-                    "variant_name": "Support prompt",
-                    "expected": "Paris is the capital of France and the seat of government.",
-                    "categories": ["missing-detail"],
-                    "notes": "Include the seat of government for a complete answer.",
-                },
-                {
-                    "case_id": "status-json",
-                    "variant_name": "Support prompt",
-                    "expected": '{"ok":true}',
-                    "categories": ["wrong-format"],
-                    "notes": "Return only the requested JSON object.",
-                },
-            ]
-            status, body, _ = api_request(base_url, "/api/failure-workbench/datasets", {
+            status, body, _ = api_request(base_url, "/api/failure-workbench/case-packs", {
                 "evaluation_id": EVALUATION_ID,
-                "name": "focused-repairs",
-                "reviews": reviews,
+                "name": "原始失败复跑样例",
+                "selections": [
+                    {"variant_name": variant["name"], "case_id": row["case_id"]}
+                    for row in failed_rows
+                ],
             })
-            assert status == 201, body.decode("utf-8")
-            dataset_summary = json.loads(body)
-            assert dataset_summary["case_count"] == 2
+            case_pack = require_json(status, body, 201)
+            assert case_pack["case_count"] == 2
+            pack_by_source = {case["provenance"]["case_id"]: case for case in case_pack["cases"]}
+            assert set(pack_by_source) == {row["case_id"] for row in failed_rows}
+            for row in failed_rows:
+                case = pack_by_source[row["case_id"]]
+                source = source_cases[row["case_id"]]
+                assert case["input"] == source["input"]
+                assert case["checks"] == source["checks"]
+                assert case["provenance"]["observed_answer"] == row["response"]
+                assert case["provenance"]["checks"] == row["checks"]
 
-            dataset_id = dataset_summary["id"]
-            status, body, _ = api_request(base_url, f"/api/failure-workbench/datasets/{dataset_id}")
-            assert status == 200, body.decode("utf-8")
-            dataset = json.loads(body)
-            assert dataset["case_count"] == 2
-            assert len(dataset["cases"]) == 2
-            cases_by_source = {case["source"]["case_id"]: case for case in dataset["cases"]}
-            assert cases_by_source["capital-answer"]["expected"] == reviews[0]["expected"]
-            assert cases_by_source["capital-answer"]["source"]["observed_answer"] == "Paris."
-            assert cases_by_source["capital-answer"]["notes"] == reviews[0]["notes"]
-            assert cases_by_source["capital-answer"]["failure_categories"] == reviews[0]["categories"]
-            assert cases_by_source["status-json"]["source"]["evaluation_id"] == EVALUATION_ID
-            assert cases_by_source["status-json"]["failure_categories"] == reviews[1]["categories"]
-
-            status, body, _ = api_request(base_url, f"/api/failure-workbench/datasets/{dataset_id}")
-            assert status == 200, body.decode("utf-8")
-            reloaded = json.loads(body)
-            assert reloaded["cases"] == dataset["cases"]
-
-            status, body, headers = api_request(base_url, f"/api/failure-workbench/datasets/{dataset_id}.jsonl")
-            assert status == 200, body.decode("utf-8")
-            assert "application/x-ndjson" in headers.get("Content-Type", "") or "jsonl" in headers.get("Content-Disposition", "")
-            exported_path = root / "exported.jsonl"
+            status, body, headers = api_request(base_url, case_pack["download_url"])
+            assert status == 200, body.decode("utf-8", errors="replace")
+            assert "application/x-ndjson" in headers.get("Content-Type", "")
+            exported_path = root / "failure-case-pack.jsonl"
             exported_path.write_bytes(body)
             exported_cases = load_cases(exported_path)
-            assert exported_cases == dataset["cases"]
-            assert exported_cases[0]["expected"] in {review["expected"] for review in reviews}
+            assert exported_cases == case_pack["cases"]
+
+            status, body, _ = api_request(base_url, "/api/dataset-import/preview", {
+                "jsonl_text": body.decode("utf-8"),
+            })
+            preview = require_json(status, body, 200)
+            assert preview["valid_count"] == 2 and preview["failure_count"] == 0
+            assert preview["cases"] == exported_cases
+
+            status, body, _ = api_request(base_url, "/api/dataset-import", {
+                "name": "重新导入的失败复跑样例",
+                "jsonl_text": exported_path.read_text(encoding="utf-8"),
+            })
+            imported = require_json(status, body, 201)
+            assert imported["imported_count"] == 2 and imported["failed_count"] == 0
+
+            status, body, _ = api_request(
+                base_url, f"/api/dataset-import/datasets/{imported['dataset_id']}"
+            )
+            imported_dataset = require_json(status, body, 200)
+            assert imported_dataset["cases"] == exported_cases
 
             status, body, _ = api_request(base_url, "/api/evaluations", {
-                "dataset_id": dataset_id,
-                "variants": [{"name": "Repaired reference check", "template": "{{input.question}}"}],
+                "dataset_source": "dataset_import",
+                "dataset_id": imported["dataset_id"],
+                "variants": [{"name": "Local reference check", "template": "{{input.question}}"}],
             })
-            assert status == 201, body.decode("utf-8")
-            result = json.loads(body)
-            assert result["case_count"] == 2
-            assert result["dataset_id"] == dataset_id
-            status, body, _ = api_request(base_url, f"/api/evaluations/{result['id']}")
-            assert status == 200 and json.loads(body)["dataset_id"] == dataset_id
+            result = require_json(status, body, 201)
+            assert result["dataset_id"] == imported["dataset_id"]
             assert set(result["selected_case_ids"]) == {case["id"] for case in exported_cases}
             rows = result["variants"][0]["rows"]
-            assert all(row["passed"] and not row.get("error") for row in rows), rows
-            assert {row["response"] for row in rows} == {review["expected"] for review in reviews}
-            assert all(row["case"]["source"]["evaluation_id"] == EVALUATION_ID for row in rows)
+            assert len(rows) == 2 and all(row["passed"] and not row.get("error") for row in rows), rows
+            assert {row["response"] for row in rows} == {case["expected"] for case in exported_cases}
+            assert all(row["case"]["provenance"]["evaluation_id"] == EVALUATION_ID for row in rows)
+            assert result["leaderboard"][0]["passed_cases"] == 2
+
+            status, body, _ = api_request(base_url, f"/api/evaluations/{result['id']}")
+            reloaded_run = require_json(status, body, 200)
+            assert reloaded_run["variants"][0]["rows"] == rows
 
             print(json.dumps({
-                "saved_evaluation_opened": EVALUATION_ID,
-                "dataset_id": dataset_id,
-                "reviewed_cases": len(dataset["cases"]),
-                "jsonl_round_trip": True,
-                "original_case_links": True,
-                "runner_evaluation_id": result["id"],
-                "runner_passed_cases": result["leaderboard"][0]["passed_cases"],
+                "source_evaluation": EVALUATION_ID,
+                "failed_inputs_answers_and_checks_verified": len(failed_rows),
+                "case_pack_export_import_round_trip": len(exported_cases),
+                "imported_evaluation": result["id"],
+                "passed_cases": result["leaderboard"][0]["passed_cases"],
             }, ensure_ascii=False, indent=2))
         finally:
             if app is not None:
                 app.shutdown()
                 app.server_close()
+            if app_thread is not None:
+                app_thread.join(timeout=2)
             provider.shutdown()
             provider.server_close()
+            provider_thread.join(timeout=2)
 
 
 if __name__ == "__main__":

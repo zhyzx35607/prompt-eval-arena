@@ -6,7 +6,7 @@
 .comparison-help { margin-top: 16px; color: #6d7c6e; font-size: 11px; line-height: 1.8; }
 .comparison-help summary { cursor: pointer; color: #416a49; }
 .comparison-help p { margin: 9px 0 0; }
-.metrics { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.metrics { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .case-actions label { display: flex; align-items: center; gap: 9px; color: #637164; font-size: 11px; }
 .case-actions select { width: 160px; }
 .diff-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 16px; color: #7b857b; font-size: 10px; }
@@ -16,8 +16,10 @@
 .comparison-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
 .comparison-case.is-regression { border-color: #eac9c6; }
 .comparison-case.is-improvement { border-color: #c8e0ca; }
+.comparison-case.is-incomparable { border-color: #d7dcd7; }
 .badge.regression, .badge.new-failure { color: #a03c37; background: #fbe9e7; }
 .badge.improvement { color: #286d46; background: #e9f5ea; }
+.badge.incomparable { color: #59665c; background: #edf0ed; }
 .badge.coverage { color: #7c602c; background: #faf0d9; }
 .sample-presence { color: #819081; font-size: 10px; }
 .case-context { padding-top: 13px; }
@@ -32,5 +34,9 @@
 .failure-categories { padding: 0 9px 9px; color: #7c6870; font-size: 10px; line-height: 1.6; }
 .generation-error { margin: 0; padding: 0 9px 9px; color: #a03c37; font-size: 11px; }
 .case-flags { padding: 0 13px 11px; color: #7a867b; font-size: 10px; }
+.comparability-note { margin: 12px 0 0; padding: 11px; border: 1px solid #e2e6e2; border-radius: 7px; color: #59665c; background: #f7f8f7; font-size: 10px; line-height: 1.6; }
+.scoring-basis-details { margin: 0 9px 10px; color: #59665c; font-size: 10px; }
+.scoring-basis-details summary { cursor: pointer; color: #416a49; }
+.scoring-basis-details pre { max-height: 180px; min-height: 0; overflow: auto; margin: 6px 0 0; padding: 8px; border: 1px solid #e6ebe5; border-radius: 5px; background: #f8faf7; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 1000px) { .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 620px) { .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .case-actions { gap: 10px; } .case-actions label { flex-wrap: wrap; } .report-topbar nav { gap: 10px; } .evaluation-import { align-items: start; flex-direction: column; } .case-header { flex-wrap: wrap; } }

@@ -1,6 +1,8 @@
 """Command line entry point."""
 
 import argparse
+import csv
+import io
 import json
 import re
 import sys
@@ -13,6 +15,7 @@ from .conversation import ConversationRunner, load_scenario
 from .dataset import add_case, add_cases, clone_result_case, write_cases
 from .json_utils import json_values_equal
 from prompt_eval_arena.dataset_import import failures_csv, failures_jsonl, map_csv, map_jsonl
+from prompt_eval_arena.experiment_compare import build_comparison, export_csv as export_experiment_comparison_csv
 from prompt_eval_arena.model_value_map import aggregate_evaluation, export_csv, filter_candidates
 from prompt_eval_arena.prompt_sweeps import preview_sweep, run_sweep
 from .regression_baselines import compare_evaluations, render_json, render_markdown
@@ -392,6 +395,77 @@ def _evaluation_export(args: argparse.Namespace) -> None:
     }, ensure_ascii=False))
 
 
+def _evaluation_compare(args: argparse.Namespace) -> None:
+    config, _ = load_config(args.config)
+    evaluation_ids = []
+    for label, value in (("基线", args.baseline_id), ("候选", args.candidate_id)):
+        try:
+            evaluation_id = str(uuid.UUID(value))
+        except (ValueError, AttributeError):
+            raise ValueError(f"{label}评测编号必须是 UUID") from None
+        evaluation_ids.append(evaluation_id)
+
+    evaluation_paths = [config["storage_path"] / f"{evaluation_id}.json" for evaluation_id in evaluation_ids]
+    evaluations = []
+    for label, evaluation_id, evaluation_path in zip(("基线", "候选"), evaluation_ids, evaluation_paths):
+        if not evaluation_path.is_file():
+            raise ValueError(f"找不到已保存的{label}评测：{evaluation_id}")
+        evaluation = json.loads(evaluation_path.read_text(encoding="utf-8"))
+        if not isinstance(evaluation, dict):
+            raise ValueError(f"已保存的{label}评测格式无效：{evaluation_id}")
+        evaluations.append(evaluation)
+
+    try:
+        comparison = build_comparison(
+            evaluations[0], evaluations[1], args.baseline_variant, args.candidate_variant,
+        )
+    except ValueError as error:
+        comparison = {"status": "not_comparable", "reason": str(error)}
+    else:
+        comparison.setdefault("status", "comparable")
+        comparison.setdefault("reason", None)
+
+    status = comparison.get("status", "comparable")
+    not_comparable = comparison.get("comparable") is False or status in {
+        "not_comparable", "not-comparable", "incomparable", "无法比较",
+    }
+    if not_comparable:
+        comparison.setdefault("status", "not_comparable")
+        comparison.setdefault("reason", "两次评测无法比较")
+
+    if args.output:
+        output_path = args.output.resolve()
+        if output_path in {path.resolve() for path in evaluation_paths}:
+            raise ValueError("输出路径不能覆盖已保存评测")
+    else:
+        output_path = None
+
+    if args.format == "json":
+        content = json.dumps(comparison, ensure_ascii=False, indent=2) + "\n"
+        encoding = "utf-8"
+    elif not_comparable:
+        output = io.StringIO(newline="")
+        writer = csv.writer(output)
+        writer.writerow(("状态", "原因"))
+        writer.writerow(("无法比较", comparison["reason"]))
+        content = output.getvalue()
+        encoding = "utf-8-sig"
+    else:
+        content = export_experiment_comparison_csv(comparison)
+        encoding = "utf-8-sig"
+
+    if output_path is None:
+        print(content, end="")
+    else:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(content, encoding=encoding)
+        print(json.dumps({
+            "status": comparison.get("status", "comparable"),
+            "reason": comparison.get("reason"),
+            "output": str(args.output),
+        }, ensure_ascii=False))
+
+
 def _run(args: argparse.Namespace) -> None:
     config, _ = load_config(args.config)
     dataset_id = None
@@ -619,6 +693,16 @@ def build_parser() -> argparse.ArgumentParser:
                                            help="JSON 为完整评测记录；JSONL/CSV 含逐题回答与评分（默认：json）")
     evaluation_export_parser.add_argument("--output", type=Path, required=True, help="目标文件路径")
 
+    evaluation_compare_parser = evaluation_commands.add_parser("compare", help="比较两次已保存评测，不重新运行")
+    evaluation_compare_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"), help="配置文件路径")
+    evaluation_compare_parser.add_argument("--baseline-id", required=True, help="已保存基线评测的编号")
+    evaluation_compare_parser.add_argument("--candidate-id", required=True, help="已保存候选评测的编号")
+    evaluation_compare_parser.add_argument("--baseline-variant", help="基线评测中的提示词版本名称")
+    evaluation_compare_parser.add_argument("--candidate-variant", help="候选评测中的提示词版本名称")
+    evaluation_compare_parser.add_argument("--format", choices=("json", "csv"), default="json",
+                                           help="输出格式（默认：json）")
+    evaluation_compare_parser.add_argument("--output", type=Path, help="可选的输出文件路径；默认输出到终端")
+
     run_parser = commands.add_parser("run", help="运行已保存的提示词模板，可筛选题目或标签")
     run_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"), help="配置文件路径")
     run_parser.add_argument("--dataset-id", help="运行指定的命名导入数据集；默认使用配置数据集")
@@ -685,6 +769,8 @@ def main() -> None:
             _dataset_export(args)
         elif args.command == "evaluation" and args.evaluation_command == "export":
             _evaluation_export(args)
+        elif args.command == "evaluation" and args.evaluation_command == "compare":
+            _evaluation_compare(args)
         elif args.command == "run":
             _run(args)
         elif args.command == "sweep" and args.sweep_command == "preview":

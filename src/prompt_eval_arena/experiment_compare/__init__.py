@@ -55,8 +55,17 @@ def build_comparison(
         )
         for case_id in case_ids
     ]
+    status_priority = {
+        "退化": 0,
+        "改进": 2,
+        "无变化": 3,
+        "不可比较": 4,
+        "移除样本": 5,
+        "新增样本": 6,
+    }
     samples.sort(key=lambda sample: (
-        0 if sample["status"] == "退化" else 1 if sample["new_failure"] else 2
+        1 if sample["new_failure"] and sample["status"] != "退化" else status_priority[sample["status"]],
+        sample["case_id"],
     ))
 
     baseline_info = _experiment_info(baseline_eval, baseline)

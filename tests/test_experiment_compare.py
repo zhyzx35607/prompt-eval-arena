@@ -173,3 +173,57 @@ def test_added_and_removed_cases_keep_presence_statuses_without_score_comparison
     assert comparison["summary"]["removed_cases"] == 1
     assert comparison["summary"]["incomparable_cases"] == 0
     assert [sample["case_id"] for sample in comparison["samples"]] == ["added", "shared", "removed"]
+
+
+def test_comparison_orders_regressions_first_and_case_ids_stably():
+    matching_basis = [{"type": "exact", "value": "expected"}]
+
+    def row(case_id, passed, basis=matching_basis):
+        case = {"id": case_id, "input": f"问题 {case_id}"}
+        if basis is not None:
+            case["checks"] = basis
+        return {
+            "case_id": case_id,
+            "case": case,
+            "response": f"回答 {case_id}",
+            "passed": passed,
+            "checks": [{"passed": passed}],
+        }
+
+    baseline_rows = [
+        row("regression-z", True),
+        row("regression-a", True),
+        row("improvement", False),
+        row("unchanged", True),
+        row("mismatch", True, matching_basis),
+        row("missing", True, None),
+        row("removed", True),
+    ]
+    candidate_rows = [
+        row("regression-z", False),
+        row("regression-a", False),
+        row("improvement", True),
+        row("unchanged", True),
+        row("mismatch", True, [{"type": "contains", "value": "expected"}]),
+        row("missing", False, None),
+        row("added-failure", False),
+    ]
+
+    def experiment(identifier, rows):
+        return {"id": identifier, "variants": [{"name": identifier, "rows": rows}]}
+
+    expected_order = [
+        "regression-a", "regression-z", "added-failure", "improvement", "unchanged",
+        "mismatch", "missing", "removed",
+    ]
+    forward = build_comparison(experiment("before", baseline_rows), experiment("after", candidate_rows))
+    reversed_rows = build_comparison(
+        experiment("before", list(reversed(baseline_rows))),
+        experiment("after", list(reversed(candidate_rows))),
+    )
+
+    assert [sample["case_id"] for sample in forward["samples"]] == expected_order
+    assert [sample["case_id"] for sample in reversed_rows["samples"]] == expected_order
+    assert [sample["status"] for sample in forward["samples"]] == [
+        "退化", "退化", "新增样本", "改进", "无变化", "不可比较", "不可比较", "移除样本",
+    ]

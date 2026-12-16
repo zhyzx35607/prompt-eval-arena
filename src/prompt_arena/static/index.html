@@ -387,6 +387,23 @@
           <div class="inspect-context" id="inspect-context"></div>
           <div id="inspect-review-note"></div>
           <div class="answer-grid" id="answer-grid"></div>
+          <section class="case-prompt-trial" id="case-prompt-trial" aria-labelledby="case-prompt-trial-title" hidden>
+            <div class="case-prompt-trial-heading">
+              <div><h3 id="case-prompt-trial-title">单案例提示词试跑</h3><p>仅对当前失败的单轮案例运行，不改动原评测结果。</p></div>
+              <span class="table-label" id="case-prompt-trial-case">当前案例</span>
+            </div>
+            <div class="case-prompt-trial-editor">
+              <label for="case-prompt-trial-source">来源版本</label>
+              <select id="case-prompt-trial-source" aria-label="选择试跑的来源提示词版本" disabled></select>
+              <label for="case-prompt-trial-prompt">新提示词</label>
+              <textarea id="case-prompt-trial-prompt" rows="7" spellcheck="false" aria-label="编辑单案例试跑提示词" disabled></textarea>
+            </div>
+            <div class="case-prompt-trial-actions">
+              <p id="case-prompt-trial-status" role="status" aria-live="polite">选择失败的单轮案例后可开始试跑。</p>
+              <button class="primary-button" id="case-prompt-trial-run" type="button" disabled>试跑当前案例</button>
+            </div>
+            <div class="case-prompt-trial-history" id="case-prompt-trial-history" aria-live="polite"></div>
+          </section>
           <section class="prompt-revision" id="prompt-revision">
             <div class="prompt-revision-heading">
               <div><h3>挑选失败样例，改写提示词</h3><p>只对勾选的样例发起模型调用，原始评测和评分会保留。</p></div>

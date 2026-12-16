@@ -42,7 +42,10 @@ from prompt_eval_arena.dataset_sampling import preview_sample, save_sampled_data
 from prompt_eval_arena.experiment_compare import build_comparison as build_experiment_comparison
 from prompt_eval_arena.experiment_compare import export_csv as export_experiment_comparison_csv
 from prompt_eval_arena.experiment_compare import filter_comparison as filter_experiment_comparison
-from prompt_eval_arena.experiment_scorecard import build_scorecard
+from prompt_eval_arena.experiment_scorecard import (
+    build_model_tag_aggregation,
+    build_scorecard,
+)
 from prompt_eval_arena.model_value_map import export_csv, filter_candidates
 from prompt_eval_arena.multiturn_cases import (
     list_cases as list_multiturn_cases,
@@ -368,6 +371,22 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
             if isinstance(row, dict) and isinstance(row.get("case_id"), str)
             and (key := ErrorBucketStore.assignment_key(row["case_id"], variant_name)) in assignments
         }
+
+    def aggregation_categories(evaluation: dict[str, Any]) -> dict[tuple[str, str], str]:
+        assignments = error_bucket_store.get(evaluation["id"]).get("assignments", {})
+        categories = {}
+        for variant in evaluation.get("variants", []):
+            if not isinstance(variant, dict) or not isinstance(variant.get("name"), str):
+                continue
+            variant_name = variant["name"]
+            for row in variant.get("rows", []):
+                if not isinstance(row, dict) or not isinstance(row.get("case_id"), str):
+                    continue
+                case_id = row["case_id"]
+                assignment = assignments.get(ErrorBucketStore.assignment_key(case_id, variant_name))
+                if isinstance(assignment, str):
+                    categories[(variant_name, case_id)] = assignment
+        return categories
 
     def normalize_imported_evaluation(value: Any) -> dict[str, Any]:
         if not isinstance(value, dict):
@@ -1076,6 +1095,45 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     evaluation = runner.get_evaluation(summary["id"])
                     summary["side_by_side_reviews"] = side_by_side_summaries(evaluation) if evaluation else []
                 self._json(200, summaries)
+            elif path.startswith("/api/tagged-summary/evaluations/"):
+                evaluation_id = path.removeprefix("/api/tagged-summary/evaluations/").strip("/")
+                if not evaluation_id or "/" in evaluation_id:
+                    self._json(404, {"error": "找不到这份评测结果"})
+                    return
+                evaluation = runner.get_evaluation(evaluation_id)
+                if evaluation is None:
+                    self._json(404, {"error": "找不到这份评测结果"})
+                    return
+                query = parse_qs(parsed.query, keep_blank_values=True)
+                baseline_id = query.get("baseline_id", [None])[-1]
+                tag = query.get("tag", [None])[-1] or None
+                model = query.get("model", [None])[-1] or None
+                baseline = runner.get_evaluation(baseline_id) if baseline_id else None
+                if baseline_id and baseline is None:
+                    self._json(404, {"error": "找不到基线评测"})
+                    return
+                try:
+                    aggregation = build_model_tag_aggregation(
+                        evaluation,
+                        baseline,
+                        tag=tag,
+                        model=model,
+                        current_ratings={
+                            evaluation_id: judge_calibration.list_ratings(evaluation_id),
+                        },
+                        baseline_ratings=(
+                            {baseline_id: judge_calibration.list_ratings(baseline_id)}
+                            if baseline_id else {}
+                        ),
+                        current_categories={evaluation_id: aggregation_categories(evaluation)},
+                        baseline_categories=(
+                            {baseline_id: aggregation_categories(baseline)}
+                            if baseline_id and baseline is not None else {}
+                        ),
+                    )
+                    self._json(200, aggregation)
+                except (ValueError, KeyError, TypeError) as error:
+                    self._json(400, {"error": str(error)})
             elif path.startswith("/api/experiment-scorecards/evaluations/"):
                 evaluation_id = path.removeprefix("/api/experiment-scorecards/evaluations/").strip("/")
                 evaluation = runner.get_evaluation(evaluation_id)

@@ -15,7 +15,10 @@ from .conversation import ConversationRunner, load_scenario
 from .dataset import add_case, add_cases, clone_result_case, write_cases
 from .json_utils import json_values_equal
 from prompt_eval_arena.dataset_import import failures_csv, failures_jsonl, map_csv, map_jsonl
+from prompt_eval_arena.error_buckets import ErrorBucketStore
 from prompt_eval_arena.experiment_compare import build_comparison, export_csv as export_experiment_comparison_csv
+from prompt_eval_arena.experiment_scorecard import build_model_tag_aggregation
+from prompt_eval_arena.judge_calibration import JudgeCalibrationStore
 from prompt_eval_arena.model_value_map import aggregate_evaluation, export_csv, filter_candidates
 from prompt_eval_arena.prompt_sweeps import preview_sweep, run_sweep
 from .regression_baselines import compare_evaluations, render_json, render_markdown
@@ -466,6 +469,79 @@ def _evaluation_compare(args: argparse.Namespace) -> None:
         }, ensure_ascii=False))
 
 
+def _evaluation_tag_summary(args: argparse.Namespace) -> None:
+    config, _ = load_config(args.config)
+    requested_evaluations = [("当前", args.evaluation_id)]
+    if args.baseline_id:
+        requested_evaluations.append(("基线", args.baseline_id))
+
+    evaluation_ids = []
+    evaluation_paths = []
+    evaluations = []
+    for label, value in requested_evaluations:
+        try:
+            evaluation_id = str(uuid.UUID(value))
+        except (ValueError, AttributeError):
+            raise ValueError(f"{label}评测编号必须是 UUID") from None
+        evaluation_path = config["storage_path"] / f"{evaluation_id}.json"
+        if not evaluation_path.is_file():
+            raise ValueError(f"找不到已保存的{label}评测：{evaluation_id}")
+        evaluation = json.loads(evaluation_path.read_text(encoding="utf-8"))
+        if not isinstance(evaluation, dict):
+            raise ValueError(f"已保存的{label}评测格式无效：{evaluation_id}")
+        evaluation_ids.append(evaluation_id)
+        evaluation_paths.append(evaluation_path)
+        evaluations.append(evaluation)
+
+    calibration_store = JudgeCalibrationStore(config["storage_path"])
+    error_bucket_store = ErrorBucketStore(config["storage_path"])
+    ratings_by_evaluation = {}
+    categories_by_evaluation = {}
+    for evaluation_id, evaluation in zip(evaluation_ids, evaluations):
+        ratings_by_evaluation[evaluation_id] = calibration_store.list_ratings(evaluation_id)
+        assignments = error_bucket_store.get(evaluation_id).get("assignments", {})
+        categories = {}
+        for variant in evaluation.get("variants", []):
+            if not isinstance(variant, dict) or not isinstance(variant.get("name"), str):
+                continue
+            variant_name = variant["name"]
+            for row in variant.get("rows", []):
+                if not isinstance(row, dict) or not isinstance(row.get("case_id"), str):
+                    continue
+                case_id = row["case_id"]
+                assignment = assignments.get(ErrorBucketStore.assignment_key(case_id, variant_name))
+                if isinstance(assignment, str):
+                    categories[(variant_name, case_id)] = assignment
+        categories_by_evaluation[evaluation_id] = categories
+
+    summary = build_model_tag_aggregation(
+        evaluations[0],
+        evaluations[1] if len(evaluations) == 2 else None,
+        tag=args.tag,
+        model=args.model,
+        current_ratings={evaluation_ids[0]: ratings_by_evaluation[evaluation_ids[0]]},
+        baseline_ratings=(
+            {evaluation_ids[1]: ratings_by_evaluation[evaluation_ids[1]]}
+            if len(evaluation_ids) == 2 else {}
+        ),
+        current_categories={evaluation_ids[0]: categories_by_evaluation[evaluation_ids[0]]},
+        baseline_categories=(
+            {evaluation_ids[1]: categories_by_evaluation[evaluation_ids[1]]}
+            if len(evaluation_ids) == 2 else {}
+        ),
+    )
+    content = json.dumps(summary, ensure_ascii=False, indent=2) + "\n"
+    if args.output:
+        output_path = args.output.resolve()
+        if output_path in {path.resolve() for path in evaluation_paths}:
+            raise ValueError("输出路径不能覆盖已保存评测")
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(content, encoding="utf-8")
+        print(json.dumps({"output": str(args.output), "group_count": len(summary["groups"])}, ensure_ascii=False))
+    else:
+        print(content, end="")
+
+
 def _run(args: argparse.Namespace) -> None:
     config, _ = load_config(args.config)
     dataset_id = None
@@ -684,7 +760,7 @@ def build_parser() -> argparse.ArgumentParser:
     dataset_export_parser.add_argument("--dataset-id", help="要导出的命名导入数据集编号；默认导出配置数据集")
     dataset_export_parser.add_argument("--output", type=Path, required=True, help="目标 JSONL 文件路径")
 
-    evaluation_parser = commands.add_parser("evaluation", help="导出已保存评测的回答、评分或原始 JSON")
+    evaluation_parser = commands.add_parser("evaluation", help="导出、比较或汇总已保存评测")
     evaluation_commands = evaluation_parser.add_subparsers(dest="evaluation_command", required=True)
     evaluation_export_parser = evaluation_commands.add_parser("export", help="导出已保存评测结果")
     evaluation_export_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"), help="配置文件路径")
@@ -702,6 +778,18 @@ def build_parser() -> argparse.ArgumentParser:
     evaluation_compare_parser.add_argument("--format", choices=("json", "csv"), default="json",
                                            help="输出格式（默认：json）")
     evaluation_compare_parser.add_argument("--output", type=Path, help="可选的输出文件路径；默认输出到终端")
+
+    evaluation_tag_summary_parser = evaluation_commands.add_parser(
+        "tag-summary", help="按模型、提示词版本和标签汇总已保存评测，不重新运行模型",
+    )
+    evaluation_tag_summary_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"), help="配置文件路径")
+    evaluation_tag_summary_parser.add_argument("--evaluation-id", required=True, help="当前已保存评测的编号")
+    evaluation_tag_summary_parser.add_argument(
+        "--baseline-id", "--baseline", dest="baseline_id", help="可选的基线评测编号，用于计算变化",
+    )
+    evaluation_tag_summary_parser.add_argument("--tag", help="只输出指定标签的汇总")
+    evaluation_tag_summary_parser.add_argument("--model", help="只输出指定模型的汇总")
+    evaluation_tag_summary_parser.add_argument("--output", type=Path, help="可选的 JSON 输出文件路径；默认输出到终端")
 
     run_parser = commands.add_parser("run", help="运行已保存的提示词模板，可筛选题目或标签")
     run_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"), help="配置文件路径")
@@ -771,6 +859,8 @@ def main() -> None:
             _evaluation_export(args)
         elif args.command == "evaluation" and args.evaluation_command == "compare":
             _evaluation_compare(args)
+        elif args.command == "evaluation" and args.evaluation_command == "tag-summary":
+            _evaluation_tag_summary(args)
         elif args.command == "run":
             _run(args)
         elif args.command == "sweep" and args.sweep_command == "preview":

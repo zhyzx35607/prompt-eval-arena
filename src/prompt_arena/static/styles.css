@@ -658,3 +658,49 @@ footer { display: flex; justify-content: space-between; color: #969c94; font-siz
   .scorecard-sample { align-items: start; flex-direction: column; gap: 7px; }
   .scorecard-sample-actions { width: 100%; justify-content: flex-start; }
 }
+
+.tag-aggregation-panel { margin-bottom: 16px; padding: 20px; min-width: 0; }
+.tag-aggregation-heading { align-items: center; }
+.tag-aggregation-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.tag-aggregation-filters label { display: grid; gap: 5px; color: #737b71; font-size: 10px; font-weight: 700; }
+.tag-aggregation-filters select { min-width: 150px; max-width: 220px; height: 34px; border: 1px solid var(--line); border-radius: 7px; padding: 0 9px; color: #30362f; background: white; font-size: 11px; }
+.tag-aggregation-notice { margin: 11px 0; border: 1px solid #e6eae4; border-radius: 7px; padding: 8px 10px; color: #70786e; background: #f8f9f7; font-size: 10px; }
+.tag-aggregation-notice.has-unclassified-failures { border-color: #f0d6b1; color: #7b5523; background: #fff8ec; }
+.tag-aggregation-show-unclassified { margin-left: 5px; border: 0; padding: 0; color: #8a5a1e; background: transparent; font: inherit; font-weight: 700; cursor: pointer; }
+.tag-aggregation-show-unclassified:hover { text-decoration: underline; }
+.tag-aggregation-show-unclassified:focus-visible, .tag-aggregation-inspect:focus-visible { outline: 2px solid #67a17a; outline-offset: 2px; }
+.tag-aggregation-table-wrap { max-width: 100%; overflow: auto; border: 1px solid #e6eae4; border-radius: 8px; }
+.tag-aggregation-table { width: 100%; min-width: 1240px; border-collapse: separate; border-spacing: 0; color: #3e453d; font-size: 10px; }
+.tag-aggregation-table th, .tag-aggregation-table td { border-bottom: 1px solid #edf0eb; padding: 9px 10px; text-align: left; vertical-align: top; }
+.tag-aggregation-table th { position: sticky; top: 0; z-index: 1; color: #70786e; background: #f7f9f6; font-size: 9px; font-weight: 700; white-space: nowrap; }
+.tag-aggregation-table tbody tr:last-child td { border-bottom: 0; }
+.tag-aggregation-table tbody tr:hover { background: #fbfcfa; }
+.tag-aggregation-table td > strong { color: #303a31; font: 600 12px 'Space Grotesk', sans-serif; }
+.tag-aggregation-table td > small { display: block; margin-top: 2px; color: #899086; font-size: 8px; white-space: nowrap; }
+.tag-aggregation-tag { display: inline-block; max-width: 150px; overflow-wrap: anywhere; border-radius: 99px; padding: 3px 7px; color: #78591f; background: #fff4db; font-size: 9px; }
+.tag-aggregation-failed-count { color: #a34d44 !important; }
+.tag-aggregation-delta { min-width: 120px; display: grid; gap: 3px; font-size: 9px; white-space: nowrap; }
+.tag-aggregation-delta.positive { color: #28764b; }
+.tag-aggregation-delta.negative { color: #a34d44; }
+.tag-aggregation-delta.mixed { color: #87631f; }
+.tag-aggregation-delta.neutral, .tag-aggregation-unavailable { color: #8a9187; }
+.tag-aggregation-cases > div { min-width: 160px; display: grid; gap: 6px; }
+.tag-aggregation-case-details { color: #596458; }
+.tag-aggregation-case-details summary { max-width: 210px; color: #477253; cursor: pointer; font-size: 9px; white-space: nowrap; }
+.tag-aggregation-case-details ul { display: grid; gap: 4px; max-height: 180px; overflow: auto; margin: 6px 0 0; padding: 0; list-style: none; }
+.tag-aggregation-inspect { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; border-radius: 4px; padding: 4px 5px; color: #4f6d55; text-decoration: none; }
+.tag-aggregation-inspect:hover { background: #eef5ef; }
+.tag-aggregation-inspect strong { overflow-wrap: anywhere; font-size: 9px; }
+.tag-aggregation-inspect span, .tag-aggregation-no-cases { color: #7c857a; font-size: 8px; white-space: nowrap; }
+.tag-aggregation-empty, .tag-aggregation-error { margin: 0; padding: 11px; border-radius: 7px; color: #737b71; background: #f7f8f5; font-size: 10px; }
+.tag-aggregation-error { color: var(--red); background: var(--red-pale); }
+@media (max-width: 760px) {
+  .tag-aggregation-heading { align-items: start; flex-direction: column; }
+  .tag-aggregation-filters { width: 100%; }
+  .tag-aggregation-filters label { flex: 1 1 145px; }
+  .tag-aggregation-filters select { width: 100%; max-width: none; }
+}
+@media (max-width: 650px) {
+  .tag-aggregation-panel { padding: 16px 12px; }
+  .tag-aggregation-table { min-width: 1120px; }
+}

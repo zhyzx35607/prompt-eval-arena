@@ -72,6 +72,14 @@
 .failure-save-row .run-note { margin-bottom: 11px; }
 .failure-saved-dataset { margin-top: 12px; padding: 12px; border: 1px solid #cfe5d4; border-radius: 8px; color: #3f6249; background: #f4faf5; font-size: 11px; }
 .failure-saved-dataset a { margin-left: 9px; color: var(--green); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+.failure-case-pack-section { margin-top: 17px; padding-top: 15px; border-top: 1px solid var(--line); }
+.failure-case-pack-heading { margin-bottom: 10px; }
+.failure-case-pack-heading strong { color: #465046; font-size: 11px; }
+.failure-case-pack-heading p { margin: 4px 0 0; color: var(--muted); font-size: 10px; line-height: 1.5; }
+.failure-case-pack-save-row { display: flex; align-items: end; gap: 13px; }
+.failure-case-pack-save-row .failure-dataset-name { min-width: 220px; flex: 1; }
+.failure-case-pack-save-row .run-note { margin-bottom: 11px; }
+.failure-case-pack-save-row .secondary-button { min-height: 36px; }
 .saved-datasets-panel { margin-top: 16px; }
 .saved-datasets-panel .panel-title-row { margin-bottom: 10px; }
 .saved-datasets-panel h2 { margin: 0 0 5px; font: 600 18px/1.2 'Space Grotesk', sans-serif; }
@@ -109,6 +117,8 @@
   .failure-review-fields fieldset { grid-column: auto; }
   .failure-save-row { align-items: stretch; flex-direction: column; }
   .failure-save-row .run-note { margin: 0; }
+  .failure-case-pack-save-row { align-items: stretch; flex-direction: column; }
+  .failure-case-pack-save-row .run-note { margin: 0; }
   .saved-dataset-row { align-items: start; flex-direction: column; }
   .saved-dataset-actions { width: 100%; }
   .saved-dataset-actions > * { flex: 1; }

@@ -109,6 +109,83 @@ def build_repair_cases(evaluation: dict[str, Any], reviews: list[dict[str, Any]]
     return cases
 
 
+def build_failure_case_pack(evaluation: dict[str, Any], selections: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Clone selected failing evaluation cases without replacing their references."""
+    if not isinstance(evaluation, dict):
+        raise TypeError("Choose a saved evaluation")
+    evaluation_id = evaluation.get("id")
+    if not isinstance(evaluation_id, str) or not evaluation_id:
+        raise ValueError("The saved evaluation has no id")
+    if not isinstance(selections, list) or not selections:
+        raise ValueError("Select at least one failed answer")
+
+    variants = evaluation.get("variants")
+    if not isinstance(variants, list):
+        raise TypeError("The saved evaluation has no prompt variants")
+
+    cases = []
+    seen_rows = set()
+    for selection in selections:
+        if not isinstance(selection, dict):
+            raise TypeError("Each selection must be an object")
+        variant_name = selection.get("variant_name")
+        case_id = selection.get("case_id")
+        if not isinstance(variant_name, str) or not variant_name.strip():
+            raise ValueError("Each selection needs a prompt variant")
+        if not isinstance(case_id, str) or not case_id:
+            raise ValueError("Each selection needs an original case id")
+        identity = (variant_name, case_id)
+        if identity in seen_rows:
+            raise ValueError(f"Answer {variant_name!r} / {case_id!r} was selected more than once")
+        seen_rows.add(identity)
+
+        variant = next((item for item in variants
+                        if isinstance(item, dict) and item.get("name") == variant_name), None)
+        row = next((item for item in (variant or {}).get("rows", [])
+                    if isinstance(item, dict) and item.get("case_id") == case_id), None)
+        if row is None:
+            raise ValueError(f"Saved answer not found for {variant_name!r} / {case_id!r}")
+        if row.get("error") or not isinstance(row.get("response"), str):
+            raise ValueError(f"{variant_name!r} / {case_id!r} has no saved model answer")
+
+        check_results = row.get("checks", [])
+        if not isinstance(check_results, list):
+            check_results = []
+        failed_check = any(isinstance(check, dict) and check.get("passed") is False
+                           for check in check_results)
+        score = row.get("score")
+        low_score = isinstance(score, (int, float)) and not isinstance(score, bool) and score < 1
+        if row.get("passed") is not False and not failed_check and not low_score:
+            continue
+
+        original_case = row.get("case")
+        if not isinstance(original_case, dict):
+            original_case = {
+                "id": case_id,
+                "input": copy.deepcopy(row.get("input")),
+                "expected": copy.deepcopy(row.get("expected")),
+                "tags": copy.deepcopy(row.get("tags", [])),
+            }
+            if isinstance(original_case.get("expected"), str):
+                original_case["checks"] = [{"type": "exact", "expected": original_case["expected"]}]
+            else:
+                raise ValueError(f"{variant_name!r} / {case_id!r} has no reusable source case")
+        case = copy.deepcopy(original_case)
+        case["id"] = f"failure-{uuid.uuid4().hex[:12]}"
+        case["provenance"] = {
+            "evaluation_id": evaluation_id,
+            "variant": variant_name,
+            "case_id": case_id,
+            "observed_answer": row["response"],
+            "checks": copy.deepcopy(check_results),
+            "score": copy.deepcopy(score),
+            "passed": row.get("passed"),
+            "failed": True,
+        }
+        cases.append(case)
+    return cases
+
+
 def processed_lookup(directory: Path, evaluation_id: str) -> dict[tuple[str, str], list[dict[str, str]]]:
     """Index saved repair datasets that already contain a source answer.
 
@@ -123,14 +200,11 @@ def processed_lookup(directory: Path, evaluation_id: str) -> dict[tuple[str, str
             saved = load_dataset(directory, dataset["id"])
         except ValueError:
             continue
-        for case in saved["cases"]:
-            source = case.get("source")
-            if not isinstance(source, dict) or source.get("evaluation_id") != evaluation_id:
+        for source in saved["processed_sources"]:
+            if source["evaluation_id"] != evaluation_id:
                 continue
-            variant = source.get("variant")
-            case_id = source.get("case_id")
-            if not isinstance(variant, str) or not isinstance(case_id, str):
-                continue
+            variant = source["variant"]
+            case_id = source["case_id"]
             processed.setdefault((variant, case_id), []).append({
                 "dataset_id": dataset["id"],
                 "dataset_name": dataset["name"],
@@ -174,7 +248,12 @@ def list_datasets(directory: Path) -> list[dict[str, Any]]:
             cases = load_cases(path)
         except (OSError, ValueError, json.JSONDecodeError, AttributeError):
             continue
-        datasets.append({"id": dataset_id, "name": metadata["name"], "case_count": len(cases)})
+        datasets.append({
+            "id": dataset_id,
+            "name": metadata["name"],
+            "case_count": len(cases),
+            "processed_sources": _processed_sources(cases),
+        })
     return sorted(datasets, key=lambda item: item["name"].casefold())
 
 
@@ -191,7 +270,37 @@ def load_dataset(directory: Path, dataset_id: str) -> dict[str, Any]:
     if metadata.get("id") != dataset_id or not isinstance(metadata.get("name"), str):
         raise ValueError(f"Repair dataset metadata is invalid: {dataset_id}")
     cases = load_cases(path)
-    return {"id": dataset_id, "name": metadata["name"], "case_count": len(cases), "cases": cases}
+    return {
+        "id": dataset_id,
+        "name": metadata["name"],
+        "case_count": len(cases),
+        "cases": cases,
+        "processed_sources": _processed_sources(cases),
+    }
+
+
+def _processed_sources(cases: list[dict[str, Any]]) -> list[dict[str, str]]:
+    sources = []
+    seen = set()
+    for case in cases:
+        for field in ("source", "provenance"):
+            source = case.get(field)
+            if not isinstance(source, dict):
+                continue
+            evaluation_id = source.get("evaluation_id")
+            variant = source.get("variant")
+            case_id = source.get("case_id")
+            identity = (evaluation_id, variant, case_id)
+            if (not all(isinstance(value, str) and value.strip() for value in identity)
+                    or identity in seen):
+                continue
+            seen.add(identity)
+            sources.append({
+                "evaluation_id": evaluation_id,
+                "variant": variant,
+                "case_id": case_id,
+            })
+    return sources
 
 
 def dataset_path(directory: Path, dataset_id: str) -> Path:
@@ -231,4 +340,12 @@ def _write_metadata(path: Path, metadata: dict[str, Any]) -> None:
         pending.unlink(missing_ok=True)
 
 
-__all__ = ["build_repair_cases", "dataset_path", "list_datasets", "load_dataset", "processed_lookup", "save_dataset"]
+__all__ = [
+    "build_failure_case_pack",
+    "build_repair_cases",
+    "dataset_path",
+    "list_datasets",
+    "load_dataset",
+    "processed_lookup",
+    "save_dataset",
+]

@@ -28,17 +28,85 @@ def _variant(evaluation: dict[str, Any], name: str | None) -> dict[str, Any]:
     return variants[0]
 
 
-def _score(row: dict[str, Any] | None) -> float:
-    if row is None:
-        return 0.0
-    checks = row.get("checks") or []
-    if checks:
-        return sum(bool(check.get("passed")) for check in checks) / len(checks)
-    return float(bool(row.get("passed")))
+def _score(row: dict[str, Any]) -> tuple[float | None, str | None]:
+    if row.get("error"):
+        return None, "evaluation_error"
+    checks = row.get("checks")
+    if not isinstance(checks, list) or not checks:
+        return None, "missing_checks"
+    if any(not isinstance(check, dict) or type(check.get("passed")) is not bool for check in checks):
+        return None, "invalid_checks"
+    return sum(check["passed"] for check in checks) / len(checks), None
 
 
 def _passed(row: dict[str, Any] | None) -> bool:
-    return bool(row and row.get("passed"))
+    if not row:
+        return False
+    checks = row.get("checks")
+    if isinstance(checks, list) and checks and all(
+        isinstance(check, dict) and type(check.get("passed")) is bool for check in checks
+    ):
+        return all(check["passed"] for check in checks)
+    return row.get("passed") is True
+
+
+def _scoring_basis(row: dict[str, Any]) -> tuple[list[dict[str, Any]] | None, str | None]:
+    case = row.get("case")
+    basis = case.get("checks") if isinstance(case, dict) else None
+    if not isinstance(basis, list) or not basis:
+        return None, "missing_scoring_basis"
+    if any(not isinstance(check, dict) for check in basis):
+        return None, "invalid_scoring_basis"
+    return basis, None
+
+
+def _configured_value(evaluation: dict[str, Any], variant: dict[str, Any], key: str, alias: str | None = None) -> str | None:
+    for source in (evaluation, variant):
+        for candidate_key in (key, alias) if alias else (key,):
+            value = source.get(candidate_key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+    return None
+
+
+def _scoring_configuration_reasons(
+    base_eval: dict[str, Any], base: dict[str, Any], candidate_eval: dict[str, Any], candidate: dict[str, Any],
+) -> list[str]:
+    reasons = []
+    for key, alias, reason in (
+        ("score_metric", "quality_metric", "score_metric_mismatch"),
+        ("score_scale", None, "score_scale_mismatch"),
+    ):
+        old_value = _configured_value(base_eval, base, key, alias)
+        new_value = _configured_value(candidate_eval, candidate, key, alias)
+        if old_value and new_value and old_value.casefold() != new_value.casefold():
+            reasons.append(reason)
+    return reasons
+
+
+def _reason_message(reason: str) -> str:
+    messages = {
+        "missing_baseline": "基线缺少该样本",
+        "missing_candidate": "候选缺少该样本",
+        "scoring_basis_mismatch": "基线与候选的评分依据不同",
+        "score_metric_mismatch": "基线与候选的全局评分指标不同",
+        "score_scale_mismatch": "基线与候选的全局评分尺度不同",
+    }
+    for side, label in (("baseline", "基线"), ("candidate", "候选")):
+        prefix = f"{side}_"
+        if reason.startswith(prefix):
+            detail = reason[len(prefix):]
+            side_messages = {
+                "evaluation_error": "评估出错，无有效评分",
+                "missing_checks": "缺少有效评分检查项",
+                "invalid_checks": "评分检查项无效",
+                "missing_scoring_basis": "缺少评分依据",
+                "invalid_scoring_basis": "评分依据无效",
+                "check_count_mismatch": "评分结果与评分依据数量不一致",
+            }
+            if detail in side_messages:
+                return f"{label}{side_messages[detail]}"
+    return messages.get(reason, reason)
 
 
 def compare_evaluations(
@@ -58,13 +126,41 @@ def compare_evaluations(
     for case_id in case_ids:
         old = base_rows.get(case_id)
         new = candidate_rows.get(case_id)
-        old_score, new_score = _score(old), _score(new)
-        delta = round(new_score - old_score, 4)
+        reasons: list[str] = []
+        old_score = new_score = None
+        if old is None:
+            reasons.append("missing_baseline")
+        if new is None:
+            reasons.append("missing_candidate")
+        if old is not None:
+            old_score, old_score_reason = _score(old)
+            if old_score_reason:
+                reasons.append(f"baseline_{old_score_reason}")
+        if new is not None:
+            new_score, new_score_reason = _score(new)
+            if new_score_reason:
+                reasons.append(f"candidate_{new_score_reason}")
+        if old is not None and new is not None:
+            old_basis, old_basis_reason = _scoring_basis(old)
+            new_basis, new_basis_reason = _scoring_basis(new)
+            if old_basis_reason:
+                reasons.append(f"baseline_{old_basis_reason}")
+            if new_basis_reason:
+                reasons.append(f"candidate_{new_basis_reason}")
+            if old_basis is not None and new_basis is not None:
+                if old_basis != new_basis:
+                    reasons.append("scoring_basis_mismatch")
+                if old_score is not None and len(old["checks"]) != len(old_basis):
+                    reasons.append("baseline_check_count_mismatch")
+                if new_score is not None and len(new["checks"]) != len(new_basis):
+                    reasons.append("candidate_check_count_mismatch")
+            reasons.extend(_scoring_configuration_reasons(base_eval, base, candidate_eval, candidate))
+
+        comparable = not reasons
+        delta = round(new_score - old_score, 4) if comparable else None
         old_passed, new_passed = _passed(old), _passed(new)
-        if old and not new:
-            status = "regression" if old_passed else "unchanged"
-        elif new and not old:
-            status = "improvement" if new_passed else "unchanged"
+        if not comparable:
+            status = "incomparable"
         elif new_passed != old_passed:
             status = "improvement" if new_passed else "regression"
         elif delta > 0:
@@ -81,35 +177,46 @@ def compare_evaluations(
             "case_id": case_id,
             "status": status,
             "score_delta": delta,
+            "incomparable_reasons": reasons,
             "answer_changed": answer_changed,
             "label_changed": label_changed,
             "base_response": old_response,
             "candidate_response": new_response,
             "base_passed": old_passed,
             "candidate_passed": new_passed,
-            "base_score": round(old_score, 4),
-            "candidate_score": round(new_score, 4),
+            "base_score": round(old_score, 4) if old_score is not None else None,
+            "candidate_score": round(new_score, 4) if new_score is not None else None,
             "base_checks": old.get("checks", []) if old else [],
             "candidate_checks": new.get("checks", []) if new else [],
         })
 
-    counts = {key: sum(case["status"] == key for case in cases) for key in ("regression", "improvement", "unchanged")}
-    old_passed = sum(case["base_passed"] for case in cases)
-    new_passed = sum(case["candidate_passed"] for case in cases)
+    counts = {key: sum(case["status"] == key for case in cases) for key in ("regression", "improvement", "unchanged", "incomparable")}
+    comparable_cases = [case for case in cases if case["status"] != "incomparable"]
+    old_passed = sum(case["base_passed"] for case in comparable_cases)
+    new_passed = sum(case["candidate_passed"] for case in comparable_cases)
     total = len(cases)
-    base_rate = old_passed / total if total else 0.0
-    candidate_rate = new_passed / total if total else 0.0
+    comparable_total = len(comparable_cases)
+    base_rate = old_passed / comparable_total if comparable_total else None
+    candidate_rate = new_passed / comparable_total if comparable_total else None
+    incomparable_reasons: dict[str, int] = {}
+    for case in cases:
+        for reason in case["incomparable_reasons"]:
+            incomparable_reasons[reason] = incomparable_reasons.get(reason, 0) + 1
     summary = {
         "baseline": {"id": base_eval.get("id"), "model": base.get("model", base_eval.get("model", "")), "variant": base.get("name", "")},
         "candidate": {"id": candidate_eval.get("id"), "model": candidate.get("model", candidate_eval.get("model", "")), "variant": candidate.get("name", "")},
         "total_cases": total,
-        "counts": {"total": total, "regressions": counts["regression"], "improvements": counts["improvement"], "unchanged": counts["unchanged"]},
+        "counts": {"total": total, "regressions": counts["regression"], "improvements": counts["improvement"],
+                   "unchanged": counts["unchanged"], "incomparable": counts["incomparable"]},
+        "comparable_cases": comparable_total,
         "baseline_passed_cases": old_passed,
         "candidate_passed_cases": new_passed,
-        "baseline_pass_rate": round(base_rate, 4),
-        "candidate_pass_rate": round(candidate_rate, 4),
-        "pass_rate_delta": round(candidate_rate - base_rate, 4),
-        "average_score_delta": round(sum(case["score_delta"] for case in cases) / total, 4) if total else 0.0,
+        "baseline_pass_rate": round(base_rate, 4) if base_rate is not None else None,
+        "candidate_pass_rate": round(candidate_rate, 4) if candidate_rate is not None else None,
+        "pass_rate_delta": round(candidate_rate - base_rate, 4) if base_rate is not None else None,
+        "average_score_delta": round(sum(case["score_delta"] for case in comparable_cases) / comparable_total, 4)
+        if comparable_total else None,
+        "incomparable_reasons": incomparable_reasons,
         "answer_changes": sum(case["answer_changed"] for case in cases),
         "label_changes": sum(case["label_changed"] for case in cases),
         "cases": cases,
@@ -120,35 +227,56 @@ def compare_evaluations(
 def render_markdown(summary: dict[str, Any]) -> str:
     baseline, candidate = summary["baseline"], summary["candidate"]
     counts = summary["counts"]
+    pass_rate = "—" if summary["baseline_pass_rate"] is None else f"{summary['baseline_pass_rate']:.1%}"
+    candidate_rate = "—" if summary["candidate_pass_rate"] is None else f"{summary['candidate_pass_rate']:.1%}"
+    pass_delta = "—" if summary["pass_rate_delta"] is None else f"{summary['pass_rate_delta']:+.1%}"
+    average_delta = "—" if summary["average_score_delta"] is None else f"{summary['average_score_delta']:+.1%}"
     lines = [
-        "# Release regression summary",
+        "# 发布回归摘要",
         "",
-        f"Baseline: **{baseline.get('variant', '')}** on `{baseline.get('model', '')}`  ",
-        f"Candidate: **{candidate.get('variant', '')}** on `{candidate.get('model', '')}`",
+        f"基线：**{baseline.get('variant', '')}**（模型 `{baseline.get('model', '')}`）  ",
+        f"候选：**{candidate.get('variant', '')}**（模型 `{candidate.get('model', '')}`）",
         "",
-        f"Cases: {summary['total_cases']} · Regressions: {counts['regressions']} · Improvements: {counts['improvements']} · Unchanged: {counts['unchanged']}",
-        f"Pass rate: {summary['baseline_pass_rate']:.1%} → {summary['candidate_pass_rate']:.1%} ({summary['pass_rate_delta']:+.1%}) · Average score delta: {summary['average_score_delta']:+.1%}",
+        f"样本：{summary['total_cases']} · 可比较：{summary['comparable_cases']} · 回归：{counts['regressions']} · 改善：{counts['improvements']} · 未变化：{counts['unchanged']} · 不可比较：{counts['incomparable']}",
+        f"通过率（仅可比较样本）：{pass_rate} → {candidate_rate}（{pass_delta}） · 平均评分变化：{average_delta}",
         "",
-        "| Case | Status | Score delta | Pass | Answer changed |",
-        "|---|---|---:|---|---|",
+        "| 样本 | 状态 | 基线评分 → 候选评分 | 评分变化 | 通过状态 | 答案变化 | 不可比较原因 |",
+        "|---|---|---:|---:|---|---|---|",
     ]
+    status_labels = {"regression": "回归", "improvement": "改善", "unchanged": "未变化", "incomparable": "不可比较"}
     for case in summary["cases"]:
-        old_label = "pass" if case["base_passed"] else "fail"
-        new_label = "pass" if case["candidate_passed"] else "fail"
-        lines.append(f"| {case['case_id']} | {case['status']} | {case['score_delta']:+.1%} | {old_label} → {new_label} | {'yes' if case['answer_changed'] else 'no'} |")
-    lines.extend(["", "## Changed answers", ""])
+        old_label = "通过" if case["base_passed"] else "未通过"
+        new_label = "通过" if case["candidate_passed"] else "未通过"
+        old_score = "缺失" if case["base_score"] is None and "missing_baseline" in case["incomparable_reasons"] else (
+            "无有效评分" if case["base_score"] is None else f"{case['base_score']:.1%}"
+        )
+        new_score = "缺失" if case["candidate_score"] is None and "missing_candidate" in case["incomparable_reasons"] else (
+            "无有效评分" if case["candidate_score"] is None else f"{case['candidate_score']:.1%}"
+        )
+        score_delta = "—" if case["score_delta"] is None else f"{case['score_delta']:+.1%}"
+        reason = "；".join(_reason_message(item) for item in case["incomparable_reasons"]) or "—"
+        lines.append(
+            f"| {case['case_id']} | {status_labels[case['status']]} | {old_score} → {new_score} | {score_delta} | "
+            f"{old_label} → {new_label} | {'是' if case['answer_changed'] else '否'} | {reason} |"
+        )
+    if summary["incomparable_reasons"]:
+        reason_summary = "；".join(
+            f"{_reason_message(reason)}（{count}）" for reason, count in summary["incomparable_reasons"].items()
+        )
+        lines.extend(["", f"不可比较原因汇总：{reason_summary}"])
+    lines.extend(["", "## 答案变化", ""])
     changed = [case for case in summary["cases"] if case["answer_changed"]]
     if not changed:
-        lines.append("No answer text changed.")
+        lines.append("没有答案文本变化。")
     for case in changed:
         lines.extend([
-            f"### {case['case_id']} ({case['status']})",
+            f"### {case['case_id']}（{status_labels[case['status']]}）",
             "",
-            "Baseline:",
+            "基线答案：",
             "```text",
             str(case["base_response"]).rstrip(),
             "```",
-            "Candidate:",
+            "候选答案：",
             "```text",
             str(case["candidate_response"]).rstrip(),
             "```",

@@ -53,11 +53,13 @@ def build_report(
     for case in report["cases"]:
         old_row = base_rows.get(case["case_id"], {})
         new_row = new_rows.get(case["case_id"], {})
-        case["is_regression"] = case["status"] == "regression"
         if old_row and not new_row:
             case["status"] = "missing_candidate"
         elif new_row and not old_row:
             case["status"] = "candidate_only"
+        case["is_regression"] = case["status"] == "regression" or (
+            case["status"] == "missing_candidate" and case.get("base_passed", False)
+        )
         old_case = old_row.get("case") if isinstance(old_row.get("case"), dict) else old_row
         new_case = new_row.get("case") if isinstance(new_row.get("case"), dict) else new_row
         case.update({

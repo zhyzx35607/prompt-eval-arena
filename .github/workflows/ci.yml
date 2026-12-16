@@ -1,9 +1,17 @@
 name: CI
 
+permissions:
+  contents: read
+
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test-and-build:
@@ -39,7 +47,7 @@ jobs:
       - run: uv run --with playwright python scripts/smoke_regression_report.py
       - run: uv run --with playwright python examples/regression_review/smoke.py
       - run: uv run --with playwright python scripts/smoke_experiment_compare.py
-      - run: uv run --with playwright python scripts/smoke_eval_run_diff.py
+      - run: uv run --with playwright python scripts/smoke_eval_run_comparison.py
 
   browser-smoke-review:
     runs-on: ubuntu-latest

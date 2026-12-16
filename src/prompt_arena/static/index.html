@@ -85,6 +85,13 @@
             <a class="text-button" id="blind-review-saved" href="/blind-review" hidden>发起答案盲评</a>
             <a class="text-button" id="regression-review-saved" href="/regression-review.html" hidden>回归审查</a>
           </div>
+          <div class="saved-runs baseline-controls" id="evaluation-compare-controls" hidden>
+            <label for="compare-baseline-evaluation">基准运行</label>
+            <select id="compare-baseline-evaluation" aria-label="比较的基准运行"></select>
+            <label for="compare-candidate-evaluation">候选运行</label>
+            <select id="compare-candidate-evaluation" aria-label="比较的候选运行"></select>
+            <button class="secondary-button" id="compare-saved-evaluations" type="button" disabled>比较所选运行</button>
+          </div>
           <div class="saved-runs baseline-controls" id="baseline-controls" hidden>
             <label for="saved-baseline">基准</label>
             <select id="saved-baseline" aria-label="已保存的基准"></select>
@@ -263,6 +270,7 @@
         <div class="result-actions">
           <a class="secondary-button" id="model-value-map-link" href="/model-value-map.html">质量、耗时与费用</a>
           <a class="secondary-button" id="review-board-link" href="/review-board.html">并排审阅样本</a>
+          <a class="secondary-button" id="compare-result-link" href="/experiment-compare.html">与其他运行对比</a>
           <a class="secondary-button" id="regression-review-link" href="/regression-review.html">发起回归审查</a>
           <a class="secondary-button" id="side-by-side-review-link" href="/side-by-side-review" hidden>逐样本 A/B 审阅</a>
           <a class="secondary-button" id="blind-review-button" href="/blind-review" hidden>从本次评测发起盲评</a>

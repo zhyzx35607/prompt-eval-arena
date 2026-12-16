@@ -171,22 +171,111 @@ function renderCases() {
 function renderSavedEvaluations() {
   const host = $('#saved-runs');
   const select = $('#saved-evaluation');
-  $('#blind-saved-evaluation').hidden = !select.value;
+  const savedEvaluationId = select.value;
+  const compareHost = $('#evaluation-compare-controls');
+  const baselineSelect = $('#compare-baseline-evaluation');
+  const candidateSelect = $('#compare-candidate-evaluation');
+  const baselineId = baselineSelect.value;
+  const candidateId = candidateSelect.value;
+  const evaluations = [...state.evaluations].sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+  const evaluationOptions = evaluations.map((item) => {
+    const date = item.created_at ? new Date(item.created_at).toLocaleString('zh-CN') : '时间未知';
+    return `<option value="${escapeHTML(item.id)}">${escapeHTML(item.id)} · ${escapeHTML(date)} · ${Number(item.case_count || 0)} 个案例</option>`;
+  }).join('');
+  const comparisonOptions = `<option value="">选择运行…</option>${evaluationOptions}`;
+
+  $('#blind-saved-evaluation').hidden = !savedEvaluationId;
   const reviewLink = $('#blind-review-saved');
-  reviewLink.hidden = !select.value;
-  if (select.value) reviewLink.href = `/blind-review?evaluation_id=${encodeURIComponent(select.value)}`;
+  reviewLink.hidden = !savedEvaluationId;
+  if (savedEvaluationId) reviewLink.href = `/blind-review?evaluation_id=${encodeURIComponent(savedEvaluationId)}`;
   const regressionReviewLink = $('#regression-review-saved');
-  regressionReviewLink.hidden = !select.value;
-  if (select.value) regressionReviewLink.href = `/regression-review.html?baseline_id=${encodeURIComponent(select.value)}`;
-  if (!state.evaluations.length) {
+  regressionReviewLink.hidden = !savedEvaluationId;
+  if (savedEvaluationId) regressionReviewLink.href = `/regression-review.html?baseline_id=${encodeURIComponent(savedEvaluationId)}`;
+  if (!evaluations.length) {
     host.hidden = true;
+    compareHost.hidden = true;
+    select.replaceChildren(new Option('选择已保存的评测…', ''));
+    baselineSelect.replaceChildren(new Option('选择运行…', ''));
+    candidateSelect.replaceChildren(new Option('选择运行…', ''));
+    updateSavedEvaluationCompareControls();
+    updateResultCompareLink();
     return;
   }
   host.hidden = false;
-  select.innerHTML = `<option value="">选择已保存的评测…</option>${[...state.evaluations].sort((a, b) => b.created_at.localeCompare(a.created_at)).map((item) => {
-    const date = item.created_at ? new Date(item.created_at).toLocaleString('zh-CN') : '已保存评测';
-    return `<option value="${escapeHTML(item.id)}">${escapeHTML(date)} · ${item.case_count} 个案例</option>`;
-  }).join('')}`;
+  select.innerHTML = `<option value="">选择已保存的评测…</option>${evaluationOptions}`;
+  select.value = evaluations.some((item) => item.id === savedEvaluationId)
+    ? savedEvaluationId
+    : state.result?.id || evaluations[0].id;
+  compareHost.hidden = false;
+  baselineSelect.innerHTML = comparisonOptions;
+  candidateSelect.innerHTML = comparisonOptions;
+  candidateSelect.value = evaluations.some((item) => item.id === candidateId)
+    ? candidateId
+    : state.result?.id || select.value;
+  baselineSelect.value = evaluations.some((item) => item.id === baselineId)
+    ? baselineId
+    : evaluations.find((item) => item.id !== candidateSelect.value)?.id || '';
+  updateSavedEvaluationCompareControls();
+  updateResultCompareLink();
+}
+
+function updateSavedEvaluationCompareControls() {
+  const baselineId = $('#compare-baseline-evaluation').value;
+  const candidateId = $('#compare-candidate-evaluation').value;
+  $('#compare-saved-evaluations').disabled = !baselineId || !candidateId || baselineId === candidateId;
+}
+
+function updateResultCompareLink(result = state.result) {
+  const link = $('#compare-result-link');
+  const baselineSelect = $('#compare-baseline-evaluation');
+  const baselineId = state.evaluations.some((item) => item.id === baselineSelect.value && item.id !== result?.id)
+    ? baselineSelect.value
+    : state.evaluations.find((item) => item.id !== result?.id)?.id || '';
+  if (!result?.id || !baselineId) {
+    link.hidden = true;
+    link.href = '/experiment-compare.html';
+    return;
+  }
+
+  const params = new URLSearchParams();
+  params.set('baseline_id', baselineId);
+  params.set('candidate_id', result.id);
+  const baseline = evaluationForComparison(baselineId);
+  const baselineVariant = comparisonVariantName(baseline, '');
+  const selectedVariant = $('#scorecard-variant').value;
+  const candidateVariant = comparisonVariantName(result, selectedVariant);
+  if (baselineVariant) params.set('baseline_variant', baselineVariant);
+  if (candidateVariant) params.set('candidate_variant', candidateVariant);
+  link.hidden = false;
+  link.href = `/experiment-compare.html?${params}`;
+}
+
+function evaluationForComparison(evaluationId) {
+  if (state.result?.id === evaluationId) return state.result;
+  return state.budgetData.evaluations.find((item) => item.id === evaluationId)
+    || state.evaluations.find((item) => item.id === evaluationId && Array.isArray(item.variants));
+}
+
+function comparisonVariantName(evaluation, preferred = '') {
+  const variants = Array.isArray(evaluation?.variants) ? evaluation.variants : [];
+  return variants.find((variant) => variant.name === preferred)?.name || variants[0]?.name || '';
+}
+
+async function evaluationComparisonUrl(baselineId, candidateId, preferredVariants = {}) {
+  if (!baselineId || !candidateId || baselineId === candidateId) throw new Error('请选择两次不同的已保存运行');
+  const loadEvaluation = async (evaluationId) => evaluationForComparison(evaluationId)
+    || await api(`/api/evaluations/${encodeURIComponent(evaluationId)}`);
+  const [baseline, candidate] = await Promise.all([loadEvaluation(baselineId), loadEvaluation(candidateId)]);
+  const baselineVariant = comparisonVariantName(baseline, preferredVariants.baseline || '');
+  const candidateVariant = comparisonVariantName(candidate, preferredVariants.candidate || '');
+  if (!baselineVariant || !candidateVariant) throw new Error('所选运行没有可对比的提示词版本');
+  const params = new URLSearchParams({
+    baseline_id: baselineId,
+    candidate_id: candidateId,
+    baseline_variant: baselineVariant,
+    candidate_variant: candidateVariant,
+  });
+  return `/experiment-compare.html?${params}`;
 }
 
 function scorecardCalibrationLink(evaluationId, variantName, caseId, dimension) {
@@ -503,6 +592,7 @@ async function loadExperimentScorecard(evaluationId, preferredVariant = '') {
   select.innerHTML = variants.map((variant) => `<option value="${escapeHTML(variant.name)}">${escapeHTML(variant.name || '未命名版本')}</option>`).join('');
   select.disabled = variants.length === 0;
   select.value = requestedVariant;
+  updateResultCompareLink();
   const requestId = ++state.scorecardRequest;
   if (!requestedVariant) {
     state.scorecard = null;
@@ -2201,6 +2291,13 @@ function renderResult(result) {
     renderSavedEvaluations();
   }
   $('#saved-evaluation').value = result.id;
+  $('#compare-candidate-evaluation').value = result.id;
+  const compareBaseline = $('#compare-baseline-evaluation');
+  if (!state.evaluations.some((item) => item.id === compareBaseline.value && item.id !== result.id)) {
+    compareBaseline.value = state.evaluations.find((item) => item.id !== result.id)?.id || '';
+  }
+  updateSavedEvaluationCompareControls();
+  updateResultCompareLink(result);
   $('#regression-review-saved').hidden = false;
   $('#regression-review-saved').href = `/regression-review.html?baseline_id=${encodeURIComponent(result.id)}`;
   $('#model-value-map-link').href = `/model-value-map.html?evaluation_id=${encodeURIComponent(result.id)}`;
@@ -3283,6 +3380,41 @@ async function load() {
 }
 
 $('#load-evaluation').addEventListener('click', () => openEvaluation($('#saved-evaluation').value));
+$('#compare-baseline-evaluation').addEventListener('change', () => {
+  updateSavedEvaluationCompareControls();
+  updateResultCompareLink();
+});
+$('#compare-candidate-evaluation').addEventListener('change', updateSavedEvaluationCompareControls);
+$('#compare-saved-evaluations').addEventListener('click', async (event) => {
+  const button = event.currentTarget;
+  const baselineId = $('#compare-baseline-evaluation').value;
+  const candidateId = $('#compare-candidate-evaluation').value;
+  button.disabled = true;
+  button.textContent = '正在准备对比…';
+  try {
+    const url = await evaluationComparisonUrl(baselineId, candidateId);
+    window.location.assign(url);
+  } catch (error) {
+    showError(`无法开始运行对比：${error.message}`);
+    button.textContent = '比较所选运行';
+    updateSavedEvaluationCompareControls();
+  }
+});
+$('#compare-result-link').addEventListener('click', async (event) => {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  const params = new URL(event.currentTarget.href).searchParams;
+  try {
+    const url = await evaluationComparisonUrl(
+      params.get('baseline_id'),
+      params.get('candidate_id'),
+      { baseline: params.get('baseline_variant'), candidate: params.get('candidate_variant') },
+    );
+    window.location.assign(url);
+  } catch (error) {
+    showError(`无法开始运行对比：${error.message}`);
+  }
+});
 $('#tag-aggregation-baseline').addEventListener('change', (event) => {
   state.tagAggregationBaselineId = event.currentTarget.value;
   if (state.result?.id) loadTagAggregation(state.result.id);

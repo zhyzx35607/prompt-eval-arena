@@ -234,6 +234,34 @@ UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" PLAYWRIGHT_BROWSERS_PATH=.prompt-a
 
 成功时应报告 6 条样本（退步 2、改进 1、持平 1、无法比较 2），且模型请求数为 0。两条“无法比较”分别是候选有回答但缺少评分项、候选缺少该样本。截图、Markdown 导出、服务日志和摘要保存在 `.prompt-arena/regression-review-smoke/`。
 
+### 将退步案例保存为可重复运行的回归集
+
+完成两次评测并确认退步后，可将退步题目和原始基线评测保存为回归集。将下例的评测编号替换为 `prompt-arena run` 输出的真实编号：
+
+```sh
+uv run prompt-arena regression-suite create --config examples/ollama.yaml \
+  --name "发票提取回归集" \
+  --baseline-id BASELINE_EVALUATION_UUID \
+  --candidate-id CANDIDATE_EVALUATION_UUID
+```
+
+默认保存两次评测中所有可比较且评分退步的题目；可重复添加 `--case-id 题目编号`，只保存指定的退步题目。若评测包含多个提示词版本，需同时用 `--baseline-variant` 和 `--candidate-variant` 指定版本。创建命令会输出回归集编号，后续用该编号查看或重跑：
+
+```sh
+uv run prompt-arena regression-suite list --config examples/ollama.yaml
+uv run prompt-arena regression-suite show --config examples/ollama.yaml \
+  --suite-id REGRESSION_SUITE_UUID
+```
+
+将 `REGRESSION_SUITE_UUID` 替换为创建结果中的 `id`。`list` 列出已保存的回归集；`show` 显示创建时保存的基线、候选及题目快照，以及最近一次重跑结果。要用当前配置中的模型和提示词模板重跑快照中的题目：
+
+```sh
+uv run prompt-arena regression-suite run --config examples/ollama.yaml \
+  --suite-id REGRESSION_SUITE_UUID --template "Extract Careful"
+```
+
+重跑会调用模型；需要时可用 `--model 模型名称` 覆盖配置中的模型。重跑完成后再次执行 `show` 查看记录。结果中的 `latest_run.cases` 按题目列出 `baseline_response`（原基线回答）、`candidate_response`（本次重跑回答）、`baseline_score`、`candidate_score` 和 `score_delta`；评分变化按“候选分数减基线分数”计算，负数表示仍有退步，零表示持平，正数表示改善。`show` 中 `cases` 保存创建回归集时的原始基线和候选回答、评分，可与 `latest_run.cases` 对照查看修复前后的变化。回归集使用创建时保存的题目快照，因此源数据集后续修改不会改变重跑题目。
+
 ## 回答变化实验
 
 在工作台顶部打开“回答变化”，也可直接访问 `http://127.0.0.1:8000/answer-variation.html`。选择配置中的模型，输入同一个问题，并设置两个或三个温度值及每个温度的重复次数。点击运行后，页面会逐条显示真实模型调用进度和生成回答。结果按温度分组，可查看每条回答、请求耗时、输出长度，以及组内耗时和长度统计。

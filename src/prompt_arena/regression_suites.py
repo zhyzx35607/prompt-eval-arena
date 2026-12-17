@@ -28,29 +28,40 @@ def _clone(value: Any) -> Any:
 
 
 def _variant(evaluation: dict[str, Any], name: str | None) -> dict[str, Any]:
+    if not isinstance(evaluation, dict):
+        raise ValueError("Evaluation format is invalid")
     variants = evaluation.get("variants")
     if not isinstance(variants, list):
         raise ValueError("Evaluation has no prompt variants")
     variants = [item for item in variants if isinstance(item, dict)]
+    if not variants:
+        raise ValueError("Evaluation has no prompt variants")
     if name is not None:
         selected = next((item for item in variants if item.get("name") == name), None)
         if selected is None:
             raise ValueError(f"Prompt variant not found: {name}")
-        return selected
-    if len(variants) != 1:
+    elif len(variants) != 1:
         raise ValueError("Choose a prompt variant when the evaluation has more than one")
-    return variants[0]
+    else:
+        selected = variants[0]
+    if not isinstance(selected.get("rows"), list):
+        raise ValueError("Evaluation is missing case rows")
+    return selected
 
 
 def _rows_by_id(variant: dict[str, Any]) -> dict[str, dict[str, Any]]:
     rows = variant.get("rows")
     if not isinstance(rows, list):
         raise ValueError("Evaluation is missing case rows")
-    return {
-        row["case_id"]: row
-        for row in rows
-        if isinstance(row, dict) and isinstance(row.get("case_id"), str)
-    }
+    result: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get("case_id"), str):
+            continue
+        case_id = row["case_id"]
+        if case_id in result:
+            raise ValueError(f"Evaluation contains duplicate case id: {case_id}")
+        result[case_id] = row
+    return result
 
 
 def _case_snapshot(case_id: str, row: dict[str, Any]) -> dict[str, Any]:
@@ -83,6 +94,62 @@ def _side_metadata(side: dict[str, Any] | None) -> dict[str, Any]:
         key: _clone(side.get(key))
         for key in ("evaluation_id", "run_name", "variant_name", "error")
         if key in side
+    }
+
+
+def _suite_parts(
+    suite: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, dict[str, Any]], list[dict[str, Any]]]:
+    """Validate the persisted fields required to compare a rerun."""
+    if not isinstance(suite, dict):
+        raise ValueError("Regression suite format is invalid")
+    baseline_snapshot = suite.get("baseline_snapshot")
+    if not isinstance(baseline_snapshot, dict):
+        raise ValueError("Regression suite baseline snapshot is invalid")
+    baseline_info = suite.get("baseline")
+    if not isinstance(baseline_info, dict):
+        raise ValueError("Regression suite baseline metadata is invalid")
+    baseline_variant_name = baseline_info.get("variant_name")
+    if baseline_variant_name is not None and not isinstance(baseline_variant_name, str):
+        raise ValueError("Regression suite baseline variant is invalid")
+    baseline_variant = _variant(baseline_snapshot, baseline_variant_name or None)
+    baseline_rows = _rows_by_id(baseline_variant)
+
+    cases = suite.get("cases")
+    if not isinstance(cases, list) or not cases:
+        raise ValueError("Regression suite contains no cases")
+    seen: set[str] = set()
+    for saved_case in cases:
+        if not isinstance(saved_case, dict):
+            raise ValueError("Regression suite case format is invalid")
+        case_id = saved_case.get("case_id")
+        if not isinstance(case_id, str) or not case_id.strip():
+            raise ValueError("Regression suite case id is invalid")
+        if case_id in seen:
+            raise ValueError(f"Regression suite contains duplicate case id: {case_id}")
+        seen.add(case_id)
+        if case_id not in baseline_rows:
+            raise ValueError(f"Regression suite baseline is missing case {case_id!r}")
+    return baseline_snapshot, baseline_variant, baseline_rows, cases
+
+
+def _latest_case_without_sample(saved_case: dict[str, Any]) -> dict[str, Any]:
+    """Keep a saved case visible when a rerun did not return that case."""
+    baseline_metadata = saved_case.get("baseline_metadata")
+    if not isinstance(baseline_metadata, dict):
+        baseline_metadata = {}
+    return {
+        "case_id": saved_case["case_id"],
+        "input": _clone(saved_case.get("input")),
+        "tags": _clone(saved_case.get("tags", [])),
+        "baseline_response": _clone(saved_case.get("baseline_response")),
+        "candidate_response": None,
+        "baseline_score": saved_case.get("baseline_score"),
+        "candidate_score": None,
+        "score_delta": None,
+        "status": "无法比较",
+        "baseline_metadata": _clone(baseline_metadata),
+        "candidate_metadata": {},
     }
 
 
@@ -129,7 +196,7 @@ class RegressionSuiteStore:
             raise ValueError("The evaluations contain no comparable regression cases")
 
         baseline_selected = _variant(baseline_eval, baseline_variant)
-        candidate_selected = _variant(candidate_eval, candidate_variant)
+        _variant(candidate_eval, candidate_variant)
         baseline_rows = _rows_by_id(baseline_selected)
         baseline_snapshot_rows = []
         cases = []
@@ -219,7 +286,7 @@ class RegressionSuiteStore:
                 raise ValueError("Regression suite cannot be read") from error
             if not isinstance(suite, dict) or suite.get("id") != suite_id:
                 raise ValueError("Regression suite format is invalid")
-            return suite
+            return _clone(suite)
 
     def record_run(
         self,
@@ -235,17 +302,20 @@ class RegressionSuiteStore:
             if suite is None:
                 raise ValueError(f"Regression suite not found: {suite_id}")
 
+            baseline_snapshot, _, _, saved_cases = _suite_parts(suite)
+
             review = build_review(
-                suite["baseline_snapshot"],
+                baseline_snapshot,
                 evaluation,
-                suite["baseline"].get("variant_name"),
+                suite["baseline"].get("variant_name") or None,
                 variant_name,
             )
             samples_by_id = {sample["case_id"]: sample for sample in review["samples"]}
             latest_cases = []
-            for saved_case in suite["cases"]:
+            for saved_case in saved_cases:
                 sample = samples_by_id.get(saved_case["case_id"])
                 if sample is None:
+                    latest_cases.append(_latest_case_without_sample(saved_case))
                     continue
                 baseline_side = sample.get("baseline")
                 candidate_side = sample.get("candidate")

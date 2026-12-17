@@ -373,6 +373,10 @@
         </div>
         <div id="scorecard-content" aria-live="polite"><p class="loading-line">正在汇总样本评分…</p></div>
       </section>
+      <section class="panel failure-clusters-panel" id="failure-clusters-panel" aria-labelledby="failure-clusters-title">
+        <div class="panel-title-row"><div><h3 id="failure-clusters-title">失败原因分组</h3><p>按当前提示词版本的未通过检查和模型调用错误归类；展开分组可直接查看原始样例。</p></div><span class="table-label" id="failure-clusters-variant">当前版本</span></div>
+        <div id="failure-clusters-content" aria-live="polite"><p class="loading-line">正在整理失败原因…</p></div>
+      </section>
       <div class="results-grid">
         <div class="panel leaderboard-panel">
           <div class="panel-title-row"><div><h3>排行榜</h3><p>按通过率排序，通过率相同时按平均延迟排序</p></div><span class="table-label">本次评测</span></div>

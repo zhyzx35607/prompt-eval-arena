@@ -1,5 +1,5 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { config: {}, cases: [], templates: [], evaluations: [], baselines: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), inspectTagFilter: new Set(), inspectTagMatch: 'any', variants: [], result: null, scorecard: null, scorecardDimension: '', scorecardRequest: 0, tagAggregation: null, tagAggregationRequest: 0, tagAggregationEvaluationId: '', tagAggregationBaselineId: '', tagAggregationModel: '', tagAggregationTag: '', promptComparison: null, promptComparisonRequest: 0, sideBySideRequest: 0, reviewNotesFilterRequest: 0, sampleReviewNoteKey: '', sampleReviewNoteRequest: 0, sampleReviewNote: null, casePromptTrial: { key: '', requestId: 0, draftKey: '', savingKey: '', loading: false, saving: false, trials: [], message: '' }, errorBuckets: null, costReport: null, reviewQueueVariants: [], reviewQueueSaving: false, caseReruns: new Set(), promptRevision: { evaluationId: '', revisions: [], selectedCaseIds: new Set(), activeRevisionId: '', defaultRevisionId: '' }, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', datasetSource: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
+const state = { config: {}, cases: [], templates: [], evaluations: [], baselines: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), inspectTagFilter: new Set(), inspectTagMatch: 'any', variants: [], result: null, scorecard: null, scorecardDimension: '', scorecardRequest: 0, failureClustersRequest: 0, tagAggregation: null, tagAggregationRequest: 0, tagAggregationEvaluationId: '', tagAggregationBaselineId: '', tagAggregationModel: '', tagAggregationTag: '', promptComparison: null, promptComparisonRequest: 0, sideBySideRequest: 0, reviewNotesFilterRequest: 0, sampleReviewNoteKey: '', sampleReviewNoteRequest: 0, sampleReviewNote: null, casePromptTrial: { key: '', requestId: 0, draftKey: '', savingKey: '', loading: false, saving: false, trials: [], message: '' }, errorBuckets: null, costReport: null, reviewQueueVariants: [], reviewQueueSaving: false, caseReruns: new Set(), promptRevision: { evaluationId: '', revisions: [], selectedCaseIds: new Set(), activeRevisionId: '', defaultRevisionId: '' }, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', datasetSource: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
 const draftKey = 'prompt-arena-variants-v1';
 const conversationDraftKey = 'prompt-arena-conversation-variants-v1';
 const sweepDraftKey = 'prompt-arena-sweep-v1';
@@ -593,6 +593,7 @@ async function loadExperimentScorecard(evaluationId, preferredVariant = '') {
   select.disabled = variants.length === 0;
   select.value = requestedVariant;
   updateResultCompareLink();
+  loadFailureClusters(evaluationId, requestedVariant);
   const requestId = ++state.scorecardRequest;
   if (!requestedVariant) {
     state.scorecard = null;
@@ -610,6 +611,91 @@ async function loadExperimentScorecard(evaluationId, preferredVariant = '') {
     state.scorecard = null;
     $('#scorecard-content').innerHTML = `<p class="scorecard-error">无法载入得分卡：${escapeHTML(error.message)}</p>`;
   }
+}
+
+async function loadFailureClusters(evaluationId, variantName) {
+  const host = $('#failure-clusters-content');
+  const requestId = ++state.failureClustersRequest;
+  if (!evaluationId || !variantName) {
+    $('#failure-clusters-variant').textContent = '当前版本';
+    host.innerHTML = '<p class="failure-clusters-empty">没有可供分组的提示词版本。</p>';
+    return;
+  }
+  $('#failure-clusters-variant').textContent = variantName;
+  host.innerHTML = '<p class="loading-line">正在整理失败原因…</p>';
+  host.setAttribute('aria-busy', 'true');
+  try {
+    const query = new URLSearchParams({ variant_name: variantName });
+    const data = await api(`/api/evaluations/${encodeURIComponent(evaluationId)}/failure-clusters?${query}`);
+    if (requestId !== state.failureClustersRequest || state.result?.id !== evaluationId || $('#scorecard-variant').value !== variantName) return;
+    renderFailureClusters(data, variantName);
+  } catch (error) {
+    if (requestId !== state.failureClustersRequest || state.result?.id !== evaluationId || $('#scorecard-variant').value !== variantName) return;
+    host.innerHTML = `<p class="failure-clusters-error">无法载入失败原因分组：${escapeHTML(error.message)}</p>`;
+  } finally {
+    if (requestId === state.failureClustersRequest) host.removeAttribute('aria-busy');
+  }
+}
+
+function renderFailureClusters(data, variantName) {
+  const host = $('#failure-clusters-content');
+  const groups = Array.isArray(data.groups) ? data.groups : [];
+  if (!groups.length) {
+    host.innerHTML = '<p class="failure-clusters-empty">此版本没有未通过的检查项或模型调用错误。</p>';
+    return;
+  }
+  host.innerHTML = `<div class="failure-clusters-summary">${Number(data.failure_count || 0)} 次失败 · ${Number(data.group_count || groups.length)} 类原因 · ${escapeHTML(variantName)}</div>
+    <div class="failure-cluster-list">${groups.map((group) => {
+      const examples = Array.isArray(group.examples) ? group.examples : [];
+      const count = Number(group.count || 0);
+      return `<details class="failure-cluster-group">
+        <summary><strong>${escapeHTML(group.label || group.reason || '未分类')}</strong><span>${count} 次${count > examples.length ? ` · 展示 ${examples.length} 个代表案例` : ''}</span></summary>
+        <div class="failure-cluster-examples">${examples.length ? examples.map((example) => {
+          const row = example.row && typeof example.row === 'object' ? example.row : {};
+          const checks = Array.isArray(example.checks) ? example.checks : Array.isArray(row.checks) ? row.checks : [];
+          const failedCheck = example.check && typeof example.check === 'object' ? example.check : null;
+          const caseId = row.case_id || '未命名案例';
+          const checkDetail = failedCheck?.detail || failedCheck?.reason || '';
+          const score = rowScorePercentage(row);
+          const input = typeof row.input === 'string' ? row.input : JSON.stringify(row.input ?? null, null, 2);
+          return `<article class="failure-cluster-example">
+            <div class="failure-cluster-example-heading"><strong>${escapeHTML(caseId)}</strong><span class="failure-cluster-score">评分：${score === null ? '未评分' : `${score.toFixed(1)} / 100`}</span><button class="text-button failure-cluster-inspect" type="button" data-case-id="${escapeHTML(row.case_id || '')}" data-variant="${escapeHTML(example.variant_name || variantName)}" ${row.case_id ? '' : 'disabled'}>打开检查回答</button></div>
+            ${failedCheck ? `<p class="failure-cluster-reason">${escapeHTML(checkTypeLabel(failedCheck.type))}${checkDetail ? `：${escapeHTML(checkDetail)}` : ''}</p>` : ''}
+            <details class="failure-cluster-raw"><summary>样例输入、回答与完整检查</summary>
+              ${row.input !== undefined ? `<div class="failure-cluster-field"><strong>案例输入</strong><pre>${escapeHTML(input)}</pre></div>` : ''}
+              ${row.error ? `<div class="failure-cluster-field"><strong>模型调用错误</strong><pre>${escapeHTML(row.error)}</pre></div>` : ''}
+              ${row.response !== undefined ? `<div class="failure-cluster-field"><strong>模型回答</strong><pre>${escapeHTML(row.response)}</pre></div>` : ''}
+              ${checks.length ? `<div class="failure-cluster-field"><strong>检查结果</strong><ul>${checks.map((check) => `<li class="${check?.passed === false ? 'failed' : ''}">${escapeHTML(checkTypeLabel(check?.type))}${check?.detail || check?.reason ? `：${escapeHTML(check.detail || check.reason)}` : ''}${check?.passed === false ? ' · 未通过' : check?.passed === true ? ' · 通过' : ''}</li>`).join('')}</ul></div>` : ''}
+              <details class="failure-cluster-raw-record"><summary>查看完整原始记录</summary><pre>${escapeHTML(JSON.stringify(row, null, 2))}</pre></details>
+            </details>
+          </article>`;
+        }).join('') : '<p class="failure-clusters-empty">此原因暂未返回样例。</p>'}</div>
+      </details>`;
+    }).join('')}</div>`;
+  host.querySelectorAll('.failure-cluster-inspect:not(:disabled)').forEach((button) => button.addEventListener('click', () => {
+    inspectFailureClusterSample(button.dataset.caseId, button.dataset.variant);
+  }));
+}
+
+function inspectFailureClusterSample(caseId, variantName) {
+  if (!state.result || !caseId || !variantName) return;
+  state.inspectTagFilter.clear();
+  state.inspectTagMatch = 'any';
+  $('#inspect-tag-match').value = 'any';
+  $('#inspect-failures').checked = false;
+  $('#inspect-score-min').value = '';
+  $('#inspect-score-max').value = '';
+  renderInspectCases();
+  if (![...$('#inspect-case').options].some((option) => option.value === caseId)) return;
+  $('#inspect-case').value = caseId;
+  renderAnswers();
+  const params = new URLSearchParams(location.hash.replace(/^#/, ''));
+  params.set('evaluation', state.result.id);
+  params.set('variant_name', variantName);
+  params.set('case_id', caseId);
+  params.delete('dimension');
+  history.replaceState({}, '', `${location.pathname}${location.search}#${params}`);
+  $('#answer-grid').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 async function openEvaluation(evaluationId, caseId = '', variantName = '') {

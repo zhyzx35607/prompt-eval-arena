@@ -745,3 +745,37 @@ footer { display: flex; justify-content: space-between; color: #969c94; font-siz
   .tag-aggregation-panel { padding: 16px 12px; }
   .tag-aggregation-table { min-width: 1120px; }
 }
+
+.failure-clusters-panel { margin-bottom: 16px; padding: 20px; min-width: 0; }
+.failure-clusters-summary { margin-bottom: 9px; color: #71796e; font-size: 10px; }
+.failure-cluster-list { display: grid; gap: 7px; }
+.failure-cluster-group { min-width: 0; overflow: hidden; border: 1px solid #e5e9e2; border-radius: 8px; background: #fcfdfb; }
+.failure-cluster-group > summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; color: #384339; cursor: pointer; list-style-position: inside; }
+.failure-cluster-group > summary strong { overflow-wrap: anywhere; font-size: 11px; }
+.failure-cluster-group > summary span { flex: 0 0 auto; color: #788076; font-size: 9px; }
+.failure-cluster-examples { display: grid; gap: 7px; border-top: 1px solid #e9ece7; padding: 8px; }
+.failure-cluster-example { min-width: 0; border: 1px solid #e9ece7; border-radius: 7px; background: white; }
+.failure-cluster-example-heading { display: flex; align-items: center; gap: 9px; padding: 8px 10px; }
+.failure-cluster-example-heading > strong { min-width: 0; flex: 1; overflow-wrap: anywhere; color: #3d453c; font-size: 10px; }
+.failure-cluster-score { flex: 0 0 auto; color: #737b71; font-size: 9px; white-space: nowrap; }
+.failure-cluster-example-heading .text-button { flex: 0 0 auto; white-space: nowrap; font-size: 9px; }
+.failure-cluster-reason { margin: 0; padding: 0 10px 8px; color: #a34d44; font-size: 9px; overflow-wrap: anywhere; }
+.failure-cluster-raw, .failure-cluster-raw-record { border-top: 1px solid #eff0ed; color: #697168; font-size: 9px; }
+.failure-cluster-raw > summary, .failure-cluster-raw-record > summary { padding: 8px 10px; color: #477253; cursor: pointer; font-size: 9px; font-weight: 700; }
+.failure-cluster-field { padding: 0 10px 8px; }
+.failure-cluster-field > strong { display: block; margin-bottom: 4px; color: #737b71; font-size: 9px; }
+.failure-cluster-field pre, .failure-cluster-raw-record pre { max-height: 240px; min-height: 0; overflow: auto; margin: 0; border-radius: 5px; padding: 8px; color: #41463f; background: #f6f7f4; white-space: pre-wrap; overflow-wrap: anywhere; font: 9px/1.5 'DM Mono', monospace; }
+.failure-cluster-field ul { display: grid; gap: 4px; margin: 0; padding-left: 17px; color: #667165; }
+.failure-cluster-field li.failed { color: #a34d44; }
+.failure-cluster-raw-record { margin: 0 10px 9px; border: 1px solid #eff0ed; border-radius: 5px; }
+.failure-cluster-raw-record pre { max-height: 320px; border-radius: 0 0 5px 5px; }
+.failure-clusters-empty, .failure-clusters-error { margin: 0; padding: 11px; border-radius: 7px; color: #737b71; background: #f7f8f5; font-size: 10px; }
+.failure-clusters-error { color: var(--red); background: var(--red-pale); }
+.failure-cluster-inspect:focus-visible { outline: 2px solid #67a17a; outline-offset: 2px; }
+@media (max-width: 650px) {
+  .failure-clusters-panel { padding: 16px 12px; }
+  .failure-cluster-example-heading { flex-wrap: wrap; }
+  .failure-cluster-example-heading > strong { flex-basis: calc(100% - 10px); }
+  .failure-cluster-score { margin-right: auto; }
+  .failure-cluster-example-heading .text-button { padding: 4px 0; }
+}

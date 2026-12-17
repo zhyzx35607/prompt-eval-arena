@@ -240,7 +240,13 @@ def _dataset_export(args: argparse.Namespace) -> None:
         raise ValueError("导出路径不能覆盖源数据集")
     cases = load_cases(cases_path)
     write_cases(output_path, cases)
-    print(json.dumps({"dataset_id": dataset_id, "exported_count": len(cases), "output": str(args.output)}, ensure_ascii=False))
+    print(json.dumps({
+        "dataset_id": dataset_id,
+        "exported_count": len(cases),
+        "empty_dataset": not cases,
+        "output": str(args.output),
+        "message": "评测集为空，已创建空 JSONL 文件" if not cases else f"已导出 {len(cases)} 个评测样例",
+    }, ensure_ascii=False))
 
 
 def _normalize_imported_evaluation(value: object) -> dict[str, object]:

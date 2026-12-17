@@ -555,12 +555,14 @@ uv run prompt-arena dataset import examples/dataset_import/original_samples.csv 
   --dry-run --failures-output .prompt-arena/import-failures.csv
 ```
 
-`dataset export` 可将配置文件中的数据集导出为 JSONL：
+`dataset export` 可将配置文件中的数据集导出为 JSONL，保留每道样例的提示词（如有）、输入、预期结果、检查项、标签及其他字段，便于备份、分享或迁移：
 
 ```sh
 uv run prompt-arena dataset export --config examples/ollama.yaml \
   --output .prompt-arena/cases-export.jsonl
 ```
+
+命令会输出 JSON 摘要，包含导出数量 `exported_count`、输出文件路径 `output` 和空集标记 `empty_dataset`。案例中已有的 `prompt` 字段及其他字段会原样保留；即使当前评测集为空，也会创建空 JSONL 文件，并明确提示“评测集为空，已创建空 JSONL 文件”。
 
 导出通过 `--name` 创建的独立数据集时，必须提供正式导入输出的 `dataset_id`：
 

@@ -114,6 +114,27 @@ def run_evaluation(environment: dict[str, str], config_path: Path, template: str
         raise RuntimeError(f"CLI 未返回有效 JSON：{completed.stdout}\n{completed.stderr}") from error
 
 
+def assert_comparison_cli_error(environment: dict[str, str], config_path: Path,
+                                baseline_id: str, candidate_id: str,
+                                expected_error: str, timeout: int) -> None:
+    command = [sys.executable, "-m", "prompt_arena.cli", "evaluation", "compare",
+               "--config", str(config_path), "--baseline-id", baseline_id,
+               "--candidate-id", candidate_id]
+    completed = subprocess.run(command, cwd=ROOT, env=environment, capture_output=True,
+                               text=True, timeout=timeout, check=False)
+    if completed.returncode != 2:
+        raise AssertionError(
+            f"CLI 错误退出码异常，预期 2，实际 {completed.returncode}："
+            f"{' '.join(command)}\n{completed.stdout}\n{completed.stderr}"
+        )
+    if completed.stdout:
+        raise AssertionError(f"CLI 错误时 stdout 应为空：\n{completed.stdout}")
+    if f"错误：{expected_error}" not in completed.stderr:
+        raise AssertionError(
+            f"CLI 错误信息不符合预期 {expected_error!r}：\n{completed.stderr}"
+        )
+
+
 def run_comparison(environment: dict[str, str], config_path: Path, baseline: dict,
                    candidate: dict, baseline_variant: str, candidate_variant: str,
                    output: Path, timeout: int) -> tuple[dict, list[dict[str, str]], str]:
@@ -315,6 +336,20 @@ def main(homepage_entry: bool = False) -> None:
                                        args.timeout)
         baseline_only_run = run_evaluation(environment, config_path, "Baseline", ["baseline-only"], args.timeout)
         candidate_only_run = run_evaluation(environment, config_path, "Candidate", ["candidate-only"], args.timeout)
+        missing_baseline_id = "00000000-0000-0000-0000-000000000001"
+        missing_candidate_id = "00000000-0000-0000-0000-000000000002"
+        assert_comparison_cli_error(
+            environment, config_path, "invalid-uuid", candidate_run["evaluation_id"],
+            "基线评测编号必须是 UUID", args.timeout,
+        )
+        assert_comparison_cli_error(
+            environment, config_path, missing_baseline_id, candidate_run["evaluation_id"],
+            f"找不到已保存的基线评测：{missing_baseline_id}", args.timeout,
+        )
+        assert_comparison_cli_error(
+            environment, config_path, baseline_run["evaluation_id"], missing_candidate_id,
+            f"找不到已保存的候选评测：{missing_candidate_id}", args.timeout,
+        )
         evaluation_paths = [storage / f"{run['evaluation_id']}.json" for run in (baseline_run, candidate_run)]
         evaluations = [json.loads(path.read_text(encoding="utf-8")) for path in evaluation_paths]
         source_hashes = [hashlib.sha256(path.read_bytes()).hexdigest() for path in evaluation_paths]

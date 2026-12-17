@@ -329,7 +329,9 @@ h1 { font: 600 clamp(32px, 4vw, 45px)/1.07 'Space Grotesk', sans-serif; letter-s
 .latency { text-align: right; white-space: nowrap; color: #747c73; font: 400 10px 'DM Mono', monospace; }
 .inspect-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin: -3px 0 12px; }
 .inspect-controls label { color: var(--muted); font-size: 11px; }
-.inspect-controls select { max-width: 70%; min-width: 150px; height: 31px; border: 1px solid var(--line); border-radius: 6px; background: white; padding: 0 9px; color: #30362f; font-size: 11px; outline: none; }
+.inspect-controls select, .inspect-controls > input[type="number"] { height: 31px; border: 1px solid var(--line); border-radius: 6px; background: white; padding: 0 9px; color: #30362f; font-size: 11px; outline: none; }
+.inspect-controls select { max-width: 70%; min-width: 150px; }
+.inspect-controls > input[type="number"] { width: 76px; }
 .review-queue-entry { margin: 0 0 12px; padding: 11px 12px; border: 1px solid #dce8dd; border-radius: 8px; background: #f7faf6; }
 .review-queue-entry-heading h4 { margin: 0; color: #3c493c; font-size: 11px; }
 .review-queue-entry-heading p { margin: 3px 0 9px; color: var(--muted); font-size: 10px; }

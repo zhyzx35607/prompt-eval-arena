@@ -379,8 +379,8 @@
           <div class="leaderboard" id="leaderboard"></div>
         </div>
         <div class="panel inspect-panel">
-          <div class="panel-title-row"><div><h3>检查回答</h3><p>查看实际回答和各项检查结果</p></div><span class="table-label">逐案例查看</span></div>
-          <div class="inspect-controls"><label for="inspect-case">案例</label><select id="inspect-case"></select><label class="checkbox-control"><input id="inspect-failures" type="checkbox"> 仅显示未通过项</label></div>
+          <div class="panel-title-row"><div><h3>检查回答</h3><p>查看实际回答和各项检查结果；得分为已评分检查项通过率（0–100），任一版本符合范围即可</p></div><span class="table-label">逐案例查看</span></div>
+          <div class="inspect-controls"><label for="inspect-case">案例</label><select id="inspect-case"></select><label for="inspect-score-min">最低分</label><input id="inspect-score-min" type="number" min="0" max="100" step="0.1" inputmode="decimal" aria-label="最低案例得分，0 到 100"><label for="inspect-score-max">最高分</label><input id="inspect-score-max" type="number" min="0" max="100" step="0.1" inputmode="decimal" aria-label="最高案例得分，0 到 100"><label class="checkbox-control"><input id="inspect-failures" type="checkbox"> 仅显示未通过项</label></div>
           <div class="inspect-tag-filter-wrap">
             <div class="inspect-tag-filter-heading"><span class="filter-label">按标签筛选案例</span><button class="text-button" id="inspect-tag-filter-clear" type="button" hidden>清除</button></div>
             <label class="inspect-tag-match-label" for="inspect-tag-match">多个标签时</label>

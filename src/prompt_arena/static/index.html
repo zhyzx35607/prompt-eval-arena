@@ -381,6 +381,13 @@
         <div class="panel inspect-panel">
           <div class="panel-title-row"><div><h3>检查回答</h3><p>查看实际回答和各项检查结果</p></div><span class="table-label">逐案例查看</span></div>
           <div class="inspect-controls"><label for="inspect-case">案例</label><select id="inspect-case"></select><label class="checkbox-control"><input id="inspect-failures" type="checkbox"> 仅显示未通过项</label></div>
+          <div class="inspect-tag-filter-wrap">
+            <div class="inspect-tag-filter-heading"><span class="filter-label">按标签筛选案例</span><button class="text-button" id="inspect-tag-filter-clear" type="button" hidden>清除</button></div>
+            <label class="inspect-tag-match-label" for="inspect-tag-match">多个标签时</label>
+            <select id="inspect-tag-match" aria-label="选择标签匹配方式"><option value="any">匹配任一标签</option><option value="all">匹配全部标签</option></select>
+            <div class="tag-filter" id="inspect-tag-filter" aria-label="结果案例标签筛选"><span class="no-tags">正在读取标签…</span></div>
+            <span class="inspect-tag-filter-status" id="inspect-tag-filter-status" role="status" aria-live="polite"></span>
+          </div>
           <section class="review-queue-entry" aria-label="加入人工复核队列">
             <div class="review-queue-entry-heading"><h4>加入人工复核队列</h4><p>选择当前样本的两个已有回答；不会重新调用模型。</p></div>
             <div class="review-queue-entry-controls">

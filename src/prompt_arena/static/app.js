@@ -1,5 +1,5 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { config: {}, cases: [], templates: [], evaluations: [], baselines: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), variants: [], result: null, scorecard: null, scorecardDimension: '', scorecardRequest: 0, tagAggregation: null, tagAggregationRequest: 0, tagAggregationEvaluationId: '', tagAggregationBaselineId: '', tagAggregationModel: '', tagAggregationTag: '', promptComparison: null, promptComparisonRequest: 0, sideBySideRequest: 0, reviewNotesFilterRequest: 0, sampleReviewNoteKey: '', sampleReviewNoteRequest: 0, sampleReviewNote: null, casePromptTrial: { key: '', requestId: 0, draftKey: '', savingKey: '', loading: false, saving: false, trials: [], message: '' }, errorBuckets: null, costReport: null, reviewQueueVariants: [], reviewQueueSaving: false, promptRevision: { evaluationId: '', revisions: [], selectedCaseIds: new Set(), activeRevisionId: '', defaultRevisionId: '' }, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', datasetSource: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
+const state = { config: {}, cases: [], templates: [], evaluations: [], baselines: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), inspectTagFilter: new Set(), inspectTagMatch: 'any', variants: [], result: null, scorecard: null, scorecardDimension: '', scorecardRequest: 0, tagAggregation: null, tagAggregationRequest: 0, tagAggregationEvaluationId: '', tagAggregationBaselineId: '', tagAggregationModel: '', tagAggregationTag: '', promptComparison: null, promptComparisonRequest: 0, sideBySideRequest: 0, reviewNotesFilterRequest: 0, sampleReviewNoteKey: '', sampleReviewNoteRequest: 0, sampleReviewNote: null, casePromptTrial: { key: '', requestId: 0, draftKey: '', savingKey: '', loading: false, saving: false, trials: [], message: '' }, errorBuckets: null, costReport: null, reviewQueueVariants: [], reviewQueueSaving: false, promptRevision: { evaluationId: '', revisions: [], selectedCaseIds: new Set(), activeRevisionId: '', defaultRevisionId: '' }, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', datasetSource: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
 const draftKey = 'prompt-arena-variants-v1';
 const conversationDraftKey = 'prompt-arena-conversation-variants-v1';
 const sweepDraftKey = 'prompt-arena-sweep-v1';
@@ -1831,7 +1831,7 @@ function renderAnswers() {
   if (!$('#inspect-case').value) {
     renderCasePromptTrial(result, '', []);
     $('#inspect-context').innerHTML = '';
-    $('#answer-grid').innerHTML = '<p class="empty-inline">所有版本均通过了全部案例。</p>';
+    $('#answer-grid').innerHTML = '<p class="empty-inline">没有符合当前筛选条件的案例。</p>';
     loadSampleReviewNote(result.id, '');
     return;
   }
@@ -1840,18 +1840,26 @@ function renderAnswers() {
   loadSampleReviewNote(result.id, $('#inspect-case').value);
   const caseData = findCase($('#inspect-case').value);
   const caseRow = rowsByVariant.find(({ row }) => row)?.row;
+  const caseTags = resultCaseTags(result, $('#inspect-case').value);
   const caseInput = caseRow?.input ?? caseData?.input;
   const image = caseRow?.case?.image || caseRow?.image || caseData?.image;
   const question = typeof caseInput === 'string' ? caseInput : caseInput?.text;
   const expected = caseRow?.expected ?? caseData?.expected;
-  $('#inspect-context').innerHTML = (image || question || caseInput !== undefined || expected !== undefined) ? `${image ? `<section class="visual-question-context"><strong>题目图片</strong><button class="case-image-open" type="button" aria-label="放大查看原图"><img class="case-image" src="${escapeHTML(image.data_url)}" alt="${escapeHTML(image.name || '评测题原图')}"><span>点击放大查看原图</span></button>${question ? `<p class="visual-question"><strong>问题</strong>${escapeHTML(question)}</p>` : ''}</section>` : question ? `<p class="visual-question"><strong>问题</strong>${escapeHTML(question)}</p>` : ''}
-    <details class="case-context">
+  const contextSections = [];
+  if (caseTags.length) contextSections.push(`<div class="inspect-case-tags"><strong>案例标签</strong>${caseTags.map((tag) => `<span class="tag-chip">${escapeHTML(tag)}</span>`).join('')}</div>`);
+  if (image || question || caseInput !== undefined || expected !== undefined) {
+    if (image) contextSections.push(`<section class="visual-question-context"><strong>题目图片</strong><button class="case-image-open" type="button" aria-label="放大查看原图"><img class="case-image" src="${escapeHTML(image.data_url)}" alt="${escapeHTML(image.name || '评测题原图')}"><span>点击放大查看原图</span></button>${question ? `<p class="visual-question"><strong>问题</strong>${escapeHTML(question)}</p>` : ''}</section>`);
+    else if (question) contextSections.push(`<p class="visual-question"><strong>问题</strong>${escapeHTML(question)}</p>`);
+    contextSections.push(`<details class="case-context">
       <summary>显示完整案例输入和预期输出</summary>
       <div class="context-grid">
         ${caseInput !== undefined ? `<div><strong>输入</strong><pre>${escapeHTML(JSON.stringify(caseInput, null, 2))}</pre></div>` : ''}
         ${expected !== undefined ? `<div><strong>预期结果</strong><pre>${escapeHTML(JSON.stringify(expected, null, 2))}</pre></div>` : ''}
       </div>
-    </details>${caseData?.source ? `<p class="source-link">来源：<a href="/#evaluation=${encodeURIComponent(caseData.source.evaluation_id)}&case_id=${encodeURIComponent(caseData.source.case_id)}">${escapeHTML(caseData.source.variant)} · ${escapeHTML(caseData.source.case_id)}</a></p>` : ''}` : '';
+    </details>`);
+    if (caseData?.source) contextSections.push(`<p class="source-link">来源：<a href="/#evaluation=${encodeURIComponent(caseData.source.evaluation_id)}&case_id=${encodeURIComponent(caseData.source.case_id)}">${escapeHTML(caseData.source.variant)} · ${escapeHTML(caseData.source.case_id)}</a></p>`);
+  }
+  $('#inspect-context').innerHTML = contextSections.join('');
   $('#answer-grid').innerHTML = rowsByVariant.map(({ variant, row }) => {
     if (!row) return `<article class="answer-card"><div class="answer-head"><strong>${escapeHTML(variant.name)}</strong></div><p class="empty-inline">此案例没有评测结果。</p></article>`;
     const passed = rowPassed(row);
@@ -2002,6 +2010,39 @@ async function saveCase() {
   }
 }
 
+function resultCaseTags(result, caseId) {
+  const tags = (result.variants || []).flatMap((variant) => {
+    const row = (variant.rows || []).find((item) => item.case_id === caseId);
+    return Array.isArray(row?.tags) ? row.tags : [];
+  });
+  return [...new Set(tags)];
+}
+
+function renderInspectTagFilter(caseIds) {
+  const tags = [...new Set(caseIds.flatMap((caseId) => resultCaseTags(state.result, caseId)))].sort((a, b) => a.localeCompare(b, 'zh-CN'));
+  for (const tag of [...state.inspectTagFilter]) if (!tags.includes(tag)) state.inspectTagFilter.delete(tag);
+  const host = $('#inspect-tag-filter');
+  host.innerHTML = tags.length ? tags.map((tag) => `<label class="tag-filter-option"><input type="checkbox" value="${escapeHTML(tag)}" ${state.inspectTagFilter.has(tag) ? 'checked' : ''}><span>${escapeHTML(tag)}</span></label>`).join('') : '<span class="no-tags">本次评测没有标签快照</span>';
+  host.querySelectorAll('input').forEach((input) => input.addEventListener('change', () => {
+    if (input.checked) state.inspectTagFilter.add(input.value); else state.inspectTagFilter.delete(input.value);
+    renderInspectCases();
+  }));
+  $('#inspect-tag-match').value = state.inspectTagMatch;
+  $('#inspect-tag-match').disabled = tags.length === 0;
+  $('#inspect-tag-filter-clear').hidden = state.inspectTagFilter.size === 0;
+}
+
+function updateEvaluationExportLinks() {
+  if (!state.result) return;
+  const params = new URLSearchParams();
+  for (const tag of state.inspectTagFilter) params.append('tags', tag);
+  if (state.inspectTagFilter.size) params.set('tag_match', state.inspectTagMatch);
+  const query = params.toString();
+  for (const format of ['jsonl', 'csv']) {
+    $('#download-evaluation-' + format + '-link').href = `/api/evaluations/${encodeURIComponent(state.result.id)}/export.${format}${query ? `?${query}` : ''}`;
+  }
+}
+
 function renderInspectCases() {
   const result = state.result;
   if (!result) return;
@@ -2010,11 +2051,18 @@ function renderInspectCases() {
   for (const variant of result.variants || []) {
     for (const row of variant.rows || []) if (!caseIds.includes(row.case_id)) caseIds.push(row.case_id);
   }
+  renderInspectTagFilter(caseIds);
   const options = caseIds.map((id) => {
     const rows = (result.variants || []).map((variant) => (variant.rows || []).find((row) => row.case_id === id));
     const passed = rows.every((row) => row && rowPassed(row));
-    return { id, item: findCase(id), passed };
-  }).filter(({ passed }) => !$('#inspect-failures').checked || !passed);
+    const tags = resultCaseTags(result, id);
+    const matchesTags = !state.inspectTagFilter.size || (state.inspectTagMatch === 'all'
+      ? [...state.inspectTagFilter].every((tag) => tags.includes(tag))
+      : [...state.inspectTagFilter].some((tag) => tags.includes(tag)));
+    return { id, item: findCase(id), passed, matchesTags };
+  }).filter(({ passed, matchesTags }) => (!$('#inspect-failures').checked || !passed) && matchesTags);
+  $('#inspect-tag-filter-status').textContent = `显示 ${options.length} / ${caseIds.length} 个案例${state.inspectTagFilter.size ? ` · ${state.inspectTagFilter.size} 个标签（${state.inspectTagMatch === 'all' ? '全部' : '任一'}）` : ''}`;
+  updateEvaluationExportLinks();
   $('#inspect-case').innerHTML = options.map(({ id, item, passed }) => `<option value="${escapeHTML(id)}">${passed ? '✓' : '×'} ${escapeHTML(item ? caseLabel(item) : id)}</option>`).join('');
   if (options.some(({ id }) => id === selected)) $('#inspect-case').value = selected;
   $('#inspect-case').disabled = options.length === 0;
@@ -2270,6 +2318,10 @@ function inspectPromptComparisonCase(caseId) {
 function renderResult(result) {
   const savedParams = resultUrlParams(result.id);
   const isNewRevisionEvaluation = state.promptRevision.evaluationId !== result.id;
+  if (state.result?.id !== result.id) {
+    state.inspectTagFilter.clear();
+    state.inspectTagMatch = 'any';
+  }
   state.sweepResult = null;
   state.result = result;
   state.costReport = null;
@@ -3479,6 +3531,14 @@ $('#blind-comparison').addEventListener('change', () => {
 $('#blind-results-criterion').addEventListener('change', () => renderBlindResults(state.blindSession));
 $('#inspect-failures').addEventListener('change', renderInspectCases);
 $('#inspect-case').addEventListener('change', renderAnswers);
+$('#inspect-tag-match').addEventListener('change', () => {
+  state.inspectTagMatch = $('#inspect-tag-match').value;
+  renderInspectCases();
+});
+$('#inspect-tag-filter-clear').addEventListener('click', () => {
+  state.inspectTagFilter.clear();
+  renderInspectCases();
+});
 $('#case-prompt-trial-source').addEventListener('change', () => {
   const evaluationId = state.result?.id;
   const caseId = $('#inspect-case').value;

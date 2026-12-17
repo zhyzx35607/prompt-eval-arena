@@ -308,16 +308,58 @@ def test_markdown_export_summarizes_presence_scores_and_applies_filter():
     report = export_markdown(comparison)
     assert "共同 1 个、候选新增 1 个、候选缺失 1 个" in report
     assert "基线均分 0，候选均分 100，平均变化 +100" in report
-    assert "| shared | 共同样本 | 改进 | 0 | 100 | +100 | 失败 | 通过 |" in report
-    assert "| added | 候选新增 | 新增样本 | — | 0 | — | — | 失败 |" in report
-    assert "| missing | 候选缺失 | 移除样本 | 100 | — | — | 通过 | — |" in report
+    assert "| shared |  | 共同样本 | 改进 | 0 | 100 | +100 | 失败 | 通过 |" in report
+    assert "| added |  | 候选新增 | 新增样本 | — | 0 | — | — | 失败 |" in report
+    assert "| missing |  | 候选缺失 | 移除样本 | 100 | — | — | 通过 | — |" in report
 
     score_report = export_markdown(comparison, "score")
     assert "明细筛选：评分变化，列出 1 / 3 个样本" in score_report
-    assert "| shared | 共同样本 | 改进 | 0 | 100 | +100 | 失败 | 通过 |" in score_report
+    assert "| shared |  | 共同样本 | 改进 | 0 | 100 | +100 | 失败 | 通过 |" in score_report
     assert "| added |" not in score_report
     with pytest.raises(ValueError, match="筛选类型"):
         export_markdown(comparison, "unknown")
+
+
+def test_comparison_tag_filter_uses_case_snapshot_then_row_fallback():
+    def experiment(identifier, case_tags, row_tags):
+        rows = []
+        for case_id in ("case-snapshot", "row-fallback"):
+            case = {"id": case_id}
+            if case_id in case_tags:
+                case["tags"] = case_tags[case_id]
+            rows.append({
+                "case_id": case_id,
+                "case": case,
+                "tags": row_tags[case_id],
+                "response": "same",
+                "passed": True,
+                "checks": [],
+            })
+        return {"id": identifier, "variants": [{"name": identifier, "rows": rows}]}
+
+    baseline = experiment(
+        "before",
+        {"case-snapshot": ["case-tag", "shared"]},
+        {"case-snapshot": ["ignored-row-tag"], "row-fallback": ["fallback-tag", "fallback-tag"]},
+    )
+    candidate = experiment(
+        "after",
+        {"case-snapshot": ["candidate-tag", "shared"]},
+        {"case-snapshot": ["ignored-candidate-tag"], "row-fallback": ["fallback-tag"]},
+    )
+
+    comparison = build_comparison(baseline, candidate)
+    samples = {sample["case_id"]: sample for sample in comparison["samples"]}
+    assert samples["case-snapshot"]["tags"] == ["case-tag", "shared", "candidate-tag"]
+    assert samples["row-fallback"]["tags"] == ["fallback-tag"]
+    assert {sample["case_id"] for sample in filter_comparison(
+        comparison, tags=["fallback-tag"],
+    )["samples"]} == {"row-fallback"}
+
+    with pytest.raises(ValueError, match="tags must not be blank"):
+        filter_comparison(comparison, tags=[""])
+    with pytest.raises(ValueError, match="tag_match"):
+        filter_comparison(comparison, tags=["case-tag"], tag_match="exact")
 
 
 def test_comparison_orders_regressions_first_and_case_ids_stably():

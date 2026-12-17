@@ -190,6 +190,7 @@ class EvaluationRunner:
             case_snapshots: list[dict[str, Any]] | None = None, model: str | None = None,
             baseline_id: str | None = None, baseline_name: str | None = None,
             dataset_id: str | None = None, provider_settings: dict[str, Any] | None = None,
+            rerun_source: dict[str, str] | None = None,
             persist: bool = True) -> dict[str, Any]:
         if not isinstance(variants, list) or not variants:
             raise ValueError("Add at least one prompt variant")
@@ -289,6 +290,8 @@ class EvaluationRunner:
             evaluation["baseline_name"] = baseline_name
         if dataset_id:
             evaluation["dataset_id"] = dataset_id
+        if rerun_source:
+            evaluation["rerun_source"] = rerun_source
         if persist:
             path = self.storage_dir / f"{evaluation['id']}.json"
             pending = path.with_suffix(".tmp")

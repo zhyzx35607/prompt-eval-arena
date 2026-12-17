@@ -1,5 +1,5 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { config: {}, cases: [], templates: [], evaluations: [], baselines: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), inspectTagFilter: new Set(), inspectTagMatch: 'any', variants: [], result: null, scorecard: null, scorecardDimension: '', scorecardRequest: 0, tagAggregation: null, tagAggregationRequest: 0, tagAggregationEvaluationId: '', tagAggregationBaselineId: '', tagAggregationModel: '', tagAggregationTag: '', promptComparison: null, promptComparisonRequest: 0, sideBySideRequest: 0, reviewNotesFilterRequest: 0, sampleReviewNoteKey: '', sampleReviewNoteRequest: 0, sampleReviewNote: null, casePromptTrial: { key: '', requestId: 0, draftKey: '', savingKey: '', loading: false, saving: false, trials: [], message: '' }, errorBuckets: null, costReport: null, reviewQueueVariants: [], reviewQueueSaving: false, promptRevision: { evaluationId: '', revisions: [], selectedCaseIds: new Set(), activeRevisionId: '', defaultRevisionId: '' }, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', datasetSource: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
+const state = { config: {}, cases: [], templates: [], evaluations: [], baselines: [], sweepEvaluations: [], conversationRuns: [], selected: new Set(), tagFilter: new Set(), inspectTagFilter: new Set(), inspectTagMatch: 'any', variants: [], result: null, scorecard: null, scorecardDimension: '', scorecardRequest: 0, tagAggregation: null, tagAggregationRequest: 0, tagAggregationEvaluationId: '', tagAggregationBaselineId: '', tagAggregationModel: '', tagAggregationTag: '', promptComparison: null, promptComparisonRequest: 0, sideBySideRequest: 0, reviewNotesFilterRequest: 0, sampleReviewNoteKey: '', sampleReviewNoteRequest: 0, sampleReviewNote: null, casePromptTrial: { key: '', requestId: 0, draftKey: '', savingKey: '', loading: false, saving: false, trials: [], message: '' }, errorBuckets: null, costReport: null, reviewQueueVariants: [], reviewQueueSaving: false, caseReruns: new Set(), promptRevision: { evaluationId: '', revisions: [], selectedCaseIds: new Set(), activeRevisionId: '', defaultRevisionId: '' }, sweepResult: null, sweepDraft: null, sweepPreview: null, sweepSelected: new Set(), sweepSort: { key: 'pass_rate', direction: 'desc' }, conversationResult: null, conversationDraft: null, editingCase: null, editorIsNew: false, datasetId: '', datasetSource: '', budgetData: { cases: [], evaluations: [] }, budgetRuns: new Set(), budgetTags: new Set() };
 const draftKey = 'prompt-arena-variants-v1';
 const conversationDraftKey = 'prompt-arena-conversation-variants-v1';
 const sweepDraftKey = 'prompt-arena-sweep-v1';
@@ -629,6 +629,7 @@ async function openEvaluation(evaluationId, caseId = '', variantName = '') {
       $('#inspect-case').value = caseId;
       renderAnswers();
       const params = new URLSearchParams({ evaluation: result.id, ...(variantName ? { variant_name: variantName } : {}), ...(dimension ? { dimension } : {}), ...(savedParams.get('baseline') ? { baseline: savedParams.get('baseline') } : {}), ...(savedParams.get('candidate') ? { candidate: savedParams.get('candidate') } : {}), case_id: caseId });
+      copyRerunSourceParams(params, savedParams);
       history.replaceState({}, '', `${location.pathname}${location.search}#${params}`);
     }
     if (state.activeBaseline && result.id !== baselineSourceEvaluationId(state.activeBaseline)) {
@@ -638,6 +639,13 @@ async function openEvaluation(evaluationId, caseId = '', variantName = '') {
   } catch (error) {
     showError(`无法打开已保存的评测：${error.message}`);
   }
+}
+
+function copyRerunSourceParams(target, source) {
+  ['source_evaluation_id', 'source_case_id', 'source_variant_name'].forEach((key) => {
+    const value = source.get(key);
+    if (value) target.set(key, value);
+  });
 }
 
 function renderBaselineList(selectedId = '') {
@@ -1274,7 +1282,9 @@ function updateCasePromptTrialControls() {
   const selectedVariant = state.casePromptTrial.eligibleVariants?.find((variant) => variant.name === sourceSelect.value);
   sourceSelect.disabled = !state.casePromptTrial.eligibleVariants?.length || state.casePromptTrial.saving;
   promptInput.disabled = !selectedVariant || state.casePromptTrial.saving;
-  $('#case-prompt-trial-run').disabled = !selectedVariant || state.casePromptTrial.loading || state.casePromptTrial.saving || !promptInput.value.trim();
+  const cannotRun = !selectedVariant || state.casePromptTrial.loading || state.casePromptTrial.saving || !promptInput.value.trim();
+  $('#case-prompt-trial-run').disabled = cannotRun;
+  $('#case-prompt-trial-rerun').disabled = cannotRun;
 }
 
 async function loadCasePromptTrialHistory(evaluationId, caseId, key) {
@@ -1375,6 +1385,40 @@ async function runCasePromptTrial() {
   } catch (error) {
     if (state.casePromptTrial.key !== key || state.result?.id !== evaluationId || $('#inspect-case').value !== caseId) return;
     state.casePromptTrial.message = `试跑失败：${error.message} 已保留编辑内容，可修改后重试。`;
+    setCasePromptTrialStatus(state.casePromptTrial.message, true);
+  } finally {
+    if (state.casePromptTrial.key === key) {
+      state.casePromptTrial.saving = false;
+      updateCasePromptTrialControls();
+    }
+  }
+}
+
+async function rerunCaseWithEditedPrompt() {
+  const evaluationId = state.result?.id;
+  const caseId = $('#inspect-case').value;
+  const variantName = $('#case-prompt-trial-source').value;
+  const prompt = $('#case-prompt-trial-prompt').value;
+  const key = `${evaluationId}\t${caseId}`;
+  const variant = state.casePromptTrial.eligibleVariants?.find((item) => item.name === variantName);
+  if (!evaluationId || !caseId || !variant || !prompt.trim()) return;
+  saveCasePromptTrialDraft(casePromptTrialDraftId(evaluationId, caseId, variantName), prompt);
+  state.casePromptTrial.saving = true;
+  state.casePromptTrial.message = '';
+  setCasePromptTrialStatus('正在使用新提示词创建独立评测…');
+  updateCasePromptTrialControls();
+  try {
+    const result = await api(`/api/evaluations/${encodeURIComponent(evaluationId)}/cases/${encodeURIComponent(caseId)}/rerun`, {
+      method: 'POST',
+      body: JSON.stringify({ variant_name: variantName, prompt }),
+    });
+    if (!result?.id || !Array.isArray(result.variants)) throw new Error('服务器未返回有效的评测结果');
+    renderResult(result, { evaluationId, caseId, variantName });
+    await loadExperimentScorecard(result.id, variantName);
+    setCaseRerunStatus(`案例「${caseId}」已使用新提示词创建独立评测，原评测保持不变。`);
+  } catch (error) {
+    if (state.casePromptTrial.key !== key || state.result?.id !== evaluationId || $('#inspect-case').value !== caseId) return;
+    state.casePromptTrial.message = `创建独立评测失败：${error.message} 已保留编辑内容，可修改后重试。`;
     setCasePromptTrialStatus(state.casePromptTrial.message, true);
   } finally {
     if (state.casePromptTrial.key === key) {
@@ -1863,9 +1907,11 @@ function renderAnswers() {
   $('#answer-grid').innerHTML = rowsByVariant.map(({ variant, row }) => {
     if (!row) return `<article class="answer-card"><div class="answer-head"><strong>${escapeHTML(variant.name)}</strong></div><p class="empty-inline">此案例没有评测结果。</p></article>`;
     const passed = rowPassed(row);
+    const multiturn = row.case?.case_type === 'multiturn';
+    const rerunPending = state.caseReruns.has(JSON.stringify([result.id, row.case_id, variant.name]));
     const checks = (row.checks || []).map((check) => `<div class="check-line ${check.passed ? 'pass' : 'fail'}"><span class="check-mark">${check.passed ? '✓' : '×'}</span><span>${escapeHTML(checkTypeLabel(check.type))}${check.detail ? `<span class="check-detail"> — ${escapeHTML(check.detail)}</span>` : ''}</span></div>`).join('');
     return `<article class="answer-card ${passed ? 'pass' : 'fail'}">
-      <div class="answer-head"><strong title="${escapeHTML(variant.name)}">${escapeHTML(variant.name)}</strong><div class="answer-actions"><span class="status-pill ${passed ? 'pass' : 'fail'}">${passed ? '✓ 通过' : '× 未通过'}</span><button class="add-case-button" type="button" data-variant="${escapeHTML(variant.name)}" data-case-id="${escapeHTML(row.case_id)}" ${row.error || !row.response ? 'disabled title="没有可保存的模型回答"' : ''}>＋ 加入数据集</button></div></div>
+      <div class="answer-head"><strong title="${escapeHTML(variant.name)}">${escapeHTML(variant.name)}</strong><div class="answer-actions"><span class="status-pill ${passed ? 'pass' : 'fail'}">${passed ? '✓ 通过' : '× 未通过'}</span><button class="case-rerun-button" type="button" data-variant="${escapeHTML(variant.name)}" data-case-id="${escapeHTML(row.case_id)}" ${passed ? 'disabled title="仅可重新运行未通过的案例"' : multiturn ? 'disabled title="多轮样例请在多轮评测工作区重新运行"' : rerunPending ? 'disabled aria-busy="true"' : ''}>${rerunPending ? '正在重跑…' : '重新运行原提示词'}</button><button class="add-case-button" type="button" data-variant="${escapeHTML(variant.name)}" data-case-id="${escapeHTML(row.case_id)}" ${row.error || !row.response ? 'disabled title="没有可保存的模型回答"' : ''}>＋ 加入数据集</button></div></div>
       <div class="answer-meta"><span>模型：${escapeHTML(row.model || variant.model || state.result.model || state.config.model || '已配置模型')}</span><span>${displayLatency(row.latency_ms)}</span></div>
       <pre class="response">${escapeHTML(row.response || row.error || '（空回答）')}</pre>
       <div class="checks">${checks}</div>
@@ -1877,12 +1923,53 @@ function renderAnswers() {
     const row = (state.result.variants || []).find((item) => item.name === variant)?.rows.find((item) => item.case_id === button.dataset.caseId);
     if (row) createCaseFromResult(variant, row);
   }));
+  $('#answer-grid').querySelectorAll('.case-rerun-button:not(:disabled)').forEach((button) => button.addEventListener('click', () => {
+    rerunFailedCase(result.id, button.dataset.caseId, button.dataset.variant, button);
+  }));
   $('#inspect-context').querySelectorAll('.case-image-open').forEach((button) => button.addEventListener('click', () => {
     const source = button.querySelector('img')?.src;
     if (!source) return;
     $('#image-viewer-content').src = source;
     $('#image-viewer').showModal();
   }));
+}
+
+function setCaseRerunStatus(message, tone = '') {
+  const status = $('#answer-rerun-status');
+  status.textContent = message;
+  status.hidden = !message;
+  if (tone) status.dataset.tone = tone;
+  else delete status.dataset.tone;
+}
+
+async function rerunFailedCase(evaluationId, caseId, variantName, button) {
+  const requestKey = JSON.stringify([evaluationId, caseId, variantName]);
+  if (state.caseReruns.has(requestKey)) return;
+  state.caseReruns.add(requestKey);
+  button.disabled = true;
+  button.setAttribute('aria-busy', 'true');
+  button.textContent = '正在重跑…';
+  setCaseRerunStatus(`正在使用「${variantName}」的原始提示词重新运行案例「${caseId}」…`);
+  try {
+    const result = await api(`/api/evaluations/${encodeURIComponent(evaluationId)}/cases/${encodeURIComponent(caseId)}/rerun`, {
+      method: 'POST',
+      body: JSON.stringify({ variant_name: variantName }),
+    });
+    if (!result?.id || !Array.isArray(result.variants)) throw new Error('服务器未返回有效的评测结果');
+    state.caseReruns.delete(requestKey);
+    const source = { evaluationId, caseId, variantName };
+    renderResult(result, source);
+    if ([...$('#inspect-case').options].some((option) => option.value === caseId)) {
+      $('#inspect-case').value = caseId;
+      renderAnswers();
+    }
+    await loadExperimentScorecard(result.id, variantName);
+    setCaseRerunStatus(`案例「${caseId}」重跑完成，已显示新评测结果。`);
+  } catch (error) {
+    state.caseReruns.delete(requestKey);
+    setCaseRerunStatus(`案例重跑失败：${error.message}`, 'error');
+    if (state.result?.id === evaluationId) renderAnswers();
+  }
 }
 
 function textOf(value) {
@@ -2315,7 +2402,7 @@ function inspectPromptComparisonCase(caseId) {
   $('#answer-grid').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-function renderResult(result) {
+function renderResult(result, rerunSource = null) {
   const savedParams = resultUrlParams(result.id);
   const isNewRevisionEvaluation = state.promptRevision.evaluationId !== result.id;
   if (state.result?.id !== result.id) {
@@ -2326,6 +2413,7 @@ function renderResult(result) {
   state.result = result;
   state.costReport = null;
   $('#cost-report-status').textContent = '';
+  setCaseRerunStatus('');
   renderCostReport(result.cost_report || null);
   loadCostReport(result.id, result.cost_report || null);
   if (isNewRevisionEvaluation) {
@@ -2403,11 +2491,38 @@ function renderResult(result) {
     const value = savedParams.get(key);
     if (value) hashParams.set(key, value);
   });
+  copyRerunSourceParams(hashParams, savedParams);
+  if (rerunSource) {
+    hashParams.set('source_evaluation_id', rerunSource.evaluationId);
+    hashParams.set('source_case_id', rerunSource.caseId);
+    hashParams.set('source_variant_name', rerunSource.variantName);
+    hashParams.set('variant_name', rerunSource.variantName);
+    hashParams.set('case_id', rerunSource.caseId);
+  }
   history.replaceState({}, '', `${location.pathname}${location.search}#${hashParams}`);
+  renderRerunSourceTrace(hashParams);
   $('#results-section').hidden = false;
   $('#empty-results').hidden = true;
   loadReviewNotesFilter(result.id);
   refreshBlindAction(result.id);
+}
+
+function renderRerunSourceTrace(params) {
+  const host = $('#rerun-source-trace');
+  const evaluationId = params.get('source_evaluation_id');
+  const caseId = params.get('source_case_id');
+  const variantName = params.get('source_variant_name');
+  if (!evaluationId || !caseId || !variantName) {
+    host.hidden = true;
+    host.replaceChildren();
+    return;
+  }
+  const sourceParams = new URLSearchParams({ evaluation: evaluationId, case_id: caseId, variant_name: variantName });
+  const link = document.createElement('a');
+  link.href = `${location.pathname}${location.search}#${sourceParams}`;
+  link.textContent = `返回原评测 · ${variantName} · ${caseId}`;
+  host.replaceChildren(document.createTextNode(`单案例重跑源自评测 ${evaluationId}。`), link);
+  host.hidden = false;
 }
 
 function costNumber(value) {
@@ -3558,6 +3673,7 @@ $('#case-prompt-trial-prompt').addEventListener('input', () => {
   updateCasePromptTrialControls();
 });
 $('#case-prompt-trial-run').addEventListener('click', runCasePromptTrial);
+$('#case-prompt-trial-rerun').addEventListener('click', rerunCaseWithEditedPrompt);
 $('#prompt-baseline').addEventListener('change', (event) => {
   keepPromptComparisonPairDistinct(event.currentTarget);
   loadPromptComparison();

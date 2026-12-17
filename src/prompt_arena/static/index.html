@@ -399,8 +399,10 @@
             <p class="review-queue-entry-status" id="review-queue-status" role="status" aria-live="polite">选择两个不同的回答版本后加入复核。</p>
           </section>
           <div id="manual-review-conclusion"></div>
+          <p class="source-link rerun-source-trace" id="rerun-source-trace" hidden></p>
           <div class="inspect-context" id="inspect-context"></div>
           <div id="inspect-review-note"></div>
+          <p class="answer-rerun-status" id="answer-rerun-status" role="status" aria-live="polite" hidden></p>
           <div class="answer-grid" id="answer-grid"></div>
           <section class="case-prompt-trial" id="case-prompt-trial" aria-labelledby="case-prompt-trial-title" hidden>
             <div class="case-prompt-trial-heading">
@@ -416,6 +418,7 @@
             <div class="case-prompt-trial-actions">
               <p id="case-prompt-trial-status" role="status" aria-live="polite">选择失败的单轮案例后可开始试跑。</p>
               <button class="primary-button" id="case-prompt-trial-run" type="button" disabled>试跑当前案例</button>
+              <button class="primary-button" id="case-prompt-trial-rerun" type="button" disabled>用新提示词创建独立评测</button>
             </div>
             <div class="case-prompt-trial-history" id="case-prompt-trial-history" aria-live="polite"></div>
           </section>

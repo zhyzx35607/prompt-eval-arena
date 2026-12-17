@@ -557,6 +557,16 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
             return None
         return unquote(parts[0]), unquote(parts[1])
 
+    def parse_failed_case_rerun_path(raw_path: str) -> tuple[str, str] | None:
+        prefix = "/api/evaluations/"
+        suffix = "/rerun"
+        if not raw_path.startswith(prefix) or not raw_path.endswith(suffix):
+            return None
+        parts = raw_path.removeprefix(prefix).removesuffix(suffix).strip("/").split("/cases/")
+        if len(parts) != 2 or not parts[0] or not parts[1] or "/" in parts[1]:
+            return None
+        return unquote(parts[0]), unquote(parts[1])
+
     def side_by_side_summaries(evaluation: dict[str, Any]) -> list[dict[str, Any]]:
         variants = [
             item for item in evaluation.get("variants", [])
@@ -1827,6 +1837,85 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
             parsed = urlparse(self.path)
             path = unquote(parsed.path)
             raw_path = parsed.path
+            failed_case_rerun_route = parse_failed_case_rerun_path(raw_path)
+            if failed_case_rerun_route is not None:
+                evaluation_id, case_id = failed_case_rerun_route
+                evaluation = runner.get_evaluation(evaluation_id)
+                if evaluation is None:
+                    self._json(404, {"error": "找不到这份评测结果"})
+                    return
+                try:
+                    payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                    if not isinstance(payload, dict):
+                        raise ValueError("重跑请求必须是 JSON 对象")
+                    variant_name = payload.get("variant_name")
+                    if not isinstance(variant_name, str) or not variant_name.strip():
+                        raise ValueError("请选择原评测中的提示词版本")
+                    source = next(
+                        (item for item in evaluation.get("variants", [])
+                         if isinstance(item, dict) and item.get("name") == variant_name),
+                        None,
+                    )
+                    if source is None:
+                        raise ValueError("找不到原提示词版本")
+                    source_row = next(
+                        (row for row in source.get("rows", [])
+                         if isinstance(row, dict) and row.get("case_id") == case_id),
+                        None,
+                    )
+                    if source_row is None:
+                        self._json(404, {"error": "原评测中找不到这道样例"})
+                        return
+                    if source_row.get("passed") is not False:
+                        raise ValueError("只能重新评测未通过的样例")
+                    case = source_row.get("case")
+                    if not isinstance(case, dict) or case.get("id") != case_id:
+                        raise ValueError("原评测未保存完整样例快照，无法安全重跑")
+                    if not isinstance(source.get("template"), str) or not source["template"].strip():
+                        raise ValueError("原评测未保存提示词模板，无法安全重跑")
+                    if case.get("case_type") == "multiturn":
+                        raise ValueError("多轮对话样例必须在多轮评测工作区重跑")
+                    prompt = payload.get("prompt", source["template"])
+                    if not isinstance(prompt, str) or not prompt.strip():
+                        raise ValueError("新提示词不能为空")
+
+                    evaluation_settings = evaluation.get("generation_settings")
+                    if not isinstance(evaluation_settings, dict):
+                        evaluation_settings = {}
+                    source_settings = source.get("generation_settings")
+                    if not isinstance(source_settings, dict):
+                        source_settings = {}
+                    provider_settings = {
+                        key: value
+                        for key, value in {
+                            "type": source_settings.get("provider", evaluation.get("provider")),
+                            "model": source_settings.get("model", source.get("model", evaluation.get("model"))),
+                            "temperature": source_settings.get(
+                                "temperature",
+                                evaluation_settings.get("temperature", evaluation.get("temperature", 0)),
+                            ),
+                        }.items()
+                        if value is not None
+                    }
+                    result = runner.run(
+                        [{"name": source["name"], "template": prompt}],
+                        case_snapshots=[case],
+                        provider_settings=provider_settings,
+                        rerun_source={
+                            "evaluation_id": evaluation_id,
+                            "variant_name": source["name"],
+                            "case_id": case_id,
+                        },
+                    )
+                    result["side_by_side_reviews"] = side_by_side_summaries(result)
+                    self._json(201, result)
+                except json.JSONDecodeError:
+                    self._json(400, {"error": "JSON 格式有误，请检查请求内容"})
+                except (ValueError, KeyError, TypeError) as error:
+                    self._json(400, {"error": str(error)})
+                except OSError:
+                    self._json(500, {"error": "单样例重跑结果保存失败，请重试"})
+                return
             prompt_trial_route = parse_prompt_trial_path(raw_path)
             if prompt_trial_route is not None:
                 evaluation_id, case_id = prompt_trial_route

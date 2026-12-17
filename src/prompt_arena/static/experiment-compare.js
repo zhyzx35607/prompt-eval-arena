@@ -210,8 +210,8 @@ function renderTagFilter() {
 
 function renderSample(sample) {
   const isNotComparable = incomparable(sample);
-  const status = isNotComparable ? "不可比较" : sample.status;
-  const tone = isNotComparable ? "incomparable" : status === "退化" ? "regression" : status === "改进" ? "improvement" : "unchanged";
+  const status = isNotComparable ? "不可比较" : ({ 退化: "退步", 无变化: "持平" }[sample.status] || sample.status);
+  const tone = isNotComparable ? "incomparable" : sample.status === "退化" ? "regression" : sample.status === "改进" ? "improvement" : "unchanged";
   const card = node("article", `comparison-case is-${tone}`);
   card.dataset.caseId = sample.case_id;
   const header = node("header", "case-header");
@@ -283,17 +283,30 @@ async function compare() {
     const result = await api(`/api/experiment-compare?${params}`);
     state.comparison = result;
     const summary = result.summary;
-    $("#comparison-meta").textContent = `${result.baseline.variant} → ${result.candidate.variant} · ${result.dataset_id || "按共同样本对齐"} · 平均评分变化 ${delta(summary.average_score_delta)}`;
+    const runScoreAvailable = summary.run_score_status === "available";
+    const runScoreDelta = runScoreAvailable ? delta(summary.run_score_delta) : "暂不可用";
+    const runScoreMessage = summary.run_score_message || (runScoreAvailable
+      ? "基于整次运行总分；与仅统计共同样本的平均分不同。"
+      : "缺少可比较的整次运行总分数据。"
+    );
+    $("#comparison-meta").textContent = `${result.baseline.variant} → ${result.candidate.variant} · ${result.dataset_id || "按共同样本对齐"} · 运行总分变化 ${runScoreDelta} · 共同样本平均评分变化 ${delta(summary.average_score_delta)}`;
     renderComparisonNotices(result, summary);
     $("#comparison-summary").replaceChildren(
       metric("对齐样本", summary.matched_cases, `新增 ${summary.added_cases} · 移除 ${summary.removed_cases}`),
+      metric("基线运行总分", average(summary.baseline_run_score), "整次运行总分，不限于共同样本"),
+      metric("候选运行总分", average(summary.candidate_run_score), "整次运行总分，不限于共同样本"),
+      metric("运行总分变化", runScoreDelta, `${runScoreAvailable ? "可用" : "不可用"} · ${runScoreMessage}`,
+        runScoreAvailable && summary.run_score_delta != null
+          ? summary.run_score_delta > 0 ? "delta positive" : summary.run_score_delta < 0 ? "delta negative" : ""
+          : ""),
       metric("基线平均评分", average(summary.shared_baseline_average_score), "仅统计可比较的共同样本"),
       metric("候选平均评分", average(summary.shared_candidate_average_score), "仅统计可比较的共同样本"),
       metric("平均评分变化", delta(summary.average_score_delta), summary.average_score_delta_message,
         summary.average_score_delta == null ? "" : summary.average_score_delta > 0 ? "delta positive" : summary.average_score_delta < 0 ? "delta negative" : ""),
       metric("可比较评分样本", summary.comparable_score_cases, `共同样本 ${summary.matched_cases} 条`),
       metric("改进", summary.improved_cases, "候选评分或通过状态提升", "delta positive"),
-      metric("退化", summary.regressed_cases, `其中新增失败 ${summary.new_failures} 条`, "delta negative"),
+      metric("退步", summary.regressed_cases, `其中新增失败 ${summary.new_failures} 条`, "delta negative"),
+      metric("持平", summary.unchanged_cases ?? result.samples.filter((sample) => sample.status === "无变化").length, "评分或通过状态未变化"),
       metric("不可比较", summary.incomparable_cases ?? result.samples.filter(incomparable).length, "评分依据缺失或不一致"),
       metric("评分变化", summary.score_changes, "共同样本的评分变化"),
       metric("失败类别变化", summary.failure_category_changes, "两侧失败分类不同"),

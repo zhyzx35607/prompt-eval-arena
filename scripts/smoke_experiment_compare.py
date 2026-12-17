@@ -175,7 +175,10 @@ def main() -> None:
                 for index, sample in enumerate(comparison["samples"]):
                     card = cases.nth(index)
                     assert card.get_attribute("data-case-id") == sample["case_id"]
-                    expect(card.locator(".comparison-summary")).to_contain_text(sample["status"])
+                    visible_status = {"退化": "退步", "无变化": "持平"}.get(
+                        sample["status"], sample["status"]
+                    )
+                    expect(card.locator(".comparison-summary")).to_contain_text(visible_status)
                     for side_index, side_name in enumerate(("baseline", "candidate")):
                         side = sample[side_name]
                         expected_answer = (side["response"] or "（无回答内容）") if side else "此实验未运行该样本"

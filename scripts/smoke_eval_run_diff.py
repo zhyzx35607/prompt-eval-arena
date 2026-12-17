@@ -35,8 +35,13 @@ def free_port() -> int:
 
 
 def fixture_response(prompt: str) -> str:
-    if "CASE: shared-answer" in prompt:
-        result = "candidate" if "Fixture mode: candidate" in prompt else "baseline"
+    is_candidate = "Fixture mode: candidate" in prompt
+    if "CASE: improved-score" in prompt:
+        result = "good approved" if is_candidate else "good"
+    elif "CASE: regressed-score" in prompt:
+        result = "wrong" if is_candidate else "good approved"
+    elif "CASE: unchanged-score" in prompt:
+        result = "steady"
     elif "CASE: baseline-only" in prompt:
         result = "baseline-only"
     elif "CASE: candidate-only" in prompt:
@@ -162,8 +167,10 @@ def run_comparison(environment: dict[str, str], config_path: Path, baseline: dic
         raise AssertionError(f"CLI Markdown 导出状态异常：{markdown_status}")
     markdown_report = markdown_path.read_text(encoding="utf-8")
     required_markdown = (
-        "shared-answer", "共同样本", "改进", "baseline-only", "候选缺失", "移除样本",
-        "candidate-only", "候选新增", "新增样本", "评分变化", "+50",
+        "共同样本", "改进", "退化", "无变化", "baseline-only", "候选缺失", "移除样本",
+        "candidate-only", "候选新增", "新增样本", "全量运行总分", "基线运行总分 75",
+        "候选运行总分 62.5", "总分变化 -12.5", "评分变化", "+50", "-100",
+        "improved-score", "regressed-score", "unchanged-score",
     )
     missing_markdown = [fragment for fragment in required_markdown if fragment not in markdown_report]
     if missing_markdown:
@@ -205,8 +212,12 @@ def main(homepage_entry: bool = False) -> None:
     log_path = output / "server.log"
     config_path = output / "config.json"
     case_definitions = [
-        {"id": "shared-answer", "input": {"text": "CASE: shared-answer"},
-         "checks": [{"type": "contains", "expected": "candidate"}, {"type": "json_parse"}]},
+        {"id": "improved-score", "input": {"text": "CASE: improved-score"},
+         "checks": [{"type": "contains", "expected": "good"}, {"type": "contains", "expected": "approved"}]},
+        {"id": "regressed-score", "input": {"text": "CASE: regressed-score"},
+         "checks": [{"type": "contains", "expected": "good"}, {"type": "contains", "expected": "approved"}]},
+        {"id": "unchanged-score", "input": {"text": "CASE: unchanged-score"},
+         "checks": [{"type": "contains", "expected": "steady"}, {"type": "contains", "expected": "bonus"}]},
         {"id": "baseline-only", "input": {"text": "CASE: baseline-only"},
          "checks": [{"type": "contains", "expected": "baseline-only"}]},
         {"id": "candidate-only", "input": {"text": "CASE: candidate-only"},
@@ -240,25 +251,36 @@ def main(homepage_entry: bool = False) -> None:
     summary = {}
     try:
         baseline_run = run_evaluation(environment, config_path, "Baseline",
-                                      ["shared-answer", "baseline-only"], args.timeout)
+                                      ["improved-score", "regressed-score", "unchanged-score", "baseline-only"],
+                                      args.timeout)
         candidate_run = run_evaluation(environment, config_path, "Candidate",
-                                       ["shared-answer", "candidate-only"], args.timeout)
+                                       ["improved-score", "regressed-score", "unchanged-score", "candidate-only"],
+                                       args.timeout)
         evaluation_paths = [storage / f"{run['evaluation_id']}.json" for run in (baseline_run, candidate_run)]
         evaluations = [json.loads(path.read_text(encoding="utf-8")) for path in evaluation_paths]
         source_hashes = [hashlib.sha256(path.read_bytes()).hexdigest() for path in evaluation_paths]
         assert all(not run["provider_errors"] for run in (baseline_run, candidate_run))
         assert [evaluation["selected_case_ids"] for evaluation in evaluations] == [
-            ["shared-answer", "baseline-only"], ["shared-answer", "candidate-only"]
+            ["improved-score", "regressed-score", "unchanged-score", "baseline-only"],
+            ["improved-score", "regressed-score", "unchanged-score", "candidate-only"],
         ]
 
         baseline_rows = {row["case_id"]: row for row in evaluations[0]["variants"][0]["rows"]}
         candidate_rows = {row["case_id"]: row for row in evaluations[1]["variants"][0]["rows"]}
-        shared_baseline = baseline_rows["shared-answer"]
-        shared_candidate = candidate_rows["shared-answer"]
-        assert shared_baseline["response"] == '{"result": "baseline"}'
-        assert shared_candidate["response"] == '{"result": "candidate"}'
-        assert [check["passed"] for check in shared_baseline["checks"]] == [False, True]
-        assert [check["passed"] for check in shared_candidate["checks"]] == [True, True]
+        improved_baseline = baseline_rows["improved-score"]
+        improved_candidate = candidate_rows["improved-score"]
+        regressed_baseline = baseline_rows["regressed-score"]
+        regressed_candidate = candidate_rows["regressed-score"]
+        unchanged_baseline = baseline_rows["unchanged-score"]
+        unchanged_candidate = candidate_rows["unchanged-score"]
+        assert improved_baseline["response"] == '{"result": "good"}'
+        assert improved_candidate["response"] == '{"result": "good approved"}'
+        assert [check["passed"] for check in improved_baseline["checks"]] == [True, False]
+        assert [check["passed"] for check in improved_candidate["checks"]] == [True, True]
+        assert [check["passed"] for check in regressed_baseline["checks"]] == [True, True]
+        assert [check["passed"] for check in regressed_candidate["checks"]] == [False, False]
+        assert [check["passed"] for check in unchanged_baseline["checks"]] == [True, False]
+        assert [check["passed"] for check in unchanged_candidate["checks"]] == [True, False]
         assert baseline_rows["baseline-only"]["passed"] is True
         assert candidate_rows["candidate-only"]["passed"] is True
 
@@ -267,9 +289,15 @@ def main(homepage_entry: bool = False) -> None:
 
         variant_names = [evaluation["variants"][0]["name"] for evaluation in evaluations]
         comparison = build_comparison(evaluations[0], evaluations[1], *variant_names)
-        assert [(sample["case_id"], sample["status"]) for sample in comparison["samples"]] == [
-            ("shared-answer", "改进"), ("baseline-only", "移除样本"), ("candidate-only", "新增样本")
-        ]
+        sample_statuses = {sample["case_id"]: sample["status"] for sample in comparison["samples"]}
+        assert sample_statuses == {
+            "improved-score": "改进", "regressed-score": "退化", "unchanged-score": "无变化",
+            "baseline-only": "移除样本", "candidate-only": "新增样本",
+        }
+        assert comparison["summary"]["baseline_run_score"] == 75.0
+        assert comparison["summary"]["candidate_run_score"] == 62.5
+        assert comparison["summary"]["run_score_delta"] == -12.5
+        assert comparison["summary"]["unchanged_cases"] == 1
         cli_comparison, cli_csv_rows, _cli_markdown_report = run_comparison(
             environment, config_path, baseline_run, candidate_run,
             *variant_names, output, args.timeout,
@@ -278,19 +306,29 @@ def main(homepage_entry: bool = False) -> None:
         assert cli_comparison["baseline"]["id"] == evaluations[0]["id"]
         assert cli_comparison["candidate"]["id"] == evaluations[1]["id"]
         assert cli_comparison["summary"]["improved_cases"] == 1
-        assert [(sample["case_id"], sample["status"]) for sample in cli_comparison["samples"]] == [
-            ("shared-answer", "改进"), ("baseline-only", "移除样本"), ("candidate-only", "新增样本")
-        ]
+        assert cli_comparison["summary"]["regressed_cases"] == 1
+        assert cli_comparison["summary"]["unchanged_cases"] == 1
+        assert cli_comparison["summary"]["baseline_run_score"] == 75.0
+        assert cli_comparison["summary"]["candidate_run_score"] == 62.5
+        assert cli_comparison["summary"]["run_score_delta"] == -12.5
+        assert {sample["case_id"]: sample["status"] for sample in cli_comparison["samples"]} == sample_statuses
         assert [row["样本编号"] for row in cli_csv_rows] == [
-            "shared-answer", "baseline-only", "candidate-only"
+            sample["case_id"] for sample in cli_comparison["samples"]
         ]
         csv_by_case = {row["样本编号"]: row for row in cli_csv_rows}
-        assert csv_by_case["shared-answer"]["变化"] == "改进"
-        assert csv_by_case["shared-answer"]["基线评分"] == "50.0"
-        assert csv_by_case["shared-answer"]["候选评分"] == "100.0"
-        assert csv_by_case["shared-answer"]["评分变化"] == "50.0"
-        assert csv_by_case["shared-answer"]["基线回答"] == shared_baseline["response"]
-        assert csv_by_case["shared-answer"]["候选回答"] == shared_candidate["response"]
+        assert csv_by_case["improved-score"]["变化"] == "改进"
+        assert csv_by_case["improved-score"]["基线评分"] == "50.0"
+        assert csv_by_case["improved-score"]["候选评分"] == "100.0"
+        assert csv_by_case["improved-score"]["评分变化"] == "50.0"
+        assert csv_by_case["regressed-score"]["变化"] == "退化"
+        assert csv_by_case["regressed-score"]["基线评分"] == "100.0"
+        assert csv_by_case["regressed-score"]["候选评分"] == "0.0"
+        assert csv_by_case["regressed-score"]["评分变化"] == "-100.0"
+        assert csv_by_case["unchanged-score"]["变化"] == "无变化"
+        assert csv_by_case["unchanged-score"]["基线评分"] == "50.0"
+        assert csv_by_case["unchanged-score"]["候选评分"] == "50.0"
+        assert csv_by_case["improved-score"]["基线回答"] == improved_baseline["response"]
+        assert csv_by_case["improved-score"]["候选回答"] == improved_candidate["response"]
         assert csv_by_case["baseline-only"]["变化"] == "移除样本"
         assert csv_by_case["candidate-only"]["变化"] == "新增样本"
 
@@ -315,7 +353,7 @@ def main(homepage_entry: bool = False) -> None:
                     page.goto(base_url + "/", wait_until="networkidle")
                     evaluation_picker = page.locator("#saved-evaluation")
                     for evaluation, variant_name, expected_score in zip(
-                        evaluations, variant_names, (75.0, 100.0)
+                        evaluations, variant_names, (75.0, 62.5)
                     ):
                         evaluation_picker.select_option(evaluation["id"])
                         page.locator("#load-evaluation").click()
@@ -357,34 +395,52 @@ def main(homepage_entry: bool = False) -> None:
                     expect(page.locator("#comparison-result")).to_be_visible()
                     expect(page.locator("#baseline-evaluation")).to_have_value(evaluations[0]["id"])
                     expect(page.locator("#candidate-evaluation")).to_have_value(evaluations[1]["id"])
-                    expect(page.locator("#comparison-meta")).to_contain_text("平均评分变化 +50.0 分")
+                    expect(page.locator("#comparison-meta")).to_contain_text("运行总分变化 -12.5 分")
+                    expect(page.locator("#comparison-meta")).to_contain_text("共同样本平均评分变化 -16.7 分")
                     metrics = page.locator("#comparison-summary .metric")
-                    expect(metrics).to_have_count(11)
-                    expect(metrics.nth(0)).to_contain_text("对齐样本")
-                    expect(metrics.nth(0).locator(".metric-value")).to_have_text("1")
-                    expect(metrics.nth(0)).to_contain_text("新增 1 · 移除 1")
-                    expect(metrics.nth(1)).to_contain_text("基线平均评分")
-                    expect(metrics.nth(1).locator(".metric-value")).to_have_text("50.0 分")
-                    expect(metrics.nth(2)).to_contain_text("候选平均评分")
-                    expect(metrics.nth(2).locator(".metric-value")).to_have_text("100.0 分")
-                    expect(metrics.nth(3)).to_contain_text("平均评分变化")
-                    expect(metrics.nth(3).locator(".metric-value")).to_have_text("+50.0 分")
-                    expect(metrics.nth(4)).to_contain_text("可比较评分样本")
-                    expect(metrics.nth(4).locator(".metric-value")).to_have_text("1")
-                    expect(page.locator("#comparison-notices")).to_contain_text("按 1 个同评分口径样本计算")
-                    expect(metrics.nth(5).locator(".metric-value")).to_have_text("1")
-                    cards = page.locator("#comparison-cases .comparison-case")
-                    expect(cards).to_have_count(3)
+                    expect(metrics).to_have_count(15)
 
-                    shared = page.locator('.comparison-case[data-case-id="shared-answer"]')
-                    expect(shared.locator(".comparison-summary")).to_contain_text("改进")
-                    expect(shared.locator(".score-value").nth(0)).to_have_text("50.0 分")
-                    expect(shared.locator(".score-value").nth(1)).to_have_text("100.0 分")
-                    assert shared.locator(".answer-text").nth(0).text_content() == shared_baseline["response"]
-                    assert shared.locator(".answer-text").nth(1).text_content() == shared_candidate["response"]
-                    expect(shared.locator(".answer-column").nth(0).locator(".checks .fail")).to_have_count(1)
-                    expect(shared.locator(".answer-column").nth(0).locator(".checks .pass")).to_have_count(1)
-                    expect(shared.locator(".answer-column").nth(1).locator(".checks .pass")).to_have_count(2)
+                    def expect_metric(label: str, value: str) -> None:
+                        card = metrics.filter(has=page.get_by_text(label, exact=True))
+                        expect(card).to_have_count(1)
+                        expect(card.locator(".metric-value")).to_have_text(value)
+
+                    expect_metric("对齐样本", "3")
+                    expect(metrics.filter(has=page.get_by_text("对齐样本", exact=True))).to_contain_text(
+                        "新增 1 · 移除 1"
+                    )
+                    expect_metric("基线运行总分", "75.0 分")
+                    expect_metric("候选运行总分", "62.5 分")
+                    expect_metric("运行总分变化", "-12.5 分")
+                    expect_metric("基线平均评分", "66.7 分")
+                    expect_metric("候选平均评分", "50.0 分")
+                    expect_metric("平均评分变化", "-16.7 分")
+                    expect_metric("可比较评分样本", "3")
+                    expect_metric("改进", "1")
+                    expect_metric("退步", "1")
+                    expect_metric("持平", "1")
+                    expect(page.locator("#comparison-notices")).to_contain_text("按 3 个同评分口径样本计算")
+                    cards = page.locator("#comparison-cases .comparison-case")
+                    expect(cards).to_have_count(5)
+
+                    improved = page.locator('.comparison-case[data-case-id="improved-score"]')
+                    expect(improved.locator(".comparison-summary")).to_contain_text("改进")
+                    expect(improved.locator(".score-value").nth(0)).to_have_text("50.0 分")
+                    expect(improved.locator(".score-value").nth(1)).to_have_text("100.0 分")
+                    assert improved.locator(".answer-text").nth(0).text_content() == improved_baseline["response"]
+                    assert improved.locator(".answer-text").nth(1).text_content() == improved_candidate["response"]
+                    expect(improved.locator(".answer-column").nth(0).locator(".checks .pass")).to_have_count(1)
+                    expect(improved.locator(".answer-column").nth(0).locator(".checks .fail")).to_have_count(1)
+                    expect(improved.locator(".answer-column").nth(1).locator(".checks .pass")).to_have_count(2)
+
+                    regressed = page.locator('.comparison-case[data-case-id="regressed-score"]')
+                    expect(regressed.locator(".comparison-summary")).to_contain_text("退步")
+                    expect(regressed.locator(".score-value").nth(0)).to_have_text("100.0 分")
+                    expect(regressed.locator(".score-value").nth(1)).to_have_text("0.0 分")
+                    unchanged = page.locator('.comparison-case[data-case-id="unchanged-score"]')
+                    expect(unchanged.locator(".comparison-summary")).to_contain_text("持平")
+                    expect(unchanged.locator(".score-value").nth(0)).to_have_text("50.0 分")
+                    expect(unchanged.locator(".score-value").nth(1)).to_have_text("50.0 分")
 
                     removed = page.locator('.comparison-case[data-case-id="baseline-only"]')
                     expect(removed.locator(".comparison-summary")).to_contain_text("移除样本")
@@ -412,7 +468,7 @@ def main(homepage_entry: bool = False) -> None:
                         "saved_evaluation_scorecards": "API 与页面总分均已验证",
                         "homepage_evaluation_picker_and_comparison": "已验证" if homepage_entry else "未运行",
                         "comparison_metrics": "已验证",
-                        "shared_sample_answer_score_and_checks": "已验证",
+                        "shared_sample_improved_regressed_unchanged_scores_and_checks": "已验证",
                         "one_sided_sample_states": "已验证",
                         "browser_errors_or_http_5xx": page_errors,
                     }

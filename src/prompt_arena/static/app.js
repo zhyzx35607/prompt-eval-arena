@@ -1218,6 +1218,14 @@ function rowPassed(row) {
   return Array.isArray(row.checks) && row.checks.length > 0 && row.checks.every((check) => check.passed);
 }
 
+function rowScorePercentage(row) {
+  const scoredChecks = Array.isArray(row?.checks)
+    ? row.checks.filter((check) => typeof check?.passed === 'boolean')
+    : [];
+  if (!scoredChecks.length) return null;
+  return scoredChecks.filter((check) => check.passed).length / scoredChecks.length * 100;
+}
+
 function findCase(caseId) {
   return state.cases.find((item) => item.id === caseId);
 }
@@ -1907,12 +1915,13 @@ function renderAnswers() {
   $('#answer-grid').innerHTML = rowsByVariant.map(({ variant, row }) => {
     if (!row) return `<article class="answer-card"><div class="answer-head"><strong>${escapeHTML(variant.name)}</strong></div><p class="empty-inline">此案例没有评测结果。</p></article>`;
     const passed = rowPassed(row);
+    const score = rowScorePercentage(row);
     const multiturn = row.case?.case_type === 'multiturn';
     const rerunPending = state.caseReruns.has(JSON.stringify([result.id, row.case_id, variant.name]));
     const checks = (row.checks || []).map((check) => `<div class="check-line ${check.passed ? 'pass' : 'fail'}"><span class="check-mark">${check.passed ? '✓' : '×'}</span><span>${escapeHTML(checkTypeLabel(check.type))}${check.detail ? `<span class="check-detail"> — ${escapeHTML(check.detail)}</span>` : ''}</span></div>`).join('');
     return `<article class="answer-card ${passed ? 'pass' : 'fail'}">
       <div class="answer-head"><strong title="${escapeHTML(variant.name)}">${escapeHTML(variant.name)}</strong><div class="answer-actions"><span class="status-pill ${passed ? 'pass' : 'fail'}">${passed ? '✓ 通过' : '× 未通过'}</span><button class="case-rerun-button" type="button" data-variant="${escapeHTML(variant.name)}" data-case-id="${escapeHTML(row.case_id)}" ${passed ? 'disabled title="仅可重新运行未通过的案例"' : multiturn ? 'disabled title="多轮样例请在多轮评测工作区重新运行"' : rerunPending ? 'disabled aria-busy="true"' : ''}>${rerunPending ? '正在重跑…' : '重新运行原提示词'}</button><button class="add-case-button" type="button" data-variant="${escapeHTML(variant.name)}" data-case-id="${escapeHTML(row.case_id)}" ${row.error || !row.response ? 'disabled title="没有可保存的模型回答"' : ''}>＋ 加入数据集</button></div></div>
-      <div class="answer-meta"><span>模型：${escapeHTML(row.model || variant.model || state.result.model || state.config.model || '已配置模型')}</span><span>${displayLatency(row.latency_ms)}</span></div>
+      <div class="answer-meta"><span>模型：${escapeHTML(row.model || variant.model || state.result.model || state.config.model || '已配置模型')}</span><span>得分：${score === null ? '未评分' : `${score.toFixed(1)} / 100`}</span><span>${displayLatency(row.latency_ms)}</span></div>
       <pre class="response">${escapeHTML(row.response || row.error || '（空回答）')}</pre>
       <div class="checks">${checks}</div>
       ${row.prompt !== undefined ? `<details class="case-context"><summary>实际发送的提示词</summary><pre class="response">${escapeHTML(row.prompt)}</pre></details>` : ''}
@@ -2134,6 +2143,14 @@ function renderInspectCases() {
   const result = state.result;
   if (!result) return;
   const selected = $('#inspect-case').value;
+  const minimumScoreValue = $('#inspect-score-min').value;
+  const maximumScoreValue = $('#inspect-score-max').value;
+  const minimumScore = minimumScoreValue === '' ? null : Number(minimumScoreValue);
+  const maximumScore = maximumScoreValue === '' ? null : Number(maximumScoreValue);
+  const scoreRangeValid = (minimumScore === null || (Number.isFinite(minimumScore) && minimumScore >= 0 && minimumScore <= 100))
+    && (maximumScore === null || (Number.isFinite(maximumScore) && maximumScore >= 0 && maximumScore <= 100))
+    && (minimumScore === null || maximumScore === null || minimumScore <= maximumScore);
+  const hasScoreFilter = minimumScore !== null || maximumScore !== null;
   const caseIds = [];
   for (const variant of result.variants || []) {
     for (const row of variant.rows || []) if (!caseIds.includes(row.case_id)) caseIds.push(row.case_id);
@@ -2142,13 +2159,26 @@ function renderInspectCases() {
   const options = caseIds.map((id) => {
     const rows = (result.variants || []).map((variant) => (variant.rows || []).find((row) => row.case_id === id));
     const passed = rows.every((row) => row && rowPassed(row));
+    const scores = rows.map((row) => row ? rowScorePercentage(row) : null);
+    const matchesScore = !hasScoreFilter || (scoreRangeValid && scores.some((score) => score !== null
+      && (minimumScore === null || score >= minimumScore)
+      && (maximumScore === null || score <= maximumScore)));
     const tags = resultCaseTags(result, id);
     const matchesTags = !state.inspectTagFilter.size || (state.inspectTagMatch === 'all'
       ? [...state.inspectTagFilter].every((tag) => tags.includes(tag))
       : [...state.inspectTagFilter].some((tag) => tags.includes(tag)));
-    return { id, item: findCase(id), passed, matchesTags };
-  }).filter(({ passed, matchesTags }) => (!$('#inspect-failures').checked || !passed) && matchesTags);
-  $('#inspect-tag-filter-status').textContent = `显示 ${options.length} / ${caseIds.length} 个案例${state.inspectTagFilter.size ? ` · ${state.inspectTagFilter.size} 个标签（${state.inspectTagMatch === 'all' ? '全部' : '任一'}）` : ''}`;
+    return { id, item: findCase(id), passed, matchesTags, matchesScore };
+  }).filter(({ passed, matchesTags, matchesScore }) => (!$('#inspect-failures').checked || !passed) && matchesTags && matchesScore);
+  const scoreBounds = [
+    minimumScore === null ? '' : `≥${minimumScore}`,
+    maximumScore === null ? '' : `≤${maximumScore}`,
+  ].filter(Boolean).join(' ');
+  const scoreFilterStatus = !scoreRangeValid
+    ? ' · 得分范围无效（需满足 0–100 且最低分不高于最高分）'
+    : hasScoreFilter
+      ? ` · 得分 ${scoreBounds}（任一版本）`
+      : '';
+  $('#inspect-tag-filter-status').textContent = `显示 ${options.length} / ${caseIds.length} 个案例${scoreFilterStatus}${state.inspectTagFilter.size ? ` · ${state.inspectTagFilter.size} 个标签（${state.inspectTagMatch === 'all' ? '全部' : '任一'}）` : ''}`;
   updateEvaluationExportLinks();
   $('#inspect-case').innerHTML = options.map(({ id, item, passed }) => `<option value="${escapeHTML(id)}">${passed ? '✓' : '×'} ${escapeHTML(item ? caseLabel(item) : id)}</option>`).join('');
   if (options.some(({ id }) => id === selected)) $('#inspect-case').value = selected;
@@ -3646,6 +3676,8 @@ $('#blind-comparison').addEventListener('change', () => {
 $('#blind-results-criterion').addEventListener('change', () => renderBlindResults(state.blindSession));
 $('#inspect-failures').addEventListener('change', renderInspectCases);
 $('#inspect-case').addEventListener('change', renderAnswers);
+$('#inspect-score-min').addEventListener('change', renderInspectCases);
+$('#inspect-score-max').addEventListener('change', renderInspectCases);
 $('#inspect-tag-match').addEventListener('change', () => {
   state.inspectTagMatch = $('#inspect-tag-match').value;
   renderInspectCases();

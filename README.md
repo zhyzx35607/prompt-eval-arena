@@ -154,7 +154,7 @@ uv run prompt-eval-arena run --config examples/ollama.yaml \
 
 ```sh
 uv run prompt-arena evaluation tag-summary \
-  --config prompt-arena.yaml \
+  --config examples/ollama.yaml \
   --evaluation-id CURRENT_EVALUATION_UUID \
   --baseline-id BASELINE_EVALUATION_UUID \
   --tag invoice
@@ -232,7 +232,7 @@ uv run prompt-arena evaluation tag-summary \
 
 ```sh
 uv run prompt-arena evaluation compare \
-  --config prompt-arena.yaml \
+  --config examples/ollama.yaml \
   --baseline-id BASELINE_EVALUATION_UUID \
   --candidate-id CANDIDATE_EVALUATION_UUID \
   --format markdown --output comparison.md
@@ -242,7 +242,7 @@ uv run prompt-arena evaluation compare \
 
 ```sh
 uv run prompt-arena evaluation compare \
-  --config prompt-arena.yaml \
+  --config examples/ollama.yaml \
   --baseline-id BASELINE_EVALUATION_UUID --baseline-variant Baseline \
   --candidate-id CANDIDATE_EVALUATION_UUID --candidate-variant Candidate \
   --format markdown --output comparison.md
@@ -250,7 +250,7 @@ uv run prompt-arena evaluation compare \
 
 将示例中的评测编号和版本名称替换为本机记录中的值。`--format` 可选 `json`、`csv` 或 `markdown`（也可写作 `md`），默认输出 JSON 到终端；指定 `--output` 可保存到文件。命令读取本机已保存的评测，不会重新运行模型。
 
-要端到端验证本地 CLI 评测与逐条对比，可运行以下 smoke。脚本会在隔离目录生成测试数据，通过 CLI 执行两次评测和 JSON / CSV / Markdown 对比，再从首页的已保存评测选择器依次打开两次评测，并通过首页导航进入实验对比页检查回答、评分变化、新增 / 移除样本和缺失提示；脚本使用本地模拟服务，不需要外部模型服务，并会确认原始评测文件未被改写。旧入口 `python scripts/smoke_eval_run_compare.py` 和 `python scripts/smoke_eval_run_diff.py` 仍可使用。
+要端到端验证历史基线选择与逐条对比，可运行以下 smoke。脚本在隔离目录通过 CLI 生成两次本地评测，检查运行总分变化、逐样本改进 / 退步 / 持平、新增 / 移除样本及 JSON / CSV / Markdown 导出，再从真实首页的已保存评测选择器选择基线和候选，并通过首页入口进入实验对比页核验结果。测试使用本地模拟模型服务，不依赖外部服务，也会确认原始评测文件未被改写。旧入口 `python scripts/smoke_eval_run_compare.py` 和 `python scripts/smoke_eval_run_diff.py` 仍可使用。
 
 运行前安装 Playwright 并准备 Chromium：
 
@@ -262,7 +262,7 @@ uv run --with playwright python scripts/smoke_prompt_side_by_side.py
 如需专门验证两次隔离评测在首页的已保存评测选择器和总分，以及实验对比页的运行总分变化、共同样本均分和逐条改进 / 退步 / 持平，可运行两次评测 smoke：
 
 ```sh
-uv run --with playwright python scripts/smoke_eval_run_comparison.py
+uv run --with playwright python scripts/smoke_eval_baseline_compare.py
 ```
 
 该脚本用本地模拟服务生成评测回答，不需要连接外部模型服务；运行前需安装 Playwright 并准备好 Chromium。

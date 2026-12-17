@@ -430,7 +430,10 @@ def _evaluation_compare(args: argparse.Namespace) -> None:
     except ValueError as error:
         comparison = {"status": "not_comparable", "reason": str(error)}
     else:
-        comparison.setdefault("status", "comparable")
+        comparison.setdefault(
+            "status",
+            "no_shared_samples" if comparison.get("comparison_status") == "no_shared_samples" else "comparable",
+        )
         comparison.setdefault("reason", None)
 
     status = comparison.get("status", "comparable")

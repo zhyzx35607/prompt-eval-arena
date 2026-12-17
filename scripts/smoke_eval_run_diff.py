@@ -52,11 +52,16 @@ def fixture_response(prompt: str) -> str:
 
 
 def start_provider_fixture():
+    request_count = [0]
+    request_count_lock = threading.Lock()
+
     class ProviderHandler(BaseHTTPRequestHandler):
         def do_POST(self):
             if self.path != "/v1/chat/completions":
                 self.send_error(404)
                 return
+            with request_count_lock:
+                request_count[0] += 1
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 request = json.loads(self.rfile.read(length))
@@ -81,7 +86,12 @@ def start_provider_fixture():
     server = ThreadingHTTPServer(("127.0.0.1", free_port()), ProviderHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    return server, thread
+
+    def get_request_count() -> int:
+        with request_count_lock:
+            return request_count[0]
+
+    return server, thread, get_request_count
 
 
 def wait_for_server(url: str, process: subprocess.Popen, log_path: Path, timeout: int) -> None:
@@ -306,7 +316,7 @@ def main(homepage_entry: bool = False) -> None:
     (templates / "baseline.txt").write_text("Fixture mode: baseline\n{{input.text}}\n", encoding="utf-8")
     (templates / "candidate.txt").write_text("Fixture mode: candidate\n{{input.text}}\n", encoding="utf-8")
 
-    provider, provider_thread = start_provider_fixture()
+    provider, provider_thread, get_provider_request_count = start_provider_fixture()
     app_port = free_port()
     config_path.write_text(json.dumps({
         "cases": str(cases_path),
@@ -385,6 +395,15 @@ def main(homepage_entry: bool = False) -> None:
         assert [evaluation["selected_case_ids"] for evaluation in isolated_evaluations] == [
             ["baseline-only"], ["candidate-only"],
         ]
+        provider_requests_after_evaluation = get_provider_request_count()
+        expected_evaluation_requests = sum(
+            len(evaluation["variants"][0]["rows"])
+            for evaluation in (*evaluations, *isolated_evaluations)
+        )
+        assert provider_requests_after_evaluation == expected_evaluation_requests, (
+            f"fixture 实际收到 {provider_requests_after_evaluation} 次模型请求，"
+            f"预期评测运行共发出 {expected_evaluation_requests} 次"
+        )
 
         sys.path.insert(0, str(ROOT / "src"))
         from prompt_eval_arena.experiment_compare import build_comparison
@@ -455,6 +474,9 @@ def main(homepage_entry: bool = False) -> None:
             "候选缺失 1 个", "baseline-only", "candidate-only", "候选缺失", "候选新增",
         ):
             assert fragment in no_shared_markdown_report, no_shared_markdown_report
+        assert get_provider_request_count() == provider_requests_after_evaluation, (
+            "评测运行对比 CLI 调用了模型提供方"
+        )
 
         with log_path.open("wb") as log_file:
             app_process = subprocess.Popen(
@@ -620,13 +642,17 @@ def main(homepage_entry: bool = False) -> None:
                     actual_hashes = [hashlib.sha256(path.read_bytes()).hexdigest() for path in evaluation_paths]
                     assert actual_hashes == source_hashes, "网页导入修改了 CLI 保存的原始评测文件"
                     assert not page_errors, page_errors
+                    final_provider_request_count = get_provider_request_count()
+                    assert final_provider_request_count == provider_requests_after_evaluation, (
+                        "评测对比网页调用了模型提供方"
+                    )
                     summary = {
                         "evaluation_ids": [evaluation["id"] for evaluation in evaluations],
                         "no_shared_evaluation_ids": [evaluation["id"] for evaluation in isolated_evaluations],
                         "source_evaluations_unchanged": True,
-                        "provider_requests": sum(
-                            len(evaluation["variants"][0]["rows"])
-                            for evaluation in (*evaluations, *isolated_evaluations)
+                        "provider_requests": final_provider_request_count,
+                        "comparison_provider_requests": (
+                            final_provider_request_count - provider_requests_after_evaluation
                         ),
                         "comparison": comparison["summary"],
                         "cli_comparison": cli_comparison["summary"],

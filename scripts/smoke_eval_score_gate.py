@@ -177,7 +177,7 @@ def save_record(storage_dir: Path, record: dict[str, object]) -> None:
 
 def main() -> None:
     temporary_directory = tempfile.TemporaryDirectory(
-        prefix="eval-score-gate-smoke-", dir=os.environ.get("TMPDIR") or None
+        prefix="eval-score-gate-smoke-", dir=ROOT.parent
     )
     with temporary_directory as temporary_path:
         root = Path(temporary_path)

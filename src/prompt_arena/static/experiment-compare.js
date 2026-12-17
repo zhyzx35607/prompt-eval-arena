@@ -1,7 +1,7 @@
 const $ = (selector) => document.querySelector(selector);
 const sides = ["baseline", "candidate"];
-const state = { evaluations: [], comparison: null, busy: false };
 const initialQuery = new URLSearchParams(location.search);
+const state = { evaluations: [], comparison: null, busy: false, selectedTags: new Set(initialQuery.getAll("tags")) };
 
 function node(tag, className, text) {
   const element = document.createElement(tag);
@@ -101,9 +101,14 @@ async function loadEvaluations(preferred = {}) {
   updateControls();
 }
 
-function query() {
-  return new URLSearchParams({ baseline_id: $("#baseline-evaluation").value, candidate_id: $("#candidate-evaluation").value,
+function query({ includeTagFilters = true } = {}) {
+  const params = new URLSearchParams({ baseline_id: $("#baseline-evaluation").value, candidate_id: $("#candidate-evaluation").value,
     baseline_variant: $("#baseline-variant").value, candidate_variant: $("#candidate-variant").value, filter: $("#change-filter").value });
+  if (includeTagFilters) {
+    for (const tag of state.selectedTags) params.append("tags", tag);
+    params.set("tag_match", $("#tag-match").value);
+  }
+  return params;
 }
 
 function metric(label, value, detail, tone = "") {
@@ -166,6 +171,43 @@ function answer(sample, sideName, label) {
   return column;
 }
 
+function sampleTags(sample) {
+  return [...new Set([
+    ...(Array.isArray(sample.tags) ? sample.tags : []),
+    ...(Array.isArray(sample.baseline?.tags) ? sample.baseline.tags : []),
+    ...(Array.isArray(sample.candidate?.tags) ? sample.candidate.tags : []),
+    ...(Array.isArray(sample.baseline?.case?.tags) ? sample.baseline.case.tags : []),
+    ...(Array.isArray(sample.candidate?.case?.tags) ? sample.candidate.case.tags : []),
+  ].filter((tag) => typeof tag === "string" && tag.trim()))];
+}
+
+function renderTagFilter() {
+  const tags = [...new Set(state.comparison.samples.flatMap(sampleTags))].sort((left, right) => left.localeCompare(right, "zh-CN"));
+  for (const tag of state.selectedTags) if (!tags.includes(tag)) state.selectedTags.delete(tag);
+  const host = $("#comparison-tag-filter");
+  host.replaceChildren();
+  if (!tags.length) {
+    host.append(node("span", "no-tags", "本次对比没有标签快照"));
+  } else {
+    for (const tag of tags) {
+      const label = node("label", "tag-filter-option");
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.value = tag;
+      checkbox.checked = state.selectedTags.has(tag);
+      checkbox.addEventListener("change", () => {
+        if (checkbox.checked) state.selectedTags.add(tag); else state.selectedTags.delete(tag);
+        renderCases();
+      });
+      label.append(checkbox, node("span", "", tag));
+      host.append(label);
+    }
+  }
+  $("#tag-match").disabled = !tags.length;
+  $("#comparison-tag-filter-status").textContent = `${tags.length} 个标签${state.selectedTags.size ? ` · 已选 ${state.selectedTags.size} 个` : ""}`;
+  $("#comparison-tag-filter-clear").hidden = state.selectedTags.size === 0;
+}
+
 function renderSample(sample) {
   const isNotComparable = incomparable(sample);
   const status = isNotComparable ? "不可比较" : sample.status;
@@ -192,17 +234,33 @@ function renderSample(sample) {
   card.append(inputs, answers);
   const flags = [!isNotComparable && sample.score_changed && "评分变化", sample.failure_category_changed && "失败类别变化", sample.answer_changed && "回答文本变化", sample.input_changed && "输入变化"].filter(Boolean);
   if (flags.length) card.append(node("div", "case-flags", flags.join(" · ")));
+  const tags = sampleTags(sample);
+  if (tags.length) {
+    const tagList = node("div", "case-tag-list");
+    for (const tag of tags) tagList.append(node("span", "case-tag", tag));
+    card.append(tagList);
+  }
   return card;
 }
 
 function renderCases() {
   if (!state.comparison) return;
+  renderTagFilter();
   const filter = $("#change-filter").value;
   const key = { score: "score_changed", failure_category: "failure_category_changed", answer: "answer_changed" }[filter];
-  const samples = state.comparison.samples.filter((sample) => !key || (filter !== "score" || !incomparable(sample)) && sample[key]);
+  const selectedTags = [...state.selectedTags];
+  const tagMatch = $("#tag-match").value;
+  const samples = state.comparison.samples.filter((sample) => {
+    const matchesChange = !key || (filter !== "score" || !incomparable(sample)) && sample[key];
+    const tags = sampleTags(sample);
+    const matchesTags = !selectedTags.length || (tagMatch === "all"
+      ? selectedTags.every((tag) => tags.includes(tag))
+      : selectedTags.some((tag) => tags.includes(tag)));
+    return matchesChange && matchesTags;
+  });
   $("#comparison-cases").replaceChildren(...samples.map(renderSample));
   if (!samples.length) $("#comparison-cases").append(node("p", "empty", "没有符合当前筛选条件的样本。"));
-  $("#case-count-label").textContent = `当前显示 ${samples.length} / ${state.comparison.total_cases} 条样本`;
+  $("#case-count-label").textContent = `当前显示 ${samples.length} / ${state.comparison.total_cases} 条样本${selectedTags.length ? ` · 标签${tagMatch === "all" ? "全部匹配" : "任一匹配"}` : ""}`;
   const csvLink = $("#export-csv");
   csvLink.href = `/api/experiment-compare/export.csv?${query()}`;
   csvLink.removeAttribute("aria-disabled");
@@ -220,7 +278,7 @@ async function compare() {
   updateControls();
   $("#page-status").textContent = "正在对齐样本并计算回答差异…";
   try {
-    const params = query();
+    const params = query({ includeTagFilters: false });
     params.set("filter", "all");
     const result = await api(`/api/experiment-compare?${params}`);
     state.comparison = result;
@@ -279,5 +337,11 @@ for (const side of sides) {
 }
 $("#compare-button").addEventListener("click", compare);
 $("#change-filter").addEventListener("change", renderCases);
+$("#tag-match").addEventListener("change", renderCases);
+$("#comparison-tag-filter-clear").addEventListener("click", () => {
+  state.selectedTags.clear();
+  renderCases();
+});
 if (["all", "score", "failure_category", "answer"].includes(initialQuery.get("filter"))) $("#change-filter").value = initialQuery.get("filter");
+if (["any", "all"].includes(initialQuery.get("tag_match"))) $("#tag-match").value = initialQuery.get("tag_match");
 loadEvaluations().then(() => { if (initialQuery.get("baseline_id") && initialQuery.get("candidate_id")) compare(); }).catch(showError);

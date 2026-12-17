@@ -133,34 +133,64 @@ def build_comparison(
     }
 
 
-def filter_comparison(comparison: dict[str, Any], filter_by: str = "all") -> dict[str, Any]:
+def filter_comparison(
+    comparison: dict[str, Any],
+    filter_by: str = "all",
+    tags: list[str] | None = None,
+    tag_match: str = "any",
+) -> dict[str, Any]:
     """Return a copy of a comparison containing only the selected changes."""
     if filter_by not in FILTERS:
         raise ValueError("筛选类型必须是 all、score、failure_category 或 answer")
-    result = dict(comparison)
-    if filter_by == "all":
-        selected = comparison.get("samples", [])
+    if tag_match not in {"any", "all"}:
+        raise ValueError("tag_match must be 'any' or 'all'")
+    if tags is None:
+        selected_tags = []
+    elif not isinstance(tags, list) or any(not isinstance(tag, str) or not tag.strip() for tag in tags):
+        raise ValueError("tags must not be blank")
     else:
-        selected = [sample for sample in comparison.get("samples", []) if _matches_filter(sample, filter_by)]
+        selected_tags = list(dict.fromkeys(tag.strip() for tag in tags))
+
+    result = dict(comparison)
+    selected = []
+    wanted_tags = set(selected_tags)
+    for sample in comparison.get("samples", []):
+        if filter_by != "all" and not _matches_filter(sample, filter_by):
+            continue
+        if wanted_tags:
+            sample_tags = set(sample.get("tags", []))
+            if tag_match == "any" and not wanted_tags.intersection(sample_tags):
+                continue
+            if tag_match == "all" and not wanted_tags.issubset(sample_tags):
+                continue
+        selected.append(sample)
     result["filter"] = filter_by
+    result["filter_tags"] = selected_tags
+    result["tag_match"] = tag_match
     result["samples"] = selected
     result["filtered_cases"] = len(selected)
     return result
 
 
-def export_csv(comparison: dict[str, Any], filter_by: str = "all") -> str:
+def export_csv(
+    comparison: dict[str, Any],
+    filter_by: str = "all",
+    tags: list[str] | None = None,
+    tag_match: str = "any",
+) -> str:
     """Render the selected comparison rows as a spreadsheet-friendly CSV."""
-    filtered = filter_comparison(comparison, filter_by)
+    filtered = filter_comparison(comparison, filter_by, tags, tag_match)
     output = StringIO(newline="")
     writer = csv.writer(output)
     writer.writerow((
-        "样本编号", "变化", "基线评分", "候选评分", "评分变化", "基线通过", "候选通过",
+        "样本编号", "标签", "变化", "基线评分", "候选评分", "评分变化", "基线通过", "候选通过",
         "基线失败类别", "候选失败类别", "回答是否变化", "基线回答", "候选回答",
     ))
     for sample in filtered["samples"]:
         old, new = sample["baseline"], sample["candidate"]
         writer.writerow((
-            sample["case_id"], sample["status"], _cell(old, "score"), _cell(new, "score"),
+            sample["case_id"], "、".join(sample.get("tags", [])), sample["status"],
+            _cell(old, "score"), _cell(new, "score"),
             sample["score_delta"], _passed_label(old), _passed_label(new),
             "、".join(old["failure_categories"]) if old else "",
             "、".join(new["failure_categories"]) if new else "",
@@ -170,9 +200,14 @@ def export_csv(comparison: dict[str, Any], filter_by: str = "all") -> str:
     return output.getvalue()
 
 
-def export_markdown(comparison: dict[str, Any], filter_by: str = "all") -> str:
+def export_markdown(
+    comparison: dict[str, Any],
+    filter_by: str = "all",
+    tags: list[str] | None = None,
+    tag_match: str = "any",
+) -> str:
     """Render a shareable Chinese summary and the selected sample rows."""
-    filtered = filter_comparison(comparison, filter_by)
+    filtered = filter_comparison(comparison, filter_by, tags, tag_match)
     status = comparison.get("status")
     if comparison.get("comparable") is False or status in {
         "not_comparable", "not-comparable", "incomparable", "无法比较",
@@ -240,8 +275,8 @@ def export_markdown(comparison: dict[str, Any], filter_by: str = "all") -> str:
         "",
         f"## 逐样本明细（{len(filtered['samples'])}）",
         "",
-        "| 样本编号 | 样本关系 | 结果 | 基线评分 | 候选评分 | 评分变化 | 基线状态 | 候选状态 |",
-        "| --- | --- | --- | ---: | ---: | ---: | --- | --- |",
+        "| 样本编号 | 标签 | 样本关系 | 结果 | 基线评分 | 候选评分 | 评分变化 | 基线状态 | 候选状态 |",
+        "| --- | --- | --- | --- | ---: | ---: | ---: | --- | --- |",
     ))
     for sample in filtered["samples"]:
         old, new = sample.get("baseline"), sample.get("candidate")
@@ -253,6 +288,7 @@ def export_markdown(comparison: dict[str, Any], filter_by: str = "all") -> str:
             relationship = "共同样本"
         lines.append("| " + " | ".join((
             _markdown_cell(sample.get("case_id", "")),
+            _markdown_cell("、".join(sample.get("tags", []))),
             relationship,
             _markdown_cell(sample.get("status", "")),
             _markdown_score(_cell(old, "score")),
@@ -343,6 +379,10 @@ def _compare_sample(
 
     return {
         "case_id": case_id,
+        "tags": _ordered_tag_union(
+            old.get("tags", []) if old else [],
+            new.get("tags", []) if new else [],
+        ),
         "status": status,
         "sample_presence": "两侧均运行" if old is not None and new is not None else (
             "候选缺失" if new is None else "基线缺失"
@@ -487,6 +527,7 @@ def _sample_side(
     return {
         "evaluation_id": evaluation.get("id"),
         "variant_name": variant.get("name", ""),
+        "tags": _historical_tags(row, case),
         "input": raw_input,
         "case": case,
         "expected": raw_expected,
@@ -498,6 +539,17 @@ def _sample_side(
         "scoring_basis": scoring_basis,
         "failure_categories": categories,
     }
+
+
+def _historical_tags(row: dict[str, Any], case: dict[str, Any]) -> list[str]:
+    tags = case.get("tags", []) if "tags" in case else row.get("tags", [])
+    if not isinstance(tags, list):
+        return []
+    return list(dict.fromkeys(tag for tag in tags if isinstance(tag, str)))
+
+
+def _ordered_tag_union(*tag_lists: list[str]) -> list[str]:
+    return list(dict.fromkeys(tag for tags in tag_lists for tag in tags))
 
 
 def _failure_categories(

@@ -201,6 +201,40 @@ def evaluation_export_rows(evaluation: dict[str, Any]):
             yield variant, row, case_id, case
 
 
+def filter_evaluation_by_tags(
+    evaluation: dict[str, Any], tags: list[str], tag_match: str = "any",
+) -> dict[str, Any]:
+    if tag_match not in {"any", "all"}:
+        raise ValueError("tag_match must be 'any' or 'all'")
+    wanted_tags = {tag.strip() for tag in tags if tag.strip()}
+    if not wanted_tags:
+        return evaluation
+
+    filtered = dict(evaluation)
+    variants = []
+    for variant in evaluation.get("variants", []):
+        if not isinstance(variant, dict):
+            variants.append(variant)
+            continue
+        filtered_variant = dict(variant)
+        rows = []
+        for row in variant.get("rows", []):
+            if not isinstance(row, dict):
+                continue
+            row_tags = row.get("tags")
+            if not isinstance(row_tags, list):
+                case = row.get("case")
+                row_tags = case.get("tags", []) if isinstance(case, dict) else []
+            saved_tags = {tag for tag in row_tags if isinstance(tag, str)}
+            matches = wanted_tags.intersection(saved_tags) if tag_match == "any" else wanted_tags
+            if matches and (tag_match == "any" or wanted_tags.issubset(saved_tags)):
+                rows.append(row)
+        filtered_variant["rows"] = rows
+        variants.append(filtered_variant)
+    filtered["variants"] = variants
+    return filtered
+
+
 def export_evaluation_jsonl(evaluation: dict[str, Any]) -> str:
     cases: dict[Any, dict[str, Any]] = {}
     for variant, row, case_id, case in evaluation_export_rows(evaluation):
@@ -1292,6 +1326,8 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                 baseline_variant = query.get("baseline_variant", [None])[-1] or None
                 candidate_variant = query.get("candidate_variant", [None])[-1] or None
                 filter_by = query.get("filter", ["all"])[-1]
+                tags = query.get("tags", [])
+                tag_match = query.get("tag_match", ["any"])[-1]
                 try:
                     comparison = build_experiment_comparison(
                         baseline,
@@ -1304,15 +1340,21 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                         candidate_ratings=judge_calibration.list_ratings(candidate_id),
                     )
                     if path.endswith(".csv"):
-                        body = export_experiment_comparison_csv(comparison, filter_by).encode("utf-8-sig")
+                        body = export_experiment_comparison_csv(
+                            comparison, filter_by, tags, tag_match,
+                        ).encode("utf-8-sig")
                         self._send(200, body, "text/csv; charset=utf-8",
                                    f"experiment-differences-{baseline_id}-{candidate_id}.csv")
                     elif path.endswith(".md"):
-                        body = export_experiment_comparison_markdown(comparison, filter_by).encode("utf-8")
+                        body = export_experiment_comparison_markdown(
+                            comparison, filter_by, tags, tag_match,
+                        ).encode("utf-8")
                         self._send(200, body, "text/markdown; charset=utf-8",
                                    f"experiment-differences-{baseline_id}-{candidate_id}.md")
                     else:
-                        self._json(200, filter_experiment_comparison(comparison, filter_by))
+                        self._json(200, filter_experiment_comparison(
+                            comparison, filter_by, tags, tag_match,
+                        ))
                 except (ValueError, KeyError, TypeError) as error:
                     self._json(400, {"error": str(error)})
             elif path == "/api/regression-review/evaluations":
@@ -1724,18 +1766,35 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                 evaluation = runner.get_evaluation(evaluation_id)
                 if evaluation is None:
                     self._json(404, {"error": "找不到这份评测结果"})
-                elif extension == ".jsonl":
-                    body = export_evaluation_jsonl(evaluation).encode("utf-8")
-                    self._send(200, body, "application/x-ndjson; charset=utf-8",
-                               f"prompt-arena-{evaluation_id}.jsonl")
                 else:
-                    body = export_evaluation_csv(evaluation).encode("utf-8-sig")
-                    self._send(200, body, "text/csv; charset=utf-8",
-                               f"prompt-arena-{evaluation_id}.csv")
+                    query = parse_qs(parsed.query, keep_blank_values=True)
+                    try:
+                        evaluation = filter_evaluation_by_tags(
+                            evaluation, query.get("tags", []), query.get("tag_match", ["any"])[-1],
+                        )
+                    except ValueError as error:
+                        self._json(400, {"error": str(error)})
+                    else:
+                        if extension == ".jsonl":
+                            body = export_evaluation_jsonl(evaluation).encode("utf-8")
+                            self._send(200, body, "application/x-ndjson; charset=utf-8",
+                                       f"prompt-arena-{evaluation_id}.jsonl")
+                        else:
+                            body = export_evaluation_csv(evaluation).encode("utf-8-sig")
+                            self._send(200, body, "text/csv; charset=utf-8",
+                                       f"prompt-arena-{evaluation_id}.csv")
             elif path.startswith("/api/evaluations/"):
                 evaluation = runner.get_evaluation(path.rsplit("/", 1)[-1])
                 if evaluation:
-                    self._json(200, evaluation_with_cost_report(evaluation))
+                    query = parse_qs(parsed.query, keep_blank_values=True)
+                    try:
+                        evaluation = filter_evaluation_by_tags(
+                            evaluation, query.get("tags", []), query.get("tag_match", ["any"])[-1],
+                        )
+                    except ValueError as error:
+                        self._json(400, {"error": str(error)})
+                    else:
+                        self._json(200, evaluation_with_cost_report(evaluation))
                 else:
                     self._json(404, {"error": "Evaluation not found"})
             elif path == "/" or path.startswith("/"):

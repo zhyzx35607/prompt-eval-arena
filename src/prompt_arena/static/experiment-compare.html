@@ -50,6 +50,11 @@
         <div class="cases-heading"><div><p class="eyebrow">03 / 样本明细</p><h2 id="cases-title">逐条回答与评分</h2><p id="case-count-label" class="subtle" role="status" aria-live="polite"></p></div>
           <div class="case-actions"><label for="change-filter">查看范围<select id="change-filter"><option value="all">全部样本</option><option value="score">仅评分变化</option><option value="failure_category">仅失败类别变化</option><option value="answer">仅回答文本变化</option></select></label><a id="export-csv" class="secondary" href="#" download>导出当前差异清单</a><a id="export-markdown" class="secondary" download aria-disabled="true" tabindex="-1">导出 Markdown</a></div>
         </div>
+        <div class="comparison-tag-filter">
+          <div class="tag-filter-heading"><strong>按案例标签筛选</strong><span id="comparison-tag-filter-status" class="subtle"></span><button id="comparison-tag-filter-clear" class="secondary" type="button" hidden>清除标签</button></div>
+          <div id="comparison-tag-filter" class="tag-filter" aria-label="案例标签"></div>
+          <label for="tag-match">标签匹配方式<select id="tag-match"><option value="any">任一标签</option><option value="all">全部标签</option></select></label>
+        </div>
         <div class="diff-legend"><span><del class="diff-removed">基线移除</del></span><span><ins class="diff-added">候选新增</ins></span><span>评分变化以候选减基线计算</span></div>
         <div id="comparison-cases" class="cases"></div>
       </section>

@@ -13,22 +13,24 @@ BASELINE_ID = "00000000-0000-0000-0000-000000000001"
 CANDIDATE_ID = "00000000-0000-0000-0000-000000000002"
 
 
-def _write_saved_evaluations(tmp_path, *, candidate_dataset_id="invoice-dataset"):
+def _write_saved_evaluations(
+    tmp_path, *, candidate_dataset_id="invoice-dataset", candidate_case_id="invoice-total",
+):
     storage = tmp_path / "results"
     storage.mkdir()
     checks = [{"type": "exact", "value": "42"}]
-    for evaluation_id, dataset_id, variant_name, response, passed in (
-        (BASELINE_ID, "invoice-dataset", "基线", "40", False),
-        (CANDIDATE_ID, candidate_dataset_id, "候选", "42", True),
+    for evaluation_id, dataset_id, variant_name, case_id, response, passed in (
+        (BASELINE_ID, "invoice-dataset", "基线", "invoice-total", "40", False),
+        (CANDIDATE_ID, candidate_dataset_id, "候选", candidate_case_id, "42", True),
     ):
-        case = {"id": "invoice-total", "input": "金额是多少？", "expected": "42", "checks": checks}
+        case = {"id": case_id, "input": "金额是多少？", "expected": "42", "checks": checks}
         evaluation = {
             "id": evaluation_id,
             "dataset_id": dataset_id,
             "variants": [{
                 "name": variant_name,
                 "rows": [{
-                    "case_id": "invoice-total",
+                    "case_id": case_id,
                     "case": case,
                     "input": case["input"],
                     "response": response,
@@ -114,6 +116,19 @@ def test_evaluation_compare_reports_dataset_incompatibility(tmp_path, monkeypatc
     comparison = json.loads(capsys.readouterr().out)
     assert comparison["status"] == "not_comparable"
     assert comparison["reason"] == "只能比较同一数据集上的两次实验"
+
+
+def test_evaluation_compare_reports_no_shared_samples(tmp_path, monkeypatch, capsys):
+    config = _write_saved_evaluations(tmp_path, candidate_case_id="different-invoice")
+
+    _invoke_compare(monkeypatch, config)
+
+    comparison = json.loads(capsys.readouterr().out)
+    assert comparison["status"] == "no_shared_samples"
+    assert comparison["comparison_status"] == "no_shared_samples"
+    assert comparison["message"] == "两次实验没有共同样本，无法进行逐样本评分比较。"
+    assert comparison["summary"]["added_cases"] == 1
+    assert comparison["summary"]["removed_cases"] == 1
 
 
 def test_evaluation_compare_exports_markdown_reason_for_incompatible_evaluations(

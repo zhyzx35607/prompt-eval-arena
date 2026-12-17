@@ -319,9 +319,11 @@ UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" PLAYWRIGHT_BROWSERS_PATH=.prompt-a
 
 成功时应报告 6 条样本（退步 2、改进 1、持平 1、无法比较 2），且模型请求数为 0。两条“无法比较”分别是候选有回答但缺少评分项、候选缺少该样本。截图、Markdown 导出、服务日志和摘要保存在 `.prompt-arena/regression-review-smoke/`。
 
-### 将退步案例保存为可重复运行的回归集
+### 将失败或退步案例保存为可重复运行的回归集
 
-完成两次评测并确认退步后，可将退步题目和原始基线评测保存为回归集。将下例的评测编号替换为 `prompt-arena run` 输出的真实编号：
+单次评测只有一份已保存结果时，继续使用上面的“将评测失败整理成可复跑测试集”流程。进入“失败复盘”并选择该评测，在“得分”中保留“存在未通过的检查”，再按案例、得分、模型或类别筛选。勾选失败卡片，在“保存原始失败复跑包”中填写名称并保存，下载 JSONL 后从“导入数据集”导入，再点击“评测此数据集”或按原有工作台流程重新评测。这条路径保留原始输入和 `checks`，适合没有第二份评测时重跑失败样例。原有失败复盘、修复数据集和手动导入流程继续兼容。`regression-suite create` 需要两份已保存评测，不能用单份评测直接创建回归集。
+
+完成基线和候选两次评测并确认退步后，可将退步题目和原始基线评测保存为回归集。将下例的评测编号替换为 `prompt-arena run` 输出的真实编号：
 
 ```sh
 uv run prompt-arena regression-suite create --config examples/ollama.yaml \
@@ -346,6 +348,16 @@ uv run prompt-arena regression-suite run --config examples/ollama.yaml \
 ```
 
 重跑会调用模型；需要时可用 `--model 模型名称` 覆盖配置中的模型。重跑完成后再次执行 `show` 查看记录。结果中的 `latest_run.cases` 按题目列出 `baseline_response`（原基线回答）、`candidate_response`（本次重跑回答）、`baseline_score`、`candidate_score` 和 `score_delta`；评分变化按“候选分数减基线分数”计算，负数表示仍有退步，零表示持平，正数表示改善。`show` 中 `cases` 保存创建回归集时的原始基线和候选回答、评分，可与 `latest_run.cases` 对照查看修复前后的变化。回归集使用创建时保存的题目快照，因此源数据集后续修改不会改变重跑题目。
+
+重跑后每个 `latest_run.cases` 还会写入状态。`score_delta` 小于 0 时为“退步”，等于 0 时为“持平”，大于 0 时为“改进”。评分项缺失或两侧评分依据不兼容时为“无法比较”。创建时的 `cases` 快照和原始评分不会被重跑覆盖，后续可用 `show` 对照状态变化。
+
+只验证回归集 CLI 时，可运行仓库自带的本地烟测：
+
+```sh
+python3 scripts/smoke_regression_suite.py
+```
+
+脚本使用临时目录和本地 OpenAI 兼容 fixture，自动创建基线与候选评测、保存退步回归集、修改源数据集并用保存的快照重跑，最后检查快照不受源数据修改影响。它不需要外部模型密钥、网络或已启动的模型服务。
 
 ## 回答变化实验
 

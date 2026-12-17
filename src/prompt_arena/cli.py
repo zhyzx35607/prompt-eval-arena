@@ -15,6 +15,7 @@ from .conversation import ConversationRunner, load_scenario
 from .dataset import add_case, add_cases, clone_result_case, write_cases
 from .json_utils import json_values_equal
 from .regression_suites import RegressionSuiteStore
+from . import score_gate
 from prompt_eval_arena.dataset_import import failures_csv, failures_jsonl, map_csv, map_jsonl
 from prompt_eval_arena.error_buckets import ErrorBucketStore
 from prompt_eval_arena.experiment_compare import (
@@ -58,6 +59,7 @@ class ChineseArgumentParser(argparse.ArgumentParser):
             (r"^argument (.+): expected one argument$", r"参数 \1：缺少参数值"),
             (r"^argument (.+): not allowed with argument (.+)$", r"参数 \1：不能与参数 \2 同时使用"),
             (r"^argument (.+): invalid int value: (.+)$", r"参数 \1：整数值无效：\2"),
+            (r"^argument (.+): invalid float value: (.+)$", r"参数 \1：浮点数值无效：\2"),
             (r"^argument (.+): invalid choice: (.+) \(choose from (.+)\)$", r"参数 \1：选项无效：\2（可选值：\3）"),
         )
         for pattern, replacement in translations:
@@ -407,6 +409,34 @@ def _evaluation_export(args: argparse.Namespace) -> None:
         "exported_count": exported_count,
         "output": str(args.output),
     }, ensure_ascii=False))
+
+
+def _evaluation_gate(args: argparse.Namespace) -> bool:
+    config, _ = load_config(args.config)
+    evaluation_id = args.evaluation_id
+    if not evaluation_id or any(char not in "0123456789abcdef-" for char in evaluation_id.lower()):
+        raise ValueError("请提供已保存评测的编号")
+    evaluation_path = config["storage_path"] / f"{evaluation_id}.json"
+    if not evaluation_path.is_file():
+        raise ValueError(f"找不到已保存的评测：{evaluation_id}")
+    try:
+        evaluation = json.loads(evaluation_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as error:
+        raise ValueError(f"已保存评测 JSON 格式错误：{error.msg}") from None
+    if not isinstance(evaluation, dict):
+        raise ValueError("已保存评测格式无效：JSON 顶层必须是对象")
+
+    result = score_gate.evaluate_score_gate(
+        evaluation,
+        args.min_score,
+        args.min_pass_rate,
+    )
+    print(f"评测编号：{evaluation_id}")
+    print(f"总体得分：{result['score']:.1%}（最低要求：{args.min_score:.1%}）")
+    print(f"通过率：{result['pass_rate']:.1%}（最低要求：{args.min_pass_rate:.1%}）")
+    passed = result["passed"]
+    print(f"门禁结果：{'达标' if passed else '未达标'}")
+    return passed
 
 
 def _evaluation_compare(args: argparse.Namespace) -> None:
@@ -925,6 +955,12 @@ def build_parser() -> argparse.ArgumentParser:
     evaluation_tag_summary_parser.add_argument("--model", help="只输出指定模型的汇总")
     evaluation_tag_summary_parser.add_argument("--output", type=Path, help="可选的 JSON 输出文件路径；默认输出到终端")
 
+    evaluation_gate_parser = evaluation_commands.add_parser("gate", help="检查已保存评测是否达到评分门槛")
+    evaluation_gate_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"), help="配置文件路径")
+    evaluation_gate_parser.add_argument("--evaluation-id", required=True, help="已保存评测的编号")
+    evaluation_gate_parser.add_argument("--min-score", type=float, required=True, help="最低总体得分，范围为 0 到 1")
+    evaluation_gate_parser.add_argument("--min-pass-rate", type=float, required=True, help="最低通过率，范围为 0 到 1")
+
     run_parser = commands.add_parser("run", help="运行已保存的提示词模板，可筛选题目或标签")
     run_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"), help="配置文件路径")
     run_parser.add_argument("--dataset-id", help="运行指定的命名导入数据集；默认使用配置数据集")
@@ -1020,6 +1056,9 @@ def main() -> None:
             _evaluation_compare(args)
         elif args.command == "evaluation" and args.evaluation_command == "tag-summary":
             _evaluation_tag_summary(args)
+        elif args.command == "evaluation" and args.evaluation_command == "gate":
+            if not _evaluation_gate(args):
+                raise SystemExit(1)
         elif args.command == "run":
             _run(args)
         elif args.command == "regression-suite" and args.regression_suite_command == "create":

@@ -1,0 +1,2 @@
+{"id":"capital-answer","input":{"question":"What is the capital of France?"},"expected":"Paris is the capital of France and the seat of government.","checks":[{"type":"exact","expected":"Paris is the capital of France and the seat of government."}],"tags":["geography"]}
+{"id":"status-json","input":{"question":"Return the service status as JSON with one boolean field named ok."},"expected":"{\"ok\":true}","checks":[{"type":"exact","expected":"{\"ok\":true}"}],"tags":["format"]}

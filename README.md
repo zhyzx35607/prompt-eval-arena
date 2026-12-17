@@ -169,6 +169,24 @@ uv run prompt-arena evaluation tag-summary \
 
 `--baseline-id` 可省略，也可写作 `--baseline`；`--tag` 和 `--model` 可选。结果以 JSON 输出到终端，也可用 `--output summary.json` 保存。该命令只读取本地已保存评测，不会重新调用模型。
 
+## 用命令行检查已保存评测是否达标
+
+完成一次评测后，可用 `evaluation gate` 检查总体得分和通过率是否达到要求。以下示例先运行内置发票案例，再检查这次运行；运行前请按“安装与快速开始”启动 Ollama 并下载 `llama3.2`：
+
+```sh
+uv run prompt-arena run --config examples/ollama.yaml \
+  --template "Extract Concise"
+
+# 将下面的占位符替换为上一步输出的评测编号
+uv run prompt-arena evaluation gate --config examples/ollama.yaml \
+  --evaluation-id EVALUATION_UUID \
+  --min-score 0.8 --min-pass-rate 0.7
+```
+
+两个门槛都使用 0–1 小数表示，例如 `0.8` 是 80%。命令读取该配置结果目录中已保存的评测，不会重新调用模型；先计算每个样本的通过评分项比例，再对所有提示词版本中的样本等权平均得到总体得分，通过率则是通过样本行数占样本总行数的比例。终端会显示评测编号、总体得分、通过率及各自的最低要求；两项指标均达到或等于门槛才算“达标”。
+
+评测有效但未达到任一门槛时，仍会打印指标和“未达标”，并以退出码 `1` 结束，便于在脚本或 CI 中阻止后续步骤；达标时以退出码 `0` 结束。评测编号字符无效时会提示“请提供已保存评测的编号”；找不到对应记录时会提示“找不到已保存的评测：<编号>”。保存记录的 JSON 无法解析或结构 / 评分数据无效时，CLI 会输出相应的中文错误，例如“已保存评测 JSON 格式错误”或“评测结果没有提示词版本”。
+
 ## 按标签筛选已保存评测结果
 
 标准 JSONL 案例中的 `tags` 是字符串数组，可用来标记能力、来源或问题类型。例如，`examples/cases/extraction.jsonl` 中的案例带有 `invoice`、`date-variation` 等标签。

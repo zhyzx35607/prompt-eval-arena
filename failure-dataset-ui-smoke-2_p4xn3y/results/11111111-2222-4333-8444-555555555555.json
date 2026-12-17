@@ -1,0 +1,67 @@
+{
+  "id": "11111111-2222-4333-8444-555555555555",
+  "created_at": "2026-12-03T12:00:00+00:00",
+  "provider": "openai-compatible",
+  "model": "example-model",
+  "temperature": 0,
+  "case_count": 2,
+  "selected_case_ids": ["capital-answer", "status-json"],
+  "score_metric": "case_pass_rate",
+  "score_scale": "0_to_1",
+  "leaderboard": [
+    {"name": "Support prompt", "passed_cases": 0, "case_count": 2, "pass_rate": 0, "check_pass_rate": 0, "avg_latency_ms": 21.0}
+  ],
+  "variants": [
+    {
+      "name": "Support prompt",
+      "template": "Answer the question: {{input.question}}",
+      "passed_cases": 0,
+      "case_count": 2,
+      "pass_rate": 0,
+      "check_pass_rate": 0,
+      "avg_latency_ms": 21.0,
+      "rows": [
+        {
+          "case_id": "capital-answer",
+          "input": {"question": "What is the capital of France?"},
+          "expected": "Paris is the capital of France and the seat of government.",
+          "tags": ["geography"],
+          "case": {
+            "id": "capital-answer",
+            "input": {"question": "What is the capital of France?"},
+            "expected": "Paris is the capital of France and the seat of government.",
+            "checks": [{"type": "exact", "expected": "Paris is the capital of France and the seat of government."}],
+            "tags": ["geography"]
+          },
+          "prompt": "Answer the question: What is the capital of France?",
+          "response": "Paris.",
+          "latency_ms": 10.5,
+          "input_tokens": 9,
+          "output_tokens": 1,
+          "checks": [{"type": "exact", "passed": false, "detail": "Expected exact text 'Paris is the capital of France and the seat of government.'"}],
+          "passed": false
+        },
+        {
+          "case_id": "status-json",
+          "input": {"question": "Return the service status as JSON with one boolean field named ok."},
+          "expected": "{\"ok\":true}",
+          "tags": ["format"],
+          "case": {
+            "id": "status-json",
+            "input": {"question": "Return the service status as JSON with one boolean field named ok."},
+            "expected": "{\"ok\":true}",
+            "checks": [{"type": "exact", "expected": "{\"ok\":true}"}],
+            "tags": ["format"]
+          },
+          "prompt": "Answer the question: Return the service status as JSON with one boolean field named ok.",
+          "response": "The service is running. {\"ok\":true}",
+          "latency_ms": 11.0,
+          "input_tokens": 14,
+          "output_tokens": 7,
+          "checks": [{"type": "exact", "passed": false, "detail": "Expected exact text '{\"ok\":true}'"}],
+          "passed": false
+        }
+      ]
+    }
+  ]
+}

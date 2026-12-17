@@ -259,7 +259,7 @@ uv run prompt-arena evaluation compare \
 
 将示例中的评测编号和版本名称替换为本机记录中的值。`--format` 可选 `json`、`csv` 或 `markdown`（也可写作 `md`），默认输出 JSON 到终端；指定 `--output` 可保存到文件。命令读取本机已保存的评测，不会重新运行模型。若评测编号无效或记录缺失，CLI 会明确指出基线或候选评测无法找到；若两次运行的数据集标识不一致，比较结果和 Markdown 报告会显示无法比较的原因。
 
-要端到端验证历史基线选择与逐条对比，可运行以下 smoke。脚本在隔离目录通过 CLI 生成两次本地评测，检查运行总分变化、逐样本改进 / 退步 / 持平、新增 / 移除样本及 JSON / CSV / Markdown 导出，再从真实首页的已保存评测选择器选择基线和候选，并通过首页入口进入实验对比页核验结果。测试使用本地模拟模型服务，不依赖外部服务，也会确认原始评测文件未被改写。旧入口 `python scripts/smoke_eval_run_compare.py` 和 `python scripts/smoke_eval_run_diff.py` 仍可使用。
+要端到端验证两次已保存评测的对比，可运行以下 smoke。脚本在隔离目录通过 CLI 和本地模拟模型服务生成四次评测，检查总体分数变化、逐样本改进 / 退步 / 持平、新增 / 移除样本、无共同样本提示，以及 JSON / CSV / Markdown 导出；同时启动真实网页核验并排结果及原始记录未被改写。它还会确认无效评测编号和缺失记录会返回明确的中文错误。测试不依赖外部模型服务。旧入口 `python scripts/smoke_eval_run_compare.py` 仍可使用。
 
 运行前安装 Playwright 并准备 Chromium：
 

@@ -283,10 +283,22 @@ async function compare() {
     const result = await api(`/api/experiment-compare?${params}`);
     state.comparison = result;
     const summary = result.summary;
+    const runScoreAvailable = summary.run_score_status === "available";
+    const runScoreDelta = runScoreAvailable ? delta(summary.run_score_delta) : "暂不可用";
+    const runScoreMessage = summary.run_score_message || (runScoreAvailable
+      ? "基于整次运行总分；与仅统计共同样本的平均分不同。"
+      : "缺少可比较的整次运行总分数据。"
+    );
     $("#comparison-meta").textContent = `${result.baseline.variant} → ${result.candidate.variant} · ${result.dataset_id || "按共同样本对齐"} · 平均评分变化 ${delta(summary.average_score_delta)}`;
     renderComparisonNotices(result, summary);
     $("#comparison-summary").replaceChildren(
       metric("对齐样本", summary.matched_cases, `新增 ${summary.added_cases} · 移除 ${summary.removed_cases}`),
+      metric("基线运行总分", average(summary.baseline_run_score), "整次运行总分，不限于共同样本"),
+      metric("候选运行总分", average(summary.candidate_run_score), "整次运行总分，不限于共同样本"),
+      metric("运行总分变化", runScoreDelta, `${runScoreAvailable ? "可用" : "不可用"} · ${runScoreMessage}`,
+        runScoreAvailable && summary.run_score_delta != null
+          ? summary.run_score_delta > 0 ? "delta positive" : summary.run_score_delta < 0 ? "delta negative" : ""
+          : ""),
       metric("基线平均评分", average(summary.shared_baseline_average_score), "仅统计可比较的共同样本"),
       metric("候选平均评分", average(summary.shared_candidate_average_score), "仅统计可比较的共同样本"),
       metric("平均评分变化", delta(summary.average_score_delta), summary.average_score_delta_message,

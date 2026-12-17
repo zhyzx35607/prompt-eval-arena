@@ -8,6 +8,8 @@ import json
 from io import StringIO
 from typing import Any
 
+from prompt_eval_arena.experiment_scorecard import build_scorecard
+
 
 FILTERS = {"all", "score", "failure_category", "answer"}
 
@@ -82,6 +84,16 @@ def build_comparison(
     comparable_samples = [sample for sample in samples if sample["score_delta"] is not None]
     baseline_scores = [sample["baseline"]["score"] for sample in comparable_samples]
     candidate_scores = [sample["candidate"]["score"] for sample in comparable_samples]
+    baseline_run_score, baseline_run_sample_count = _run_scorecard_score(
+        baseline_eval, baseline, baseline_ratings or [],
+    )
+    candidate_run_score, candidate_run_sample_count = _run_scorecard_score(
+        candidate_eval, candidate, candidate_ratings or [],
+    )
+    run_score_delta = (
+        round(candidate_run_score - baseline_run_score, 1)
+        if baseline_run_score is not None and candidate_run_score is not None else None
+    )
     has_shared_samples = matched_cases > 0
     baseline_average_score = _average(baseline_scores)
     candidate_average_score = _average(candidate_scores)
@@ -104,6 +116,13 @@ def build_comparison(
         "failure_category_changes": sum(sample["failure_category_changed"] for sample in samples),
         "answer_changes": sum(sample["answer_changed"] for sample in samples),
         "input_changes": sum(sample["input_changed"] for sample in samples),
+        "baseline_run_score": baseline_run_score,
+        "candidate_run_score": candidate_run_score,
+        "run_score_delta": run_score_delta,
+        "run_score_status": "available" if run_score_delta is not None else "no_valid_samples",
+        "run_score_message": _run_score_message(
+            baseline_run_sample_count, candidate_run_sample_count,
+        ),
         "comparable_score_cases": len(comparable_samples),
         "shared_baseline_average_score": baseline_average_score,
         "shared_candidate_average_score": candidate_average_score,
@@ -242,6 +261,13 @@ def export_markdown(
         if average_delta is not None else
         f"平均评分变化暂不可用：{summary.get('average_score_delta_message', '没有可比较的评分。')}"
     )
+    run_score_summary = (
+        f"基线运行总分 {_markdown_score(summary.get('baseline_run_score'))}，"
+        f"候选运行总分 {_markdown_score(summary.get('candidate_run_score'))}，"
+        f"总分变化 {_markdown_delta(summary.get('run_score_delta'))}。"
+    )
+    if summary.get("run_score_status") != "available":
+        run_score_summary += f"{summary.get('run_score_message', '至少一侧没有有效样本。')}"
 
     lines = [
         "# 实验对比报告",
@@ -255,6 +281,7 @@ def export_markdown(
             f"- 样本覆盖：共 {summary.get('total_cases', comparison.get('total_cases', 0))} 个样本，"
             f"共同 {shared_cases} 个、候选新增 {added_cases} 个、候选缺失 {removed_cases} 个。"
         ),
+        f"- 全量运行总分（含人工评分覆盖）：{run_score_summary}",
         f"- 评分变化：{score_summary}",
         (
             f"- 对比结果：改进 {summary.get('improved_cases', 0)} 个、"
@@ -462,6 +489,35 @@ def _scoring_configuration_comparability(
 
 def _average(values: list[float]) -> float | None:
     return round(sum(values) / len(values), 1) if values else None
+
+
+def _run_scorecard_score(
+    evaluation: dict[str, Any],
+    variant: dict[str, Any],
+    ratings: list[dict[str, Any]],
+) -> tuple[float | None, int]:
+    scorecard_evaluation = evaluation
+    if not isinstance(evaluation.get("id"), str):
+        scorecard_evaluation = {**evaluation, "id": ""}
+    scorecard = build_scorecard(
+        scorecard_evaluation,
+        ratings,
+        variant_name=variant.get("name") if isinstance(variant.get("name"), str) else None,
+    )
+    overall = scorecard["overall"]
+    sample_count = overall["sample_count"]
+    return (overall["score"] if sample_count else None), sample_count
+
+
+def _run_score_message(baseline_sample_count: int, candidate_sample_count: int) -> str:
+    missing = []
+    if not baseline_sample_count:
+        missing.append("基线运行")
+    if not candidate_sample_count:
+        missing.append("候选运行")
+    if not missing:
+        return "按两次运行各自的全部有效样本计算，已应用人工评分覆盖。"
+    return f"{'、'.join(missing)}没有有效样本，全量运行总分变化暂不可用。"
 
 
 def _canonical_score_metric(metric: str) -> str:

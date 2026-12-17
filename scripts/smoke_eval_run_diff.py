@@ -312,19 +312,32 @@ def main(homepage_entry: bool = False) -> None:
                     page.on("response", lambda response: page_errors.append(
                         f"HTTP {response.status}: {response.url}"
                     ) if response.status >= 500 else None)
+                    page.goto(base_url + "/", wait_until="networkidle")
+                    evaluation_picker = page.locator("#saved-evaluation")
+                    for evaluation, variant_name, expected_score in zip(
+                        evaluations, variant_names, (75.0, 100.0)
+                    ):
+                        evaluation_picker.select_option(evaluation["id"])
+                        page.locator("#load-evaluation").click()
+                        expect(page.locator("#results-section")).to_be_visible(
+                            timeout=args.timeout * 1000
+                        )
+                        expect(page.locator("#download-evaluation-jsonl-link")).to_have_attribute(
+                            "href", f"/api/evaluations/{evaluation['id']}/export.jsonl",
+                            timeout=args.timeout * 1000,
+                        )
+                        scorecard_response = page.request.get(
+                            f"{base_url}/api/experiment-scorecards/evaluations/{evaluation['id']}"
+                            f"?variant_name={variant_name}"
+                        )
+                        assert scorecard_response.status == 200, scorecard_response.text()
+                        scorecard = scorecard_response.json()
+                        assert scorecard["overall"]["score"] == expected_score, scorecard
+                        expect(page.locator("#scorecard-content .scorecard-total > strong")).to_have_text(
+                            f"{expected_score:g} / 100", timeout=args.timeout * 1000
+                        )
+
                     if homepage_entry:
-                        page.goto(base_url + "/", wait_until="networkidle")
-                        evaluation_picker = page.locator("#saved-evaluation")
-                        for evaluation in evaluations:
-                            evaluation_picker.select_option(evaluation["id"])
-                            page.locator("#load-evaluation").click()
-                            expect(page.locator("#results-section")).to_be_visible(
-                                timeout=args.timeout * 1000
-                            )
-                            expect(page.locator("#download-evaluation-jsonl-link")).to_have_attribute(
-                                "href", f"/api/evaluations/{evaluation['id']}/export.jsonl",
-                                timeout=args.timeout * 1000,
-                            )
                         page.locator("#compare-baseline-evaluation").select_option(evaluations[0]["id"])
                         page.locator("#compare-candidate-evaluation").select_option(evaluations[1]["id"])
                         compare_button = page.locator("#compare-saved-evaluations")
@@ -396,6 +409,7 @@ def main(homepage_entry: bool = False) -> None:
                         "comparison": comparison["summary"],
                         "cli_comparison": cli_comparison["summary"],
                         "cli_json_csv_and_markdown": "已验证",
+                        "saved_evaluation_scorecards": "API 与页面总分均已验证",
                         "homepage_evaluation_picker_and_comparison": "已验证" if homepage_entry else "未运行",
                         "comparison_metrics": "已验证",
                         "shared_sample_answer_score_and_checks": "已验证",

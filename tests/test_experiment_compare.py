@@ -182,6 +182,72 @@ def test_summary_averages_only_scores_with_matching_per_case_basis():
     assert summary["average_score_delta_status"] == "available"
 
 
+def test_run_scores_average_all_rows_and_apply_human_ratings():
+    matching_basis = [
+        {"type": "exact", "value": "first"},
+        {"type": "exact", "value": "second"},
+    ]
+    mismatched_basis = [{"type": "contains", "value": "expected"}]
+
+    def row(case_id, basis, checks):
+        return {
+            "case_id": case_id,
+            "case": {"id": case_id, "input": case_id, "checks": basis},
+            "response": case_id,
+            "passed": all(check["passed"] for check in checks),
+            "checks": checks,
+        }
+
+    baseline = {"id": "before", "variants": [{"name": "before", "rows": [
+        row("shared", matching_basis, [{"passed": True}, {"passed": False}]),
+        row("different-basis", matching_basis, [{"passed": False}]),
+        row("baseline-only", matching_basis, [{"passed": True}]),
+    ]}]}
+    candidate = {"id": "after", "variants": [{"name": "after", "rows": [
+        row("shared", matching_basis, [{"passed": True}, {"passed": True}]),
+        row("different-basis", mismatched_basis, [{"passed": True}]),
+        row("candidate-only", matching_basis, [{"passed": False}]),
+    ]}]}
+
+    comparison = build_comparison(baseline, candidate)
+    summary = comparison["summary"]
+
+    assert summary["shared_baseline_average_score"] == 50.0
+    assert summary["shared_candidate_average_score"] == 100.0
+    assert summary["average_score_delta"] == 50.0
+    assert summary["baseline_run_score"] == 50.0
+    assert summary["candidate_run_score"] == 66.7
+    assert summary["run_score_delta"] == 16.7
+    assert summary["run_score_status"] == "available"
+    assert summary["run_score_message"]
+
+    rated = build_comparison(
+        baseline,
+        candidate,
+        baseline_ratings=[{
+            "variant_name": "before", "case_id": "shared",
+            "check_index": 1, "human_passed": True,
+        }],
+    )
+    rated_summary = rated["summary"]
+    assert rated_summary["baseline_run_score"] == 66.7
+    assert rated_summary["candidate_run_score"] == 66.7
+    assert rated_summary["run_score_delta"] == 0.0
+
+
+def test_empty_runs_have_unavailable_run_scores():
+    def experiment(identifier):
+        return {"id": identifier, "variants": [{"name": identifier, "rows": []}]}
+
+    summary = build_comparison(experiment("before"), experiment("after"))["summary"]
+
+    assert summary["baseline_run_score"] is None
+    assert summary["candidate_run_score"] is None
+    assert summary["run_score_delta"] is None
+    assert summary["run_score_status"] != "available"
+    assert summary["run_score_message"]
+
+
 @pytest.mark.parametrize(
     ("configuration_key", "baseline_value", "candidate_value", "reason"),
     [

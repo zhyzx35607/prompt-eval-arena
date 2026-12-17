@@ -178,6 +178,59 @@ def run_comparison(environment: dict[str, str], config_path: Path, baseline: dic
     return comparison, csv_rows, markdown_report
 
 
+def run_no_shared_comparison(environment: dict[str, str], config_path: Path, baseline: dict,
+                             candidate: dict, baseline_variant: str, candidate_variant: str,
+                             output: Path, timeout: int) -> tuple[dict, list[dict[str, str]], str]:
+    command = [sys.executable, "-m", "prompt_arena.cli", "evaluation", "compare",
+               "--config", str(config_path), "--baseline-id", baseline["evaluation_id"],
+               "--candidate-id", candidate["evaluation_id"], "--baseline-variant", baseline_variant,
+               "--candidate-variant", candidate_variant]
+    completed = subprocess.run(command, cwd=ROOT, env=environment, capture_output=True,
+                               text=True, timeout=timeout, check=False)
+    if completed.returncode:
+        raise RuntimeError(f"CLI 无共同样本 JSON 对比失败：{' '.join(command)}\n{completed.stdout}\n{completed.stderr}")
+    try:
+        comparison = json.loads(completed.stdout)
+    except json.JSONDecodeError as error:
+        raise RuntimeError(f"CLI 未返回有效无共同样本 JSON：{completed.stdout}\n{completed.stderr}") from error
+    (output / "cli-no-shared-comparison.json").write_text(completed.stdout, encoding="utf-8")
+
+    csv_path = output / "cli-no-shared-comparison.csv"
+    csv_command = [*command, "--format", "csv", "--output", str(csv_path)]
+    completed = subprocess.run(csv_command, cwd=ROOT, env=environment, capture_output=True,
+                               text=True, timeout=timeout, check=False)
+    if completed.returncode:
+        raise RuntimeError(f"CLI 无共同样本 CSV 对比失败：{' '.join(csv_command)}\n{completed.stdout}\n{completed.stderr}")
+    try:
+        csv_status = json.loads(completed.stdout)
+    except json.JSONDecodeError as error:
+        raise RuntimeError(f"CLI 未返回有效无共同样本 CSV 状态：{completed.stdout}\n{completed.stderr}") from error
+    if csv_status.get("status") != "no_shared_samples" or not csv_path.is_file():
+        raise AssertionError(f"CLI 无共同样本 CSV 导出状态异常：{csv_status}")
+    with csv_path.open(encoding="utf-8-sig", newline="") as csv_file:
+        reader = csv.DictReader(csv_file)
+        csv_rows = list(reader)
+
+    markdown_path = output / "cli-no-shared-comparison.md"
+    markdown_command = [*command, "--format", "markdown", "--output", str(markdown_path)]
+    completed = subprocess.run(markdown_command, cwd=ROOT, env=environment, capture_output=True,
+                               text=True, timeout=timeout, check=False)
+    if completed.returncode:
+        raise RuntimeError(
+            f"CLI 无共同样本 Markdown 对比失败：{' '.join(markdown_command)}\n{completed.stdout}\n{completed.stderr}"
+        )
+    try:
+        markdown_status = json.loads(completed.stdout)
+    except json.JSONDecodeError as error:
+        raise RuntimeError(
+            f"CLI 未返回有效无共同样本 Markdown 状态：{completed.stdout}\n{completed.stderr}"
+        ) from error
+    if markdown_status.get("status") != "no_shared_samples" or not markdown_path.is_file():
+        raise AssertionError(f"CLI 无共同样本 Markdown 导出状态异常：{markdown_status}")
+    markdown_report = markdown_path.read_text(encoding="utf-8")
+    return comparison, csv_rows, markdown_report
+
+
 def stop_process(process: subprocess.Popen | None) -> None:
     if process is None or process.poll() is not None:
         return
@@ -202,8 +255,12 @@ def main(homepage_entry: bool = False) -> None:
     except ModuleNotFoundError:
         parser.error("缺少 Playwright，请运行 uv run --with playwright python -m playwright install chromium")
 
-    output = args.output.resolve() if args.output else Path(tempfile.mkdtemp(prefix="eval-run-diff-smoke-"))
-    output.mkdir(parents=True, exist_ok=True)
+    if args.output:
+        output_root = args.output.resolve()
+        output_root.mkdir(parents=True, exist_ok=True)
+        output = Path(tempfile.mkdtemp(prefix="eval-run-diff-smoke-", dir=output_root))
+    else:
+        output = Path(tempfile.mkdtemp(prefix="eval-run-diff-smoke-"))
     storage = output / "results"
     storage.mkdir(exist_ok=True)
     templates = output / "templates"
@@ -256,6 +313,8 @@ def main(homepage_entry: bool = False) -> None:
         candidate_run = run_evaluation(environment, config_path, "Candidate",
                                        ["improved-score", "regressed-score", "unchanged-score", "candidate-only"],
                                        args.timeout)
+        baseline_only_run = run_evaluation(environment, config_path, "Baseline", ["baseline-only"], args.timeout)
+        candidate_only_run = run_evaluation(environment, config_path, "Candidate", ["candidate-only"], args.timeout)
         evaluation_paths = [storage / f"{run['evaluation_id']}.json" for run in (baseline_run, candidate_run)]
         evaluations = [json.loads(path.read_text(encoding="utf-8")) for path in evaluation_paths]
         source_hashes = [hashlib.sha256(path.read_bytes()).hexdigest() for path in evaluation_paths]
@@ -283,6 +342,14 @@ def main(homepage_entry: bool = False) -> None:
         assert [check["passed"] for check in unchanged_candidate["checks"]] == [True, False]
         assert baseline_rows["baseline-only"]["passed"] is True
         assert candidate_rows["candidate-only"]["passed"] is True
+
+        isolated_evaluations = [
+            json.loads((storage / f"{run['evaluation_id']}.json").read_text(encoding="utf-8"))
+            for run in (baseline_only_run, candidate_only_run)
+        ]
+        assert [evaluation["selected_case_ids"] for evaluation in isolated_evaluations] == [
+            ["baseline-only"], ["candidate-only"],
+        ]
 
         sys.path.insert(0, str(ROOT / "src"))
         from prompt_eval_arena.experiment_compare import build_comparison
@@ -331,6 +398,28 @@ def main(homepage_entry: bool = False) -> None:
         assert csv_by_case["improved-score"]["候选回答"] == improved_candidate["response"]
         assert csv_by_case["baseline-only"]["变化"] == "移除样本"
         assert csv_by_case["candidate-only"]["变化"] == "新增样本"
+
+        no_shared_comparison, no_shared_csv_rows, no_shared_markdown_report = run_no_shared_comparison(
+            environment, config_path, baseline_only_run, candidate_only_run,
+            "Baseline", "Candidate", output, args.timeout,
+        )
+        assert no_shared_comparison["status"] == "no_shared_samples"
+        assert no_shared_comparison["comparison_status"] == "no_shared_samples"
+        assert no_shared_comparison["message"] == "两次实验没有共同样本，无法进行逐样本评分比较。"
+        assert no_shared_comparison["summary"]["matched_cases"] == 0
+        assert no_shared_comparison["summary"]["added_cases"] == 1
+        assert no_shared_comparison["summary"]["removed_cases"] == 1
+        no_shared_statuses = {
+            sample["case_id"]: sample["status"] for sample in no_shared_comparison["samples"]
+        }
+        assert no_shared_statuses == {"baseline-only": "移除样本", "candidate-only": "新增样本"}
+        assert len(no_shared_csv_rows) == 2
+        assert {row["样本编号"]: row["变化"] for row in no_shared_csv_rows} == no_shared_statuses
+        for fragment in (
+            "两次实验没有共同样本，无法进行逐样本评分比较。", "共同 0 个", "候选新增 1 个",
+            "候选缺失 1 个", "baseline-only", "candidate-only", "候选缺失", "候选新增",
+        ):
+            assert fragment in no_shared_markdown_report, no_shared_markdown_report
 
         with log_path.open("wb") as log_file:
             app_process = subprocess.Popen(
@@ -385,7 +474,7 @@ def main(homepage_entry: bool = False) -> None:
                     else:
                         page.goto(base_url + "/experiment-compare.html", wait_until="networkidle")
                         expect(page.locator("#evaluation-count")).to_have_text(
-                            "已保存 2 次实验", timeout=args.timeout * 1000
+                            "已保存 4 次实验", timeout=args.timeout * 1000
                         )
                         page.locator("#baseline-evaluation").select_option(evaluations[0]["id"])
                         page.locator("#candidate-evaluation").select_option(evaluations[1]["id"])
@@ -454,24 +543,70 @@ def main(homepage_entry: bool = False) -> None:
                     expect(added.locator(".answer-column").nth(0).locator(".answer-text")).to_have_text("此实验未运行该样本")
                     expect(added.locator(".answer-column").nth(0).locator(".score-value")).to_have_text("未评分")
 
+                    page.locator("#baseline-evaluation").select_option(isolated_evaluations[0]["id"])
+                    page.locator("#candidate-evaluation").select_option(isolated_evaluations[1]["id"])
+                    page.locator("#baseline-variant").select_option("Baseline")
+                    page.locator("#candidate-variant").select_option("Candidate")
+                    page.locator("#compare-button").click()
+                    expect(page.locator("#comparison-result")).to_be_visible()
+                    expect(page.locator("#comparison-notices")).to_contain_text(
+                        "两次实验没有共同样本，无法进行逐样本评分比较。"
+                    )
+                    no_shared_metrics = page.locator("#comparison-summary .metric")
+                    expect(no_shared_metrics).to_have_count(15)
+
+                    def expect_no_shared_metric(label: str, value: str) -> None:
+                        card = no_shared_metrics.filter(has=page.get_by_text(label, exact=True))
+                        expect(card).to_have_count(1)
+                        expect(card.locator(".metric-value")).to_have_text(value)
+
+                    expect_no_shared_metric("对齐样本", "0")
+                    expect(no_shared_metrics.filter(
+                        has=page.get_by_text("对齐样本", exact=True)
+                    )).to_contain_text("新增 1 · 移除 1")
+                    expect_no_shared_metric("可比较评分样本", "0")
+                    expect_no_shared_metric("基线平均评分", "暂不可用")
+                    expect_no_shared_metric("候选平均评分", "暂不可用")
+                    no_shared_cards = page.locator("#comparison-cases .comparison-case")
+                    expect(no_shared_cards).to_have_count(2)
+                    expect(
+                        page.locator('.comparison-case[data-case-id="baseline-only"] .comparison-summary')
+                    ).to_contain_text("移除样本")
+                    expect(
+                        page.locator('.comparison-case[data-case-id="baseline-only"] .badge.coverage')
+                    ).to_have_text("候选缺失")
+                    expect(
+                        page.locator('.comparison-case[data-case-id="candidate-only"] .comparison-summary')
+                    ).to_contain_text("新增样本")
+                    expect(
+                        page.locator('.comparison-case[data-case-id="candidate-only"] .badge.coverage')
+                    ).to_have_text("基线缺失")
+
                     actual_hashes = [hashlib.sha256(path.read_bytes()).hexdigest() for path in evaluation_paths]
                     assert actual_hashes == source_hashes, "网页导入修改了 CLI 保存的原始评测文件"
                     assert not page_errors, page_errors
                     summary = {
                         "evaluation_ids": [evaluation["id"] for evaluation in evaluations],
+                        "no_shared_evaluation_ids": [evaluation["id"] for evaluation in isolated_evaluations],
                         "source_evaluations_unchanged": True,
-                        "provider_requests": len(evaluations[0]["variants"][0]["rows"])
-                        + len(evaluations[1]["variants"][0]["rows"]),
+                        "provider_requests": sum(
+                            len(evaluation["variants"][0]["rows"])
+                            for evaluation in (*evaluations, *isolated_evaluations)
+                        ),
                         "comparison": comparison["summary"],
                         "cli_comparison": cli_comparison["summary"],
                         "cli_json_csv_and_markdown": "已验证",
+                        "cli_no_shared_json_csv_and_markdown": "已验证",
                         "saved_evaluation_scorecards": "API 与页面总分均已验证",
                         "homepage_evaluation_picker_and_comparison": "已验证" if homepage_entry else "未运行",
                         "comparison_metrics": "已验证",
                         "shared_sample_improved_regressed_unchanged_scores_and_checks": "已验证",
                         "one_sided_sample_states": "已验证",
+                        "no_shared_samples_status_and_notice": "已验证",
                         "browser_errors_or_http_5xx": page_errors,
                     }
+                    if args.output:
+                        summary["output_directory"] = str(output)
                     (output / "summary.json").write_text(
                         json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
                     )

@@ -39,6 +39,7 @@ from prompt_eval_arena.failure_workbench import (
     load_dataset,
     save_dataset,
 )
+from prompt_eval_arena.failure_clusters import build_failure_clusters
 from prompt_eval_arena.cost_report import aggregate_evaluation, validate_prices
 from prompt_eval_arena.dataset_sampling import preview_sample, save_sampled_dataset
 from prompt_eval_arena.experiment_compare import build_comparison as build_experiment_comparison
@@ -1187,6 +1188,28 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     evaluation = runner.get_evaluation(summary["id"])
                     summary["side_by_side_reviews"] = side_by_side_summaries(evaluation) if evaluation else []
                 self._json(200, summaries)
+            elif path.startswith("/api/evaluations/") and path.endswith("/failure-clusters"):
+                evaluation_id = path[len("/api/evaluations/"):-len("/failure-clusters")].strip("/")
+                if not evaluation_id or "/" in evaluation_id:
+                    self._json(404, {"error": "找不到这份评测结果"})
+                    return
+                evaluation = runner.get_evaluation(evaluation_id)
+                if evaluation is None:
+                    self._json(404, {"error": "找不到这份评测结果"})
+                    return
+                query = parse_qs(parsed.query, keep_blank_values=True)
+                variant_name = query.get("variant_name", [None])[-1] or None
+                all_examples = query.get("all_examples", ["false"])[-1].lower() in {"1", "true", "yes"}
+                try:
+                    result = build_failure_clusters(
+                        evaluation, variant_name=variant_name, include_all_examples=all_examples,
+                    )
+                except ValueError as error:
+                    self._json(400, {"error": str(error)})
+                else:
+                    response = dict(result)
+                    response["evaluation_id"] = evaluation_id
+                    self._json(200, response)
             elif path.startswith("/api/tagged-summary/evaluations/"):
                 evaluation_id = path.removeprefix("/api/tagged-summary/evaluations/").strip("/")
                 if not evaluation_id or "/" in evaluation_id:

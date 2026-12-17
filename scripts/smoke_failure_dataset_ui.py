@@ -49,7 +49,7 @@ class LocalProviderHandler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    with tempfile.TemporaryDirectory(prefix="failure-dataset-ui-smoke-", dir=ROOT) as scratch:
+    with tempfile.TemporaryDirectory(prefix="failure-dataset-ui-smoke-", dir=ROOT.parent) as scratch:
         scratch_path = Path(scratch)
         cases_path = scratch_path / "cases.jsonl"
         shutil.copyfile(EXAMPLE / "cases.jsonl", cases_path)

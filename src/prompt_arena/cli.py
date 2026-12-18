@@ -455,10 +455,11 @@ def _evaluation_export_failed_cases(args: argparse.Namespace) -> None:
         raise ValueError("导出文件已存在；请指定新的输出路径")
 
     cases_by_id: dict[str, dict] = {}
+    provenance_by_id: dict[str, dict] = {}
     scoring_failure_ids: set[str] = set()
     execution_error_ids: set[str] = set()
     skipped_execution_errors = 0
-    skipped_without_result = 0
+    skipped_without_answer = 0
     for variant in selected_variants:
         variant_name = variant["name"]
         rows = variant.get("rows")
@@ -475,6 +476,8 @@ def _evaluation_export_failed_cases(args: argparse.Namespace) -> None:
                 failure_type = "execution_error"
                 if not args.include_errors:
                     skipped_execution_errors += 1
+                    if not isinstance(row.get("response"), str):
+                        skipped_without_answer += 1
                     continue
             else:
                 checks = row.get("checks", [])
@@ -494,7 +497,7 @@ def _evaluation_export_failed_cases(args: argparse.Namespace) -> None:
                 if not is_scoring_failure:
                     continue
                 if not isinstance(row.get("response"), str):
-                    skipped_without_result += 1
+                    skipped_without_answer += 1
                     continue
                 failure_type = "scoring_failure"
 
@@ -525,12 +528,31 @@ def _evaluation_export_failed_cases(args: argparse.Namespace) -> None:
             if existing_case is not None and existing_case != case:
                 raise ValueError(f"不同评测版本中的样例“{case_id}”内容不一致")
             cases_by_id[case_id] = case
+            if existing_case is None:
+                provenance = {
+                    "evaluation_id": evaluation_id,
+                    "variant": variant_name,
+                    "case_id": case_id,
+                    "observed_answer": copy.deepcopy(row.get("response")),
+                    "checks": copy.deepcopy(row.get("checks", [])),
+                    "score": copy.deepcopy(row.get("score")),
+                    "passed": row.get("passed"),
+                    "failed": True,
+                }
+                if failure_type == "execution_error":
+                    provenance["error"] = row.get("error")
+                provenance_by_id[case_id] = provenance
             if failure_type == "execution_error":
                 execution_error_ids.add(case_id)
             else:
                 scoring_failure_ids.add(case_id)
 
-    cases = list(cases_by_id.values())
+    cases = []
+    for case_id, source_case in cases_by_id.items():
+        case = copy.deepcopy(source_case)
+        case["id"] = f"failure-{case_id}"
+        case["provenance"] = provenance_by_id[case_id]
+        cases.append(case)
     write_cases(output_path, cases)
     exported_ids = [case["id"] for case in cases]
     message = (
@@ -546,7 +568,8 @@ def _evaluation_export_failed_cases(args: argparse.Namespace) -> None:
         "scoring_failure_ids": sorted(scoring_failure_ids),
         "execution_error_ids": sorted(execution_error_ids),
         "skipped_execution_errors": skipped_execution_errors,
-        "skipped_without_result": skipped_without_result,
+        "skipped_without_answer": skipped_without_answer,
+        "skipped_without_result": skipped_without_answer,
         "empty_dataset": not cases,
         "output": str(args.output),
         "message": message,

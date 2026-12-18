@@ -1,5 +1,6 @@
 """Verify failed evaluations export and replay as an isolated JSONL dataset."""
 
+import copy
 import json
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -8,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 from threading import Lock, Thread
+from uuid import uuid4
 
 import yaml
 
@@ -171,6 +173,8 @@ def main() -> None:
         storage_dir.mkdir()
         source_config_path = work / "source-config.yaml"
         exported_cases_path = work / "exports" / "failed-cases.jsonl"
+        errors_export_path = work / "exports" / "failed-cases-with-errors.jsonl"
+        fallback_export_path = work / "exports" / "legacy-failed-cases.jsonl"
 
         provider = ThreadingHTTPServer(("127.0.0.1", 0), LocalProviderHandler)
         provider_thread = Thread(target=provider.serve_forever, daemon=True)
@@ -225,7 +229,7 @@ def main() -> None:
                 if line.strip()
             ]
             assert export["exported_count"] == 1, export
-            assert export["skipped_without_answer"] == 1, export
+            assert export["skipped_execution_errors"] == 1, export
             assert [case["provenance"]["case_id"] for case in exported_cases] == [FAILED_CASE_ID], (
                 exported_cases
             )
@@ -233,6 +237,55 @@ def main() -> None:
             assert exported_case["input"] == CASES[1]["input"], exported_case
             assert exported_case["expected"] == CASES[1]["expected"], exported_case
             assert exported_case["checks"] == CASES[1]["checks"], exported_case
+            assert exported_case["id"] == f"failure-{FAILED_CASE_ID}", exported_case
+
+            include_errors = run_cli(
+                environment,
+                "evaluation", "export-failed-cases",
+                "--config", str(source_config_path),
+                "--evaluation-id", evaluation_id,
+                "--variant", TEMPLATE_NAME,
+                "--include-errors",
+                "--output", str(errors_export_path),
+            )
+            errors_exported_cases = [
+                json.loads(line)
+                for line in errors_export_path.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+            assert include_errors["exported_count"] == 2, include_errors
+            assert include_errors["execution_error_ids"] == [ERROR_CASE_ID], include_errors
+            assert {case["provenance"]["case_id"] for case in errors_exported_cases} == {
+                FAILED_CASE_ID, ERROR_CASE_ID,
+            }, errors_exported_cases
+
+            legacy_evaluation = copy.deepcopy(saved_evaluation)
+            legacy_evaluation_id = str(uuid4())
+            legacy_evaluation["id"] = legacy_evaluation_id
+            legacy_variant = next(
+                item for item in legacy_evaluation["variants"]
+                if item["name"] == TEMPLATE_NAME
+            )
+            legacy_variant["rows"] = [copy.deepcopy(rows[FAILED_CASE_ID])]
+            for field in ("case", "input", "expected", "tags"):
+                legacy_variant["rows"][0].pop(field, None)
+            (storage_dir / f"{legacy_evaluation_id}.json").write_text(
+                json.dumps(legacy_evaluation), encoding="utf-8",
+            )
+            fallback_export = run_cli(
+                environment,
+                "evaluation", "export-failed-cases",
+                "--config", str(source_config_path),
+                "--evaluation-id", legacy_evaluation_id,
+                "--variant", TEMPLATE_NAME,
+                "--source-dataset", str(source_cases_path),
+                "--output", str(fallback_export_path),
+            )
+            fallback_case = json.loads(fallback_export_path.read_text(encoding="utf-8"))
+            assert fallback_export["exported_count"] == 1, fallback_export
+            assert fallback_case["input"] == CASES[1]["input"], fallback_case
+            assert fallback_case["expected"] == CASES[1]["expected"], fallback_case
+            assert fallback_case["checks"] == CASES[1]["checks"], fallback_case
 
             replay_config_path = work / "replay-config.yaml"
             make_config(
@@ -263,9 +316,12 @@ def main() -> None:
 
             print(json.dumps({
                 "result": "PASS",
+                "scope": "本地协议流程回放，不代表真实模型质量",
                 "source_evaluation": evaluation_id,
                 "exported_case_count": len(exported_cases),
-                "skipped_execution_errors": export["skipped_without_answer"],
+                "included_execution_errors": len(errors_exported_cases) - len(exported_cases),
+                "source_dataset_fallback_count": fallback_export["exported_count"],
+                "skipped_execution_errors": export["skipped_execution_errors"],
                 "replayed_case_id": exported_case["id"],
                 "provider_requests": len(LocalProviderHandler.calls),
                 "source_dataset_unchanged": True,

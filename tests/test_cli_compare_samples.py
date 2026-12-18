@@ -145,6 +145,20 @@ def test_compare_samples_regressions_only_filters_json_samples_and_alias(
     assert comparison["summary"]["total_cases"] == 5
 
 
+def test_compare_samples_reports_malformed_saved_json(tmp_path, monkeypatch, capsys):
+    config = _write_saved_evaluations(tmp_path)
+    malformed_path = config.parent / "results" / f"{BASELINE_ID}.json"
+    malformed_path.write_text("{broken", encoding="utf-8")
+
+    with pytest.raises(SystemExit) as error:
+        _invoke_compare_samples(monkeypatch, config)
+
+    assert error.value.code == 2
+    message = capsys.readouterr().err
+    assert "已保存的基线评测 JSON 格式错误" in message
+    assert BASELINE_ID in message
+
+
 def test_compare_samples_exports_filtered_markdown(tmp_path, monkeypatch, capsys):
     config = _write_saved_evaluations(tmp_path)
     output = tmp_path / "regressions.md"

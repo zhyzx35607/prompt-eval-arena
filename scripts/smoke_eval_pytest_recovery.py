@@ -83,12 +83,7 @@ def run_cli(environment: dict[str, str], config_path: Path) -> dict:
 
 def main() -> None:
     LocalProviderHandler.calls = 0
-    temp_root = os.environ.get("TMPDIR")
-    if not temp_root:
-        raise RuntimeError("请先设置可写的临时目录 TMPDIR")
-    work = Path(tempfile.mkdtemp(
-        prefix="eval-pytest-recovery-smoke-", dir=temp_root,
-    ))
+    work = Path(tempfile.mkdtemp(prefix="eval-pytest-recovery-smoke-"))
     cases_path = work / "cases.jsonl"
     cases_path.write_text(json.dumps({
         "id": CASE_ID,

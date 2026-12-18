@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -9,9 +10,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_eval_smoke_recovers_project_root_when_launched_elsewhere(tmp_path):
     script = ROOT / "scripts" / "smoke_eval_pytest_recovery.py"
+    environment = os.environ.copy()
+    environment.pop("TMPDIR", None)
     completed = subprocess.run(
         [sys.executable, str(script)],
         cwd=tmp_path,
+        env=environment,
         capture_output=True,
         text=True,
         encoding="utf-8",

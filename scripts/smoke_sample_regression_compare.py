@@ -236,18 +236,21 @@ def main() -> None:
             samples = {sample["case_id"]: sample for sample in full["samples"]}
             expected_statuses = {
                 "improvement": "改进",
-                "regression": "退步",
-                "quality-regression": "退步",
-                "unchanged": "持平",
-                "provider-error": "无法比较",
-                "baseline-only": "无法比较",
-                "candidate-only": "无法比较",
+                "regression": "退化",
+                "quality-regression": "退化",
+                "unchanged": "无变化",
+                "provider-error": "退化",
+                "baseline-only": "移除样本",
+                "candidate-only": "新增样本",
             }
-            assert {case_id: sample["status"] for case_id, sample in samples.items()} == expected_statuses
-            assert full["summary"]["total_samples"] == len(expected_statuses)
+            actual_statuses = {case_id: sample["status"] for case_id, sample in samples.items()}
+            assert actual_statuses == expected_statuses, actual_statuses
+            assert full["total_cases"] == len(expected_statuses)
+            assert full["summary"]["total_cases"] == len(expected_statuses)
             assert full["cases"] == full["samples"]
             assert samples["provider-error"]["baseline"]["score"] is not None
-            assert samples["provider-error"]["candidate"]["score"] is None
+            assert samples["provider-error"]["candidate"]["score"] == 0.0
+            assert samples["provider-error"]["score_delta"] < 0
             assert samples["provider-error"]["candidate"]["error"]
             assert samples["baseline-only"]["candidate"] is None
             assert samples["candidate-only"]["baseline"] is None
@@ -256,12 +259,12 @@ def main() -> None:
                 environment,
                 *_compare_command(config, baseline_run, candidate_run, "--filter", "regressions-only"),
             ).stdout)
-            assert filtered["filter"] == "退步"
-            assert filtered["filtered_samples"] == 2
+            assert filtered["filter"] == "regressions-only"
+            assert filtered["filtered_cases"] == 3
             assert {sample["case_id"] for sample in filtered["samples"]} == {
-                "regression", "quality-regression",
+                "provider-error", "regression", "quality-regression",
             }
-            assert all(sample["status"] == "退步" for sample in filtered["samples"])
+            assert all(sample["status"] == "退化" for sample in filtered["samples"])
             assert filtered["cases"] == filtered["samples"]
 
             markdown_path = root / "regressions.md"
@@ -274,9 +277,9 @@ def main() -> None:
                 ),
             ).stdout)
             markdown = markdown_path.read_text(encoding="utf-8")
-            assert markdown_status["sample_count"] == 2
+            assert markdown_status["sample_count"] == 3
             assert "regression" in markdown and "quality-regression" in markdown
-            assert "improvement" not in markdown and "provider-error" not in markdown
+            assert "provider-error" in markdown and "improvement" not in markdown
             assert "baseline-only" not in markdown and "candidate-only" not in markdown
             assert get_request_count() == requests_after_evaluations, "比较命令不应请求模型 provider"
         finally:

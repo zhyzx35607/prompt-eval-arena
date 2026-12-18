@@ -22,12 +22,12 @@ from prompt_eval_arena.experiment_compare import (
     build_comparison,
     export_csv as export_experiment_comparison_csv,
     export_markdown as export_experiment_comparison_markdown,
+    filter_comparison,
 )
 from prompt_eval_arena.experiment_scorecard import build_model_tag_aggregation
 from prompt_eval_arena.judge_calibration import JudgeCalibrationStore
 from prompt_eval_arena.model_value_map import aggregate_evaluation, export_csv, filter_candidates
 from prompt_eval_arena.prompt_sweeps import preview_sweep, run_sweep
-from prompt_eval_arena.regression_review import build_review, export_markdown, filter_review
 from .regression_baselines import _score, compare_evaluations, render_json, render_markdown
 from .runner import EvaluationRunner, build_case_messages, load_cases
 from .server import export_evaluation_csv, export_evaluation_jsonl, load_config, serve
@@ -529,15 +529,14 @@ def _evaluation_compare_samples(args: argparse.Namespace) -> None:
 
     baseline = _saved_evaluation(config, evaluation_ids[0], "基线")
     candidate = _saved_evaluation(config, evaluation_ids[1], "候选")
-    review = build_review(
+    comparison = build_comparison(
         baseline,
         candidate,
         args.baseline_variant,
         args.candidate_variant,
     )
-    review_filter = "all" if args.filter == "all" else "退步"
-    filtered_review = filter_review(review, review_filter)
-    filtered_review["cases"] = filtered_review["samples"]
+    filtered_comparison = filter_comparison(comparison, args.filter)
+    filtered_comparison["cases"] = filtered_comparison["samples"]
 
     if args.output:
         output_path = args.output.resolve()
@@ -551,9 +550,9 @@ def _evaluation_compare_samples(args: argparse.Namespace) -> None:
         output_path = None
 
     if args.format == "markdown":
-        content = export_markdown(review, review_filter)
+        content = export_experiment_comparison_markdown(comparison, args.filter)
     else:
-        content = json.dumps(filtered_review, ensure_ascii=False, indent=2) + "\n"
+        content = json.dumps(filtered_comparison, ensure_ascii=False, indent=2) + "\n"
 
     if output_path is None:
         print(content, end="")
@@ -561,8 +560,8 @@ def _evaluation_compare_samples(args: argparse.Namespace) -> None:
         output_path.parent.mkdir(parents=True, exist_ok=True)
         output_path.write_text(content, encoding="utf-8")
         print(json.dumps({
-            "filter": filtered_review["filter"],
-            "sample_count": filtered_review["filtered_samples"],
+            "filter": filtered_comparison["filter"],
+            "sample_count": filtered_comparison["filtered_cases"],
             "output": str(args.output),
         }, ensure_ascii=False))
 

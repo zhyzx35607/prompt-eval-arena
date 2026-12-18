@@ -1,6 +1,7 @@
 """Command line entry point."""
 
 import argparse
+import copy
 import csv
 import io
 import json
@@ -409,6 +410,146 @@ def _evaluation_export(args: argparse.Namespace) -> None:
         "format": export_format,
         "exported_count": exported_count,
         "output": str(args.output),
+    }, ensure_ascii=False))
+
+
+def _evaluation_export_failed_cases(args: argparse.Namespace) -> None:
+    config, _ = load_config(args.config)
+    evaluation_id = str(uuid.UUID(args.evaluation_id))
+    evaluation = _saved_evaluation(config, evaluation_id, "源")
+    variants = evaluation.get("variants")
+    if not isinstance(variants, list):
+        raise ValueError("源评测缺少有效的提示词版本")
+
+    selected_variants: list[dict] = []
+    for variant in variants:
+        if not isinstance(variant, dict):
+            raise ValueError("源评测包含无效的提示词版本")
+        variant_name = variant.get("name")
+        if not isinstance(variant_name, str) or not variant_name.strip():
+            raise ValueError("源评测包含缺少名称的提示词版本")
+        if args.variant is None or variant_name == args.variant:
+            selected_variants.append(variant)
+    if args.variant is not None and not selected_variants:
+        raise ValueError(f"源评测中找不到提示词版本：{args.variant}")
+
+    source_cases_by_id = None
+    source_dataset_path = None
+    if args.source_dataset is not None:
+        source_dataset_path = args.source_dataset.resolve()
+        if not source_dataset_path.is_file():
+            raise ValueError(f"找不到原始样例集：{args.source_dataset}")
+        source_cases_by_id = {
+            case["id"]: case for case in load_cases(source_dataset_path)
+        }
+
+    result_path = (config["storage_path"] / f"{evaluation_id}.json").resolve()
+    cases_path = config["cases_path"].resolve()
+    output_path = args.output.resolve()
+    protected_paths = {result_path, cases_path}
+    if source_dataset_path is not None:
+        protected_paths.add(source_dataset_path)
+    if output_path in protected_paths:
+        raise ValueError("导出路径不能覆盖评测结果或源样例集")
+    if output_path.exists():
+        raise ValueError("导出文件已存在；请指定新的输出路径")
+
+    cases_by_id: dict[str, dict] = {}
+    scoring_failure_ids: set[str] = set()
+    execution_error_ids: set[str] = set()
+    skipped_execution_errors = 0
+    skipped_without_result = 0
+    for variant in selected_variants:
+        variant_name = variant["name"]
+        rows = variant.get("rows")
+        if not isinstance(rows, list):
+            raise ValueError(f"源评测的提示词版本“{variant_name}”缺少有效的样例结果")
+        for row in rows:
+            if not isinstance(row, dict):
+                raise ValueError("源评测包含无效的样例结果")
+            case_id = row.get("case_id")
+            if not isinstance(case_id, str) or not case_id.strip():
+                raise ValueError("源评测包含缺少编号的样例结果")
+
+            if row.get("error"):
+                failure_type = "execution_error"
+                if not args.include_errors:
+                    skipped_execution_errors += 1
+                    continue
+            else:
+                checks = row.get("checks", [])
+                failed_check = isinstance(checks, list) and any(
+                    isinstance(check, dict) and check.get("passed") is False
+                    for check in checks
+                )
+                score = row.get("score")
+                low_score = (
+                    isinstance(score, (int, float))
+                    and not isinstance(score, bool)
+                    and score < 1
+                )
+                is_scoring_failure = (
+                    row.get("passed") is False or failed_check or low_score
+                )
+                if not is_scoring_failure:
+                    continue
+                if not isinstance(row.get("response"), str):
+                    skipped_without_result += 1
+                    continue
+                failure_type = "scoring_failure"
+
+            case = row.get("case")
+            if isinstance(case, dict) and case.get("id") != case_id:
+                raise ValueError(f"样例结果编号与案例快照不一致：{case_id}")
+            complete_snapshot = (
+                isinstance(case, dict)
+                and case.get("case_type") != "multiturn"
+                and "input" in case
+                and "expected" in case
+                and isinstance(case.get("checks"), list)
+                and bool(case["checks"])
+            )
+            if not complete_snapshot:
+                if source_cases_by_id is None:
+                    raise ValueError(
+                        f"评测结果中的样例“{case_id}”缺少完整输入或判分字段；"
+                        "请使用 --source-dataset 指定原始 JSONL 样例集"
+                    )
+                case = source_cases_by_id.get(case_id)
+                if case is None:
+                    raise ValueError(
+                        f"原始样例集中找不到编号为“{case_id}”的样例"
+                    )
+            case = copy.deepcopy(case)
+            existing_case = cases_by_id.get(case_id)
+            if existing_case is not None and existing_case != case:
+                raise ValueError(f"不同评测版本中的样例“{case_id}”内容不一致")
+            cases_by_id[case_id] = case
+            if failure_type == "execution_error":
+                execution_error_ids.add(case_id)
+            else:
+                scoring_failure_ids.add(case_id)
+
+    cases = list(cases_by_id.values())
+    write_cases(output_path, cases)
+    exported_ids = [case["id"] for case in cases]
+    message = (
+        f"已导出 {len(cases)} 个失败样例"
+        if cases
+        else "没有符合条件的失败样例，已创建空 JSONL 文件"
+    )
+    print(json.dumps({
+        "evaluation_id": evaluation_id,
+        "variant": args.variant,
+        "exported_count": len(cases),
+        "exported_ids": exported_ids,
+        "scoring_failure_ids": sorted(scoring_failure_ids),
+        "execution_error_ids": sorted(execution_error_ids),
+        "skipped_execution_errors": skipped_execution_errors,
+        "skipped_without_result": skipped_without_result,
+        "empty_dataset": not cases,
+        "output": str(args.output),
+        "message": message,
     }, ensure_ascii=False))
 
 
@@ -1151,6 +1292,21 @@ def build_parser() -> argparse.ArgumentParser:
                                            help="JSON 为完整评测记录；JSONL/CSV 含逐题回答与评分（默认：json）")
     evaluation_export_parser.add_argument("--output", type=Path, required=True, help="目标文件路径")
 
+    evaluation_export_failed_cases_parser = evaluation_commands.add_parser(
+        "export-failed-cases", help="将已保存评测中的失败样例导出为 JSONL 数据集",
+    )
+    evaluation_export_failed_cases_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"), help="配置文件路径")
+    evaluation_export_failed_cases_parser.add_argument("--evaluation-id", required=True, help="已保存评测的编号")
+    evaluation_export_failed_cases_parser.add_argument("--variant", help="可选的提示词版本名称；默认导出所有版本中的失败样例")
+    evaluation_export_failed_cases_parser.add_argument("--output", type=Path, required=True, help="目标 JSONL 数据集路径")
+    evaluation_export_failed_cases_parser.add_argument(
+        "--include-errors", action="store_true", help="同时导出请求执行错误的样例",
+    )
+    evaluation_export_failed_cases_parser.add_argument(
+        "--source-dataset", type=Path,
+        help="评测结果缺少完整案例快照时，按原样例编号补全的 JSONL 数据集",
+    )
+
     evaluation_compare_parser = evaluation_commands.add_parser("compare", help="比较两次已保存评测，不重新运行")
     evaluation_compare_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"), help="配置文件路径")
     evaluation_compare_parser.add_argument("--baseline-id", required=True, help="已保存基线评测的编号")
@@ -1297,6 +1453,8 @@ def main() -> None:
             _dataset_export(args)
         elif args.command == "evaluation" and args.evaluation_command == "export":
             _evaluation_export(args)
+        elif args.command == "evaluation" and args.evaluation_command == "export-failed-cases":
+            _evaluation_export_failed_cases(args)
         elif args.command == "evaluation" and args.evaluation_command == "compare":
             _evaluation_compare(args)
         elif args.command == "evaluation" and args.evaluation_command == "compare-samples":

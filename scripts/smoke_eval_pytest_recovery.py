@@ -17,6 +17,7 @@ TEMPLATE_NAME = "Pytest Root Recovery Smoke"
 CASE_ID = "pytest-root-recovery-case"
 EXPECTED_RESPONSE = "expected response"
 ACTUAL_RESPONSE = "intentionally incorrect response"
+API_KEY_SENTINEL = "recovery-smoke-not-a-real-credential"
 
 
 class LocalProviderHandler(BaseHTTPRequestHandler):
@@ -25,6 +26,9 @@ class LocalProviderHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         if self.path != "/v1/chat/completions":
             self.send_error(404, "Unexpected provider path")
+            return
+        if self.headers.get("Authorization") != f"Bearer {API_KEY_SENTINEL}":
+            self.send_error(401, "Unexpected provider credentials")
             return
         try:
             payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
@@ -65,6 +69,7 @@ def run_cli(environment: dict[str, str], config_path: Path) -> dict:
         timeout=30,
         check=False,
     )
+    assert API_KEY_SENTINEL not in completed.stdout + completed.stderr
     if completed.returncode:
         raise AssertionError(
             f"CLI failed ({completed.returncode}): {' '.join(command)}\n"
@@ -115,6 +120,7 @@ def main() -> None:
             "type": "openai-compatible",
             "base_url": f"http://127.0.0.1:{provider.server_port}/v1",
             "model": "pytest-root-recovery-smoke",
+            "api_key": API_KEY_SENTINEL,
             "temperature": 0,
             "timeout": 5,
         },
@@ -124,7 +130,10 @@ def main() -> None:
         summary = run_cli(environment, config_path)
         assert summary["case_count"] == 1, summary
         evaluation_path = storage_dir / f"{summary['evaluation_id']}.json"
-        evaluation = json.loads(evaluation_path.read_text(encoding="utf-8"))
+        persisted = evaluation_path.read_text(encoding="utf-8")
+        assert API_KEY_SENTINEL not in persisted
+        evaluation = json.loads(persisted)
+        assert evaluation["id"] == summary["evaluation_id"], evaluation
         assert evaluation["case_count"] == 1, evaluation
         variant = next(
             item for item in evaluation["variants"]
@@ -134,8 +143,14 @@ def main() -> None:
         row = variant["rows"][0]
         assert row["case_id"] == CASE_ID, row
         assert row["response"] == ACTUAL_RESPONSE, row
+        assert not row.get("error"), row
         assert row["passed"] is False, row
-        assert row["checks"] and row["checks"][0]["passed"] is False, row
+        assert row["checks"] == [{
+            "type": "exact",
+            "passed": False,
+            "detail": f"expected exactly {EXPECTED_RESPONSE!r}",
+        }], row
+        assert variant["pass_rate"] == variant["check_pass_rate"] == 0, variant
         assert LocalProviderHandler.calls == 1, LocalProviderHandler.calls
 
         print(json.dumps({
@@ -149,7 +164,11 @@ def main() -> None:
             "passed": row["passed"],
             "response": row["response"],
             "scores": row["checks"],
+            "pass_rate": variant["pass_rate"],
+            "check_pass_rate": variant["check_pass_rate"],
             "provider_requests": LocalProviderHandler.calls,
+            "secret_check": "PASS",
+            "cli_summary": summary,
         }, ensure_ascii=False, indent=2))
     finally:
         provider.shutdown()

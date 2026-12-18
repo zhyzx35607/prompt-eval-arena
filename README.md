@@ -417,7 +417,7 @@ uv run prompt-arena evaluation compare \
 
 将示例中的评测编号和版本名称替换为本机记录中的值。`--format` 可选 `json`、`csv` 或 `markdown`（也可写作 `md`），默认输出 JSON 到终端；指定 `--output` 可保存到文件。命令读取本机已保存的评测，不会重新运行模型。若评测编号无效或记录缺失，CLI 会明确指出基线或候选评测无法找到；若两次运行的数据集标识不一致，比较结果和 Markdown 报告会显示无法比较的原因。
 
-要端到端验证两次已保存评测的对比，可运行以下 smoke。脚本在隔离目录通过 CLI 和本地模拟模型服务生成四次评测，检查总体分数变化、逐样本改进 / 退步 / 持平、新增 / 移除样本、无共同样本提示，以及 JSON / CSV / Markdown 导出；同时启动真实网页核验并排结果及原始记录未被改写。它还会确认无效评测编号和缺失记录会返回明确的中文错误。测试不依赖外部模型服务。旧入口 `python scripts/smoke_eval_run_compare.py` 仍可使用。
+要端到端验证两次已保存评测的对比，可运行以下 smoke。`scripts/smoke_eval_run_comparison.py` 会在临时目录写入 JSONL 案例、提示词模板和配置，启动本地 OpenAI 兼容 fixture，再通过正式 `python -m prompt_arena.cli run` CLI 生成并保存四次评测。随后它使用正式 `python -m prompt_arena.cli evaluation compare` CLI 读取保存的评测，分别核对 JSON、CSV 和 Markdown 输出，并检查无效编号与缺失记录的中文错误。最后启动真实网页读取这些已保存评测，核验总体分数、逐样本改进 / 退步 / 持平、新增 / 移除样本、无共同样本提示、导出结果及原始记录完整性。整个流程使用临时输入和本地模拟服务，不依赖外部模型服务。默认结束后清理临时目录，可通过 `--output DIR` 保留生成评测、网页日志和摘要。旧入口 `python scripts/smoke_eval_run_compare.py` 仍可使用。
 
 运行前安装 Playwright 并准备 Chromium：
 
@@ -425,6 +425,8 @@ uv run prompt-arena evaluation compare \
 uv run --with playwright python -m playwright install chromium
 uv run --with playwright python scripts/smoke_eval_run_comparison.py
 ```
+
+该 smoke 的评测回答和评测记录均由正式 `run` CLI 生成，临时 JSON 只提供案例输入。网页对比阶段只读取已保存结果，不会再次调用模型。
 
 如需专门验证两次隔离评测在首页的已保存评测选择器和总分，以及实验对比页的运行总分变化、共同样本均分和逐条改进 / 退步 / 持平，可运行两次评测 smoke：
 

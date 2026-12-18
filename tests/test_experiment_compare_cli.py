@@ -118,6 +118,26 @@ def test_evaluation_compare_reports_dataset_incompatibility(tmp_path, monkeypatc
     assert comparison["reason"] == "只能比较同一数据集上的两次实验"
 
 
+@pytest.mark.parametrize(
+    ("side", "evaluation_id", "label"),
+    (("baseline", BASELINE_ID, "基线"), ("candidate", CANDIDATE_ID, "候选")),
+)
+def test_evaluation_compare_reports_malformed_saved_json(
+    tmp_path, monkeypatch, capsys, side, evaluation_id, label,
+):
+    config = _write_saved_evaluations(tmp_path)
+    malformed_path = config.parent / "results" / f"{evaluation_id}.json"
+    malformed_path.write_text("{broken", encoding="utf-8")
+
+    with pytest.raises(SystemExit) as error:
+        _invoke_compare(monkeypatch, config)
+
+    assert error.value.code == 2
+    message = capsys.readouterr().err
+    assert f"已保存的{label}评测 JSON 格式错误" in message
+    assert evaluation_id in message
+
+
 def test_evaluation_compare_reports_no_shared_samples(tmp_path, monkeypatch, capsys):
     config = _write_saved_evaluations(tmp_path, candidate_case_id="different-invoice")
 

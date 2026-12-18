@@ -619,7 +619,12 @@ def _evaluation_compare(args: argparse.Namespace) -> None:
     for label, evaluation_id, evaluation_path in zip(("基线", "候选"), evaluation_ids, evaluation_paths):
         if not evaluation_path.is_file():
             raise ValueError(f"找不到已保存的{label}评测：{evaluation_id}")
-        evaluation = json.loads(evaluation_path.read_text(encoding="utf-8"))
+        try:
+            evaluation = json.loads(evaluation_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as error:
+            raise ValueError(
+                f"已保存的{label}评测 JSON 格式错误：{error.msg}（编号：{evaluation_id}）"
+            ) from None
         if not isinstance(evaluation, dict):
             raise ValueError(f"已保存的{label}评测格式无效：{evaluation_id}")
         evaluations.append(evaluation)
@@ -1163,7 +1168,12 @@ def _saved_evaluation(config: dict[str, object], evaluation_id: str, label: str)
     evaluation_path = config["storage_path"] / f"{normalized_id}.json"
     if not evaluation_path.is_file():
         raise ValueError(f"找不到已保存的{label}评测：{normalized_id}")
-    evaluation = json.loads(evaluation_path.read_text(encoding="utf-8"))
+    try:
+        evaluation = json.loads(evaluation_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as error:
+        raise ValueError(
+            f"已保存的{label}评测 JSON 格式错误：{error.msg}（编号：{normalized_id}）"
+        ) from None
     if not isinstance(evaluation, dict):
         raise ValueError(f"已保存的{label}评测格式无效：{normalized_id}")
     return evaluation

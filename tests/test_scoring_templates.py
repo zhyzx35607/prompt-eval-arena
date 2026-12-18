@@ -26,5 +26,5 @@ def test_template_renders_case_input_and_nested_values():
     case = {"input": {"text": "Invoice 17", "supplier": {"name": "Cedar"}}}
     assert render_template("{{text}} from {{supplier.name}}", case) == "Invoice 17 from Cedar"
     assert render_template('{"source": "{{ input.text }}"}', case) == '{"source": "Invoice 17"}'
-    with pytest.raises(ValueError, match="missing template field 'supplier.id'"):
+    with pytest.raises(ValueError, match="缺少提示词模板变量 'supplier.id'"):
         render_template("{{supplier.id}}", case)

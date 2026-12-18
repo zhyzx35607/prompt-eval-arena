@@ -46,6 +46,41 @@ uv run prompt-arena serve --config examples/ollama.yaml
 
 打开 <http://127.0.0.1:8000>。内置的六条发票案例和两个提取模板可以直接用于评测。点击运行后，排行榜按案例通过率和平均响应时间排列；在结果检查区可以逐条查看输入、回答和未通过的检查项。已保存的评测可以重新打开，并从结果页制作和下载离线分享报告。
 
+## 本地预览提示词请求
+
+在仓库根目录安装项目依赖后，可直接复制运行以下命令预览一条样例请求：
+
+```sh
+uv sync --frozen --no-dev
+uv run --no-sync prompt-arena preview --config examples/ollama.yaml \
+  --template "Extract Concise" --case-id invoice-2041
+```
+
+示例使用 `examples/ollama.yaml` 指定的案例文件 `examples/cases/extraction.jsonl` 和模板目录 `examples/templates`；其中，`examples/cases/extraction.jsonl` 含有编号为 `invoice-2041` 的发票样例，`examples/templates/extract_concise.txt` 是名为 `Extract Concise` 的模板。预览仅在本机读取这些文件并组装请求，不需要 API key，不需要启动 Ollama 或其他模型服务，也不会发送网络请求、创建评测结果目录或保存评测记录。
+
+输出中的请求内容示例（为便于阅读，来源路径以仓库内相对路径表示）：
+
+```json
+{
+  "source": {
+    "config": "examples/ollama.yaml",
+    "template": "examples/templates/extract_concise.txt",
+    "cases": "examples/cases/extraction.jsonl"
+  },
+  "template_name": "Extract Concise",
+  "case_id": "invoice-2041",
+  "messages": [
+    {
+      "order": 1,
+      "role": "user",
+      "content": "Extract the invoice number, vendor, invoice date, due date, and total due from the text below. Return one JSON object with keys invoice_number, vendor, invoice_date, due_date, and total_due. Use YYYY-MM-DD dates and a number for total_due. Return JSON only; use null when a value is missing.\n\nNorthstar Office Supply\nINVOICE Invoice #: INV-2041\nIssued: November 4, 2026\nPayment due: December 4, 2026\nAmount due: $1,248.50\nPlease remit by the due date.\n"
+    }
+  ]
+}
+```
+
+这与其他预览用途不同：网页或 `dataset import --dry-run` 预览的是导入字段和样例，不会展示模型请求；`sweep preview` 展示的是提示词组合、各案例的提示词文本和预计调用次数；失败复盘中的抽样预览则用于检查准备保存为新数据集的样例。这里显示的是单个样例经过模板替换后实际组装的请求消息，不执行评分。该命令仅支持普通单轮样例；多轮对话样例不能用此命令预览。
+
 ## 在同一次评测中比较提示词版本
 
 在“提示词评测”的“选择案例和提示词”区域选择一批案例，添加至少两个提示词版本后点击“开始对比评测”。所有版本会使用相同的已选案例；若要单独观察提示词改动的影响，建议让各版本使用同一个模型。评测完成后，在结果页的“提示词版本对比”中选择基线和候选版本，查看汇总及各样本的评分变化。变化量为候选得分减去基线得分，负值表示回归；勾选“仅看回归”可聚焦退步样本，“交换版本”可反转比较方向。点击样本可回到本次评测的对应详情。

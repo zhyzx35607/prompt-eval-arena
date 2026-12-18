@@ -15,6 +15,22 @@ from .scoring import score_response
 from .templates import render_template
 
 
+def build_case_prompt(case: dict[str, Any], rendered_prompt: str) -> str:
+    """Add the image-case question when it is not already in the rendered prompt."""
+    question = case.get("input", {}).get("text") if isinstance(case.get("input"), dict) else None
+    if case.get("image") and isinstance(question, str) and question and question not in rendered_prompt:
+        return f"{rendered_prompt}\n\n问题：{question}"
+    return rendered_prompt
+
+
+def build_case_messages(config: dict[str, Any], case: dict[str, Any], rendered_prompt: str) -> list[dict[str, Any]]:
+    """Build the API messages for a rendered case prompt using the selected provider format."""
+    message_prompt = build_case_prompt(case, rendered_prompt)
+    provider_config = config.get("provider", config)
+    provider_kind = str(provider_config.get("type", "openai-compatible")).lower().replace("_", "-")
+    return [user_message(message_prompt, case.get("image"), provider_kind)]
+
+
 def load_cases(path: Path) -> list[dict[str, Any]]:
     cases = []
     seen = set()
@@ -241,17 +257,14 @@ class EvaluationRunner:
             selected_model = provider.model
             rows = []
             for case, prompt in zip(cases, rendered):
-                message_prompt = prompt
-                question = case.get("input", {}).get("text") if isinstance(case.get("input"), dict) else None
-                if case.get("image") and isinstance(question, str) and question and question not in prompt:
-                    message_prompt = f"{prompt}\n\n问题：{question}"
+                message_prompt = build_case_prompt(case, prompt)
                 row = {"case_id": case["id"], "input": case.get("input"), "expected": case.get("expected"),
                        "tags": list(case.get("tags", [])), "case": case, "prompt": message_prompt,
                        "model": selected_model}
                 try:
-                    response, latency_ms, usage = provider.generate_messages([
-                        user_message(message_prompt, case.get("image"), provider.kind)
-                    ])
+                    response, latency_ms, usage = provider.generate_messages(
+                        build_case_messages({"type": provider.kind}, case, prompt)
+                    )
                 except ProviderError as error:
                     rows.append(row | {"response": "", "latency_ms": None, "input_tokens": None, "output_tokens": None,
                                        "checks": [], "passed": False, "error": str(error)})

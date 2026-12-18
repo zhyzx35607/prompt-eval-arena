@@ -28,9 +28,9 @@ from prompt_eval_arena.judge_calibration import JudgeCalibrationStore
 from prompt_eval_arena.model_value_map import aggregate_evaluation, export_csv, filter_candidates
 from prompt_eval_arena.prompt_sweeps import preview_sweep, run_sweep
 from .regression_baselines import _score, compare_evaluations, render_json, render_markdown
-from .runner import EvaluationRunner, load_cases
+from .runner import EvaluationRunner, build_case_messages, load_cases
 from .server import export_evaluation_csv, export_evaluation_jsonl, load_config, serve
-from .templates import load_templates
+from .templates import load_templates, render_template
 
 
 class ChineseArgumentParser(argparse.ArgumentParser):
@@ -741,6 +741,52 @@ def _run(args: argparse.Namespace) -> None:
     }, ensure_ascii=False, indent=2))
 
 
+def _preview(args: argparse.Namespace) -> None:
+    config, config_path = load_config(args.config)
+    cases_path = config["cases_path"]
+    cases = load_cases(cases_path)
+    case = next((item for item in cases if item["id"] == args.case_id), None)
+    if case is None:
+        raise ValueError(f"找不到题目：{args.case_id}")
+    if case.get("case_type") == "multiturn":
+        raise ValueError(f"多轮对话样例“{case['id']}”需在多轮评测工作区运行，不能使用单轮模板预览。")
+
+    templates = load_templates(config["templates_path"])
+    selected = [item for item in templates if item["name"].casefold() == args.template.casefold()]
+    if not selected:
+        raise ValueError(f"找不到提示词模板：{args.template}")
+    if len(selected) > 1:
+        raise ValueError(f"提示词模板名称不唯一：{args.template}")
+    template = selected[0]
+
+    template_paths = [
+        path.resolve()
+        for path in sorted(config["templates_path"].iterdir())
+        if path.is_file()
+        and path.suffix.lower() in {".txt", ".md", ".prompt"}
+        and path.stem.replace("_", " ").replace("-", " ").title().casefold() == template["name"].casefold()
+    ]
+    if len(template_paths) != 1:
+        raise ValueError(f"无法唯一确定提示词模板文件：{args.template}")
+
+    rendered_prompt = render_template(template["template"], case)
+    messages = build_case_messages(config, case, rendered_prompt)
+    print(json.dumps({
+        "message": "以下为渲染后的请求消息预览；未调用模型，也未创建或保存评测记录。",
+        "source": {
+            "config": str(config_path),
+            "template": str(template_paths[0]),
+            "cases": str(cases_path),
+        },
+        "template_name": template["name"],
+        "case_id": case["id"],
+        "messages": [
+            {"order": index, **item}
+            for index, item in enumerate(messages, 1)
+        ],
+    }, ensure_ascii=False, indent=2))
+
+
 def _load_sweep_spec(path: Path) -> dict[str, object]:
     spec = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(spec, dict):
@@ -1091,6 +1137,11 @@ def build_parser() -> argparse.ArgumentParser:
     run_parser.add_argument("--tag", action="append", help="只运行带有指定标签的题目；可重复指定")
     run_parser.add_argument("--tag-match", choices=("any", "all"), default="any", help="多个标签的匹配方式：任一标签或全部标签")
 
+    preview_parser = commands.add_parser("preview", help="预览单个题目的模型请求，不调用模型或保存评测")
+    preview_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"), help="配置文件路径")
+    preview_parser.add_argument("--template", required=True, help="提示词模板名称")
+    preview_parser.add_argument("--case-id", required=True, help="要预览的题目编号（精确匹配）")
+
     regression_suite_parser = commands.add_parser("regression-suite", help="保存并重跑已确认的回归题目")
     regression_suite_commands = regression_suite_parser.add_subparsers(dest="regression_suite_command", required=True)
 
@@ -1185,6 +1236,8 @@ def main() -> None:
                 raise SystemExit(1)
         elif args.command == "run":
             _run(args)
+        elif args.command == "preview":
+            _preview(args)
         elif args.command == "regression-suite" and args.regression_suite_command == "create":
             _regression_suite_create(args)
         elif args.command == "regression-suite" and args.regression_suite_command == "list":

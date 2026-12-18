@@ -30,7 +30,7 @@ def render_template(template: str, case: dict[str, Any]) -> str:
             if isinstance(current, dict) and part in current:
                 current = current[part]
             else:
-                raise ValueError(f"Case {case.get('id', '(unnamed)')!r}: missing template field {path!r}")
+                raise ValueError(f"题目 {case.get('id', '(未命名)')!r} 缺少提示词模板变量 {path!r}")
         if isinstance(current, (dict, list)):
             import json
             return json.dumps(current, ensure_ascii=False)

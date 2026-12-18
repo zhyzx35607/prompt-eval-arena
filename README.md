@@ -222,6 +222,19 @@ uv run prompt-arena evaluation gate --config examples/ollama.yaml \
 
 评测有效但未达到任一门槛时，仍会打印指标和“未达标”，并以退出码 `1` 结束，便于在脚本或 CI 中阻止后续步骤；达标时以退出码 `0` 结束。评测编号字符无效时会提示“请提供已保存评测的编号”；找不到对应记录时会提示“找不到已保存的评测：<编号>”。保存记录的 JSON 无法解析或结构 / 评分数据无效时，CLI 会输出相应的中文错误，例如“已保存评测 JSON 格式错误”或“评测结果没有提示词版本”。
 
+## 将已保存评测中的失败样例导出为数据集
+
+要将评分未通过的样例导出为 JSONL 数据集，可使用 `evaluation export-failed-cases`。默认扫描所有提示词版本；使用 `--variant` 可只导出指定版本。请求执行错误默认不纳入；若需一并导出这些案例，添加 `--include-errors`。导出结果会保留案例内容，并记录来源评测、提示词版本、案例编号及已保存的模型回答。
+
+```sh
+uv run prompt-arena evaluation export-failed-cases \
+  --config examples/ollama.yaml \
+  --evaluation-id EVALUATION_UUID \
+  --output .prompt-arena/failures.jsonl
+```
+
+将 `EVALUATION_UUID` 替换为已保存评测的编号即可运行。需要纳入请求执行错误时，在命令中加入 `--include-errors`。如果评测结果来自较早版本、未保存完整案例内容，可用 `--source-dataset` 指定当时使用的 JSONL 数据集；命令会按案例编号精确匹配，补全原始案例内容。例如在上面的命令中添加 `--source-dataset examples/cases/extraction.jsonl`。该命令只读取已保存评测和可选的源数据集，不会调用模型或修改它们。
+
 ## 按错误或低分重跑已保存评测样本
 
 如果一次已保存评测中只有少数样本调用出错或得分偏低，可用 `evaluation rerun-failed` 按提示词版本筛选并重跑，不必重新运行全量案例。必须指定已保存评测编号和版本名称，并至少提供 `--errors` 或 `--below-score SCORE`。两个筛选条件同时提供时按 **OR** 合并：有调用错误，或得分低于阈值，任一成立即命中。得分范围为 0–1，`0.8` 表示 80%；阈值采用严格小于，恰好 `0.8` 不会命中。没有样本命中时，命令报告 0 条并结束，不调用模型，也不会创建重跑评测。默认沿用源评测保存的提示词；调试修改后的版本时可用 `--prompt-file` 指向新的 UTF-8 提示词模板文件。新模板仍以所选版本名称保存，因此可直接与原运行逐样例比较。

@@ -130,7 +130,9 @@ def main() -> None:
             )
             assert preview.returncode == 0, preview.stderr
             preview_output = json.loads(preview.stdout)
-            assert API_KEY_SENTINEL not in preview.stdout, "Preview must not print API credentials"
+            assert API_KEY_SENTINEL not in preview.stdout + preview.stderr, (
+                "Preview must not print API credentials"
+            )
             assert preview_output["source"] == {
                 "config": str(config_path.resolve()),
                 "template": str(template_path.resolve()),
@@ -138,10 +140,12 @@ def main() -> None:
             }, preview_output["source"]
             assert preview_output["template_name"] == TEMPLATE_NAME
             assert preview_output["case_id"] == CASE_ID
-            assert messages_without_order(preview_output["messages"]) == [{
+            assert preview_output["messages"] == [{
+                "order": 1,
                 "role": "user",
                 "content": EXPECTED_MESSAGE,
             }], preview_output["messages"]
+            assert [message["role"] for message in preview_output["messages"]] == ["user"]
             assert "未调用模型" in preview_output["message"]
             assert CapturedProviderHandler.calls == [], CapturedProviderHandler.calls
             assert storage_snapshot(storage_path) == storage_before_preview, (
@@ -156,10 +160,27 @@ def main() -> None:
             missing_error = missing_preview.stdout + missing_preview.stderr
             assert "缺少提示词模板变量 'absent_field'" in missing_error, missing_error
             assert CASE_ID in missing_error, missing_error
+            assert API_KEY_SENTINEL not in missing_error, (
+                "Preview errors must not print API credentials"
+            )
             assert CapturedProviderHandler.calls == [], CapturedProviderHandler.calls
             assert storage_snapshot(storage_path) == storage_before_preview, (
                 "Failed preview must not add, remove, or modify stored evaluation records"
             )
+
+            print("真实 CLI preview 输出：")
+            print(preview.stdout.rstrip())
+            print(
+                "角色顺序断言通过："
+                f"{preview_output['messages'][0]['order']}:{preview_output['messages'][0]['role']}"
+            )
+            print(f"缺失变量验证通过：退出码={missing_preview.returncode}；{missing_error.strip()}")
+            print(
+                "预览副作用断言通过：本地 HTTP 请求数=0；"
+                f"评测记录数={len(storage_before_preview)}→{len(storage_snapshot(storage_path))}；"
+                "记录文件快照未变。"
+            )
+            print("脱敏检查通过：成功与失败预览的 stdout/stderr 均未包含 API key sentinel。")
 
             run = run_cli(
                 "run", "--config", str(config_path), "--template", TEMPLATE_NAME,
@@ -187,6 +208,10 @@ def main() -> None:
             )
             assert saved_evaluation["selected_case_ids"] == [CASE_ID]
             assert existing_record_path.read_bytes() == storage_before_preview[existing_record_path.name]
+            print(
+                "真实 run 对照通过：本地 HTTP 请求数=1；"
+                f"评测记录数={len(storage_before_preview)}→{len(evaluation_files)}。"
+            )
             print("渲染请求预览烟测通过。")
         finally:
             provider.shutdown()

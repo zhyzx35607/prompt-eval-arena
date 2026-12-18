@@ -21,7 +21,7 @@ Prompt Arena 是一款本地运行的提示词与模型评测工作台。它可�
 - 在并排审阅台按样本对照提示词或模型版本的回答与评分，保存复核状态和备注，并导出 CSV。
 - 在实验结果、并排审阅和逐样本 A/B 页面为样本新增、修改或删除中文审阅备注，并按“有备注”或备注关键词筛选后重新打开样本。
 - 将有争议的样本加入人工复核队列，集中查看真实回答和评分，记录胜者或平局。
-- 从已保存评测中挑选一道或多道不满意的题目，创建命名提示词版本，只重跑所选题目进行快速试验并对照前后回答；试跑结果单独保存，不替代原始全量评测。
+- 从已保存评测中挑选一道或多道不满意的题目，或按执行错误和低分筛选样本，只重跑所选题目进行快速试验并对照前后回答；试跑结果单独保存，不替代原始全量评测。
 - 从已保存评测按标签、失败类别或评分范围筛选样本，按指定数量预览随机或分层抽样结果，并保存为可继续评测的新数据集。
 - 将验证过的提示词版本设为后续评测默认版本，或导出逐题对照报告。
 - 保存评测、盲评、对话评测与提示词改写结果，刷新或重新打开后继续查看。
@@ -186,6 +186,98 @@ uv run prompt-arena evaluation gate --config examples/ollama.yaml \
 两个门槛都使用 0–1 小数表示，例如 `0.8` 是 80%。命令读取该配置结果目录中已保存的评测，不会重新调用模型；先计算每个样本的通过评分项比例，再对所有提示词版本中的样本等权平均得到总体得分，通过率则是通过样本行数占样本总行数的比例。终端会显示评测编号、总体得分、通过率及各自的最低要求；两项指标均达到或等于门槛才算“达标”。
 
 评测有效但未达到任一门槛时，仍会打印指标和“未达标”，并以退出码 `1` 结束，便于在脚本或 CI 中阻止后续步骤；达标时以退出码 `0` 结束。评测编号字符无效时会提示“请提供已保存评测的编号”；找不到对应记录时会提示“找不到已保存的评测：<编号>”。保存记录的 JSON 无法解析或结构 / 评分数据无效时，CLI 会输出相应的中文错误，例如“已保存评测 JSON 格式错误”或“评测结果没有提示词版本”。
+
+## 按错误或低分重跑已保存评测样本
+
+如果一次已保存评测中只有少数样本调用出错或得分偏低，可用 `evaluation rerun-failed` 按提示词版本筛选并重跑，不必重新运行全量案例。必须指定已保存评测编号和版本名称，并至少提供 `--errors` 或 `--below-score SCORE`。两个筛选条件同时提供时按 **OR** 合并：有调用错误，或得分低于阈值，任一成立即命中。得分范围为 0–1，`0.8` 表示 80%；阈值采用严格小于，恰好 `0.8` 不会命中。没有样本命中时，命令报告 0 条并结束，不调用模型，也不会创建重跑评测。默认沿用源评测保存的提示词；调试修改后的版本时可用 `--prompt-file` 指向新的 UTF-8 提示词模板文件。新模板仍以所选版本名称保存，因此可直接与原运行逐样例比较。
+
+### 使用仓库自带样例
+
+以下流程从仓库自带的脱敏失败评测开始，将其复制到临时结果目录，避免改动示例文件。重跑会沿用已保存评测的模型设置，因此先把临时副本改为 Ollama；然后在仓库根目录同步依赖，确保 Ollama 服务正在运行，并下载本地模型：
+
+```sh
+uv sync
+ollama pull llama3.2
+
+DEMO_DIR="$(mktemp -d)"
+mkdir -p "$DEMO_DIR/results"
+cp examples/failure_workbench/saved-results/11111111-2222-4333-8444-555555555555.json \
+  "$DEMO_DIR/results/"
+uv run python - "$DEMO_DIR/results/11111111-2222-4333-8444-555555555555.json" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+evaluation_path = Path(sys.argv[1])
+evaluation = json.loads(evaluation_path.read_text(encoding="utf-8"))
+evaluation["provider"] = "ollama"
+evaluation["model"] = "llama3.2"
+evaluation_path.write_text(json.dumps(evaluation, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+PY
+cat > "$DEMO_DIR/prompt-arena.yaml" <<EOF
+cases: "$PWD/examples/failure_workbench/cases.jsonl"
+templates_dir: "$PWD/examples/failure_workbench"
+storage_dir: "$DEMO_DIR/results"
+provider:
+  type: ollama
+  base_url: http://localhost:11434
+  model: llama3.2
+  temperature: 0
+  timeout: 120
+EOF
+
+cat > "$DEMO_DIR/fixed-support-prompt.txt" <<'EOF'
+请直接回答问题，并严格满足题目要求的格式：{{input.question}}
+EOF
+
+uv run prompt-arena evaluation rerun-failed \
+  --config "$DEMO_DIR/prompt-arena.yaml" \
+  --evaluation-id 11111111-2222-4333-8444-555555555555 \
+  --variant "Support prompt" \
+  --prompt-file "$DEMO_DIR/fixed-support-prompt.txt" \
+  --errors --below-score 0.8
+```
+
+样例评测包含 `Support prompt` 的两个低分样本；`--below-score 0.8` 会命中它们，`--errors` 与低分条件按 OR 合并。运行摘要会报告命中数和预览样本；模型只会收到命中样本的请求。重跑会生成新的评测编号和独立结果，只包含本次重跑子集，不会覆盖原评测。结果保存在 `$DEMO_DIR/results/`，后续命令可用输出的新编号继续查看或比较。
+
+可用一个必然零命中的筛选确认边界行为：样例两条记录都不是调用错误，且得分为 0；由于 `0` 不小于 `0`，严格小于 `0` 不会命中任何记录，因此不会调用 Ollama：
+
+```sh
+uv run prompt-arena evaluation rerun-failed \
+  --config "$DEMO_DIR/prompt-arena.yaml" \
+  --evaluation-id 11111111-2222-4333-8444-555555555555 \
+  --variant "Support prompt" \
+  --below-score 0
+```
+
+新记录会保留来源关联，包括原评测编号、提示词版本和样本编号，便于回溯。将上一步重跑命令输出的新评测编号替换下面的 `RERUN_EVALUATION_UUID`，即可对照原始结果并导出 Markdown 报告：
+
+```sh
+uv run prompt-arena evaluation compare \
+  --config "$DEMO_DIR/prompt-arena.yaml" \
+  --baseline-id 11111111-2222-4333-8444-555555555555 --baseline-variant "Support prompt" \
+  --candidate-id RERUN_EVALUATION_UUID --candidate-variant "Support prompt" \
+  --format markdown --output "$DEMO_DIR/rerun-comparison.md"
+```
+
+比较命令只读取两份已保存结果，不会再次调用模型；由于候选评测仅含重跑子集，未重跑的原样本会作为候选侧缺失项显示。完成后可删除临时目录：`rm -rf "$DEMO_DIR"`。
+
+对自己的评测运行时，将 `--config` 指向对应配置文件，并把 `--evaluation-id` 和 `--variant` 替换为已保存评测的编号和版本名。例如，使用 `examples/ollama.yaml` 时，先用 `uv run prompt-arena run --config examples/ollama.yaml --template "Extract Concise"` 运行评测，再将该命令输出的评测编号和版本名用于 `evaluation rerun-failed`。
+
+### 运行 CLI 重跑烟测
+
+以下烟测从仓库根目录运行。它会在临时目录启动本地可计数的 OpenAI 兼容服务，并通过真实 CLI 创建包含通过、低分和执行错误样本的评测，再仅重跑命中样本。脚本会核对模型请求的样例编号和次数、来源关联、原评测不变、零命中不发请求，并实际执行逐样例对比；不需要 Ollama、外部 API 密钥或真实模型，也不会改动示例文件：
+
+```sh
+uv sync
+uv run python scripts/smoke_retry_failed_samples.py
+```
+
+工作台 API 的既有重跑路径另有独立烟测：
+
+```sh
+uv run python scripts/smoke_failed_case_rerun.py
+```
 
 ## 按标签筛选已保存评测结果
 

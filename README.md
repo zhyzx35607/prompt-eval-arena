@@ -864,12 +864,18 @@ uv run prompt-arena run --config examples/ollama.yaml \
 
 ## 开发与检查
 
-运行现有代码检查并构建项目：
+项目需要 Python 3.10 或更高版本和 `uv`；运行完整测试时由 `uv` 临时提供开发依赖 `pytest`，项目运行依赖由 `uv` 按配置安装。以下评测复验通过正式 CLI、临时案例和本地 OpenAI 兼容协议服务，检查真实生成的结果 JSON、样例数、回答状态及评分明细；不需要外部模型服务、API 密钥或浏览器。结果文件、临时输入、虚拟环境和 `uv` 缓存均放在 `$TMPDIR` 下，便于检查。
 
 ```sh
+: "${TMPDIR:?请先设置可写的临时目录 TMPDIR}"
+export UV_PROJECT_ENVIRONMENT="$TMPDIR/venv"
+export UV_CACHE_DIR="$TMPDIR/uv-cache"
 uv run --with pytest pytest -q
+uv run python scripts/smoke_eval_pytest_recovery.py
 uv build
 ```
+
+复验烟测成功时会输出评测编号、结果 JSON 路径、样例数量、失败状态和评分内容。此受控本地协议服务只验证评测调用及结果读写流程，不代表真实模型质量；若 `uv` 无法下载依赖，应先恢复 PyPI 网络或配置可用镜像，再重跑相同命令。
 
 A/B 审阅的浏览器冒烟验证会启动真实 Web 应用，通过配置的 OpenAI 兼容服务运行同一数据集的两个提示词版本，再逐条选择 A、B 和持平，检查统计即时更新、改判以及重新打开实验后的记录。先设置 `OPENAI_API_KEY`，按需设置 `OPENAI_BASE_URL` 和 `OPENAI_MODEL`，并安装 Chromium：
 

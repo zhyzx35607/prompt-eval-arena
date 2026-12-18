@@ -11,7 +11,7 @@ from typing import Any
 from prompt_eval_arena.experiment_scorecard import build_scorecard
 
 
-FILTERS = {"all", "score", "failure_category", "answer"}
+FILTERS = {"all", "score", "failure_category", "answer", "regressions-only"}
 
 
 def build_comparison(
@@ -160,7 +160,7 @@ def filter_comparison(
 ) -> dict[str, Any]:
     """Return a copy of a comparison containing only the selected changes."""
     if filter_by not in FILTERS:
-        raise ValueError("筛选类型必须是 all、score、failure_category 或 answer")
+        raise ValueError("筛选类型必须是 all、score、failure_category、answer 或 regressions-only")
     if tag_match not in {"any", "all"}:
         raise ValueError("tag_match must be 'any' or 'all'")
     if tags is None:
@@ -248,6 +248,7 @@ def export_markdown(
         "score": "评分变化",
         "failure_category": "失败类别变化",
         "answer": "回答变化",
+        "regressions-only": "仅退化样本",
     }
     shared_cases = summary.get("shared_cases", summary.get("matched_cases", 0))
     added_cases = summary.get("added_cases", 0)
@@ -733,6 +734,8 @@ def _experiment_info(evaluation: dict[str, Any], variant: dict[str, Any]) -> dic
 
 
 def _matches_filter(sample: dict[str, Any], filter_by: str) -> bool:
+    if filter_by == "regressions-only":
+        return sample["status"] == "退化"
     return {
         "score": sample["score_changed"],
         "failure_category": sample["failure_category_changed"],

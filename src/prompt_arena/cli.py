@@ -22,6 +22,7 @@ from prompt_eval_arena.experiment_compare import (
     build_comparison,
     export_csv as export_experiment_comparison_csv,
     export_markdown as export_experiment_comparison_markdown,
+    filter_comparison,
 )
 from prompt_eval_arena.experiment_scorecard import build_model_tag_aggregation
 from prompt_eval_arena.judge_calibration import JudgeCalibrationStore
@@ -512,6 +513,55 @@ def _evaluation_compare(args: argparse.Namespace) -> None:
         print(json.dumps({
             "status": comparison.get("status", "comparable"),
             "reason": comparison.get("reason"),
+            "output": str(args.output),
+        }, ensure_ascii=False))
+
+
+def _evaluation_compare_samples(args: argparse.Namespace) -> None:
+    config, _ = load_config(args.config)
+    evaluation_ids = []
+    for label, value in (("基线", args.baseline_id), ("候选", args.candidate_id)):
+        try:
+            evaluation_id = str(uuid.UUID(value))
+        except (ValueError, AttributeError):
+            raise ValueError(f"{label}评测编号必须是 UUID") from None
+        evaluation_ids.append(evaluation_id)
+
+    baseline = _saved_evaluation(config, evaluation_ids[0], "基线")
+    candidate = _saved_evaluation(config, evaluation_ids[1], "候选")
+    comparison = build_comparison(
+        baseline,
+        candidate,
+        args.baseline_variant,
+        args.candidate_variant,
+    )
+    filtered_comparison = filter_comparison(comparison, args.filter)
+    filtered_comparison["cases"] = filtered_comparison["samples"]
+
+    if args.output:
+        output_path = args.output.resolve()
+        evaluation_paths = {
+            (config["storage_path"] / f"{evaluation_id}.json").resolve()
+            for evaluation_id in evaluation_ids
+        }
+        if output_path in evaluation_paths:
+            raise ValueError("输出路径不能覆盖已保存评测")
+    else:
+        output_path = None
+
+    if args.format == "markdown":
+        content = export_experiment_comparison_markdown(comparison, args.filter)
+    else:
+        content = json.dumps(filtered_comparison, ensure_ascii=False, indent=2) + "\n"
+
+    if output_path is None:
+        print(content, end="")
+    else:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(content, encoding="utf-8")
+        print(json.dumps({
+            "filter": filtered_comparison["filter"],
+            "sample_count": filtered_comparison["filtered_cases"],
             "output": str(args.output),
         }, ensure_ascii=False))
 
@@ -1111,6 +1161,28 @@ def build_parser() -> argparse.ArgumentParser:
                                            help="输出格式：json、csv 或 markdown（md）（默认：json）")
     evaluation_compare_parser.add_argument("--output", type=Path, help="可选的输出文件路径；默认输出到终端")
 
+    evaluation_compare_samples_parser = evaluation_commands.add_parser(
+        "compare-samples", help="逐样本对比两次已保存评测的评分，不重新运行模型",
+    )
+    evaluation_compare_samples_parser.add_argument(
+        "--config", type=Path, default=Path("prompt-arena.yaml"), help="配置文件路径",
+    )
+    evaluation_compare_samples_parser.add_argument("--baseline-id", required=True, help="已保存基线评测的编号")
+    evaluation_compare_samples_parser.add_argument("--candidate-id", required=True, help="已保存候选评测的编号")
+    evaluation_compare_samples_parser.add_argument("--baseline-variant", help="基线评测中的提示词版本名称")
+    evaluation_compare_samples_parser.add_argument("--candidate-variant", help="候选评测中的提示词版本名称")
+    evaluation_compare_samples_parser.add_argument(
+        "--filter", choices=("all", "regressions-only"), default="all",
+        help="样本筛选：all 包含改进、退步、持平和无法比较；regressions-only 仅显示退步（默认：all）",
+    )
+    evaluation_compare_samples_parser.add_argument(
+        "--format", choices=("json", "markdown"), default="json",
+        help="输出格式：json 或 markdown（默认：json）",
+    )
+    evaluation_compare_samples_parser.add_argument(
+        "--output", type=Path, help="可选的输出文件路径；默认输出到终端",
+    )
+
     evaluation_tag_summary_parser = evaluation_commands.add_parser(
         "tag-summary", help="按模型、提示词版本和标签汇总已保存评测，不重新运行模型",
     )
@@ -1227,6 +1299,8 @@ def main() -> None:
             _evaluation_export(args)
         elif args.command == "evaluation" and args.evaluation_command == "compare":
             _evaluation_compare(args)
+        elif args.command == "evaluation" and args.evaluation_command == "compare-samples":
+            _evaluation_compare_samples(args)
         elif args.command == "evaluation" and args.evaluation_command == "rerun-failed":
             _evaluation_rerun_failed(args)
         elif args.command == "evaluation" and args.evaluation_command == "tag-summary":

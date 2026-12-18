@@ -451,7 +451,23 @@ uv run prompt-arena run --config examples/ollama.yaml \
 4. 在要记录的样本中填写“失败原因”和“处理记录”并保存。失败原因用于说明样本为何退步；处理记录用于补充拟采取或已完成的修复。再次打开审查时可查看并编辑已有记录；不需要记录的样本可留空。示例记录见 `examples/review_notes/sample-review-notes.json`。
 5. 将“样本状态”设为“退步”后点击“导出 Markdown”。导出的报告保留完整汇总，明细按当前状态筛选，并包含样本的失败原因和处理记录，便于团队分享与跟进。
 
-两次评测按样本编号（`case_id`）的并集对齐。若双方都记录了数据集编号且编号不同，则不能比较。每题得分为布尔检查项的通过比例，变化量为候选得分减去基线得分。任一侧缺少样本、请求出错或评分项为空或无效时，该题标为“无法比较”。
+两次评测按样本编号（`case_id`）的并集对齐。若双方都记录了数据集编号且编号不同，则不能比较。每题得分为布尔检查项的通过比例，变化量为候选得分减去基线得分；只有两侧都有有效得分且候选分数更低时，才标为“退步”。缺少样本、请求执行出错、评分项为空或无效时，该题标为“无法比较”，不算作质量退步，也不会进入退步筛选。
+
+### 用命令行导出退步样本并继续迭代
+
+完成上面的两次真实评测并记录评测编号后，也可用 CLI 只导出退步样本的 Markdown 清单。以下示例将“Extract Concise”作为基线、“Extract Careful”作为候选；多版本评测请分别指定两侧版本名。该命令只读取已保存结果，不会重新调用模型：
+
+```sh
+uv run prompt-arena evaluation compare-samples \
+  --config examples/ollama.yaml \
+  --baseline-id BASELINE_EVALUATION_UUID --baseline-variant "Extract Concise" \
+  --candidate-id CANDIDATE_EVALUATION_UUID --candidate-variant "Extract Careful" \
+  --regressions-only --format markdown --output regressions.md
+```
+
+Markdown 报告列出基线和候选的运行名称、编号、提示词版本及模型，数据集和全体样本的改进、退步、持平、无法比较数量；正文只包含筛选出的退步样本，并展示样本编号、分数变化、问题、参考答案，以及双方的得分和回答。执行错误会计为“无法比较”，而不是质量退步；使用全量筛选查看时，报告还会在对应运行一侧显示错误信息。
+
+若要修复候选评测中执行出错或低于指定绝对分数阈值的样本，可按[重跑已保存评测样本](#按错误或低分重跑已保存评测样本)中的流程使用 `evaluation rerun-failed`，通过 `--prompt-file` 指定修改后的模板，并用 `--errors` 或 `--below-score` 选择样本。注意，`--below-score` 按单次评测的得分阈值筛选，不会自动按两次评测的分数变化寻找回归。重跑会保存为新评测，不覆盖原结果；将新评测编号作为候选编号再次运行 `evaluation compare-samples`，即可重新检查回归并导出 Markdown。重跑评测只包含命中的样本，因此原评测中未重跑的样本在对比中会显示为候选侧缺失、无法比较。
 
 评分回归审查页另有一份免模型的浏览器烟测：它通过工作台接口导入合成 JSONL 数据集和两份关联评测，重启本地服务后用 Chromium 读取已保存的结果，检查退步优先排序、上一条和下一条切换，以及筛选后只导出退步样本的 Markdown。先安装 Playwright / Chromium，再运行：
 

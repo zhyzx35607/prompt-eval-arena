@@ -38,6 +38,8 @@ jobs:
         run: uv run python scripts/smoke_rendered_request_preview.py
       - run: uv run --with pytest pytest -q
       - run: uv build
+      - name: 构建包真实评测入口冒烟验证
+        run: python scripts/smoke_prompt_eval_ci_recovery.py
 
   browser-smoke-core:
     runs-on: ubuntu-latest

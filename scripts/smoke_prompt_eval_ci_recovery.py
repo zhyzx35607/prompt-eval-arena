@@ -1,4 +1,4 @@
-"""Run an isolated CLI evaluation and verify the package build entry point."""
+"""Verify built-package CLI/API plumbing with a deterministic loopback fixture."""
 
 from configparser import ConfigParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -6,11 +6,15 @@ import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import sys
 import tarfile
 import tempfile
 import threading
+import time
+import urllib.error
+import urllib.request
 import uuid
 from zipfile import ZipFile
 
@@ -34,7 +38,7 @@ def require(condition: bool, stage: str, message: str) -> None:
 
 
 def failure_details(result: subprocess.CompletedProcess[str]) -> dict[str, object]:
-    output = result.stderr.strip() or result.stdout.strip()
+    output = "\n".join(part.strip() for part in (result.stdout, result.stderr) if part.strip())
     if len(output) > 2400:
         output = output[-2400:]
     return {"returncode": result.returncode, "output": output}
@@ -104,7 +108,7 @@ def start_provider_fixture():
     return server, thread, requests, errors, request_lock
 
 
-def write_inputs(temp_root: Path, port: int) -> tuple[Path, Path]:
+def write_inputs(temp_root: Path, provider_port: int, app_port: int) -> tuple[Path, Path]:
     cases_path = temp_root / "cases.jsonl"
     cases_path.write_text(json.dumps({
         "id": CASE_ID,
@@ -128,40 +132,29 @@ def write_inputs(temp_root: Path, port: int) -> tuple[Path, Path]:
         f"storage_dir: {json.dumps(str(storage_path))}\n"
         "provider:\n"
         "  type: openai-compatible\n"
-        f"  base_url: {json.dumps(f'http://127.0.0.1:{port}/v1')}\n"
+        f"  base_url: {json.dumps(f'http://127.0.0.1:{provider_port}/v1')}\n"
         f"  model: {MODEL}\n"
         "  temperature: 0\n"
-        "  timeout: 5\n",
+        "  timeout: 5\n"
+        "server:\n"
+        "  host: 127.0.0.1\n"
+        f"  port: {app_port}\n",
         encoding="utf-8",
     )
     return config_path, storage_path
 
 
-def run_cli(config_path: Path, storage_path: Path, env: dict[str, str]) -> tuple[str, dict[str, object]]:
+def run_cli(cli_path: Path, cwd: Path, config_path: Path, storage_path: Path,
+            env: dict[str, str]) -> tuple[str, dict[str, object]]:
     command = [
-        sys.executable,
-        "-m",
-        "prompt_arena.cli",
+        str(cli_path),
         "run",
         "--config",
         str(config_path),
         "--template",
         "Extract Concise",
     ]
-    try:
-        result = subprocess.run(
-            command,
-            cwd=ROOT,
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=False,
-        )
-    except subprocess.TimeoutExpired as error:
-        raise SmokeFailure("CLI run", "CLI evaluation exceeded 30 seconds") from error
-    if result.returncode != 0:
-        raise SmokeFailure("CLI run", "CLI evaluation failed", failure_details(result))
+    result = run_checked(command, "CLI run", cwd, env, timeout=30)
     try:
         summary = json.loads(result.stdout)
     except json.JSONDecodeError as error:
@@ -208,24 +201,116 @@ def run_cli(config_path: Path, storage_path: Path, env: dict[str, str]) -> tuple
     return evaluation_id, evaluation
 
 
-def run_build(output_dir: Path, env: dict[str, str]) -> tuple[Path, Path]:
-    command = ["uv", "build", "--out-dir", str(output_dir)]
+def run_checked(command: list[str], stage: str, cwd: Path, env: dict[str, str],
+                timeout: int = 180) -> subprocess.CompletedProcess[str]:
     try:
         result = subprocess.run(
             command,
-            cwd=ROOT,
+            cwd=cwd,
             env=env,
             capture_output=True,
             text=True,
-            timeout=180,
+            timeout=timeout,
             check=False,
         )
     except FileNotFoundError as error:
-        raise SmokeFailure("uv build", "uv executable was not found") from error
+        raise SmokeFailure(stage, f"Command executable was not found: {command[0]}") from error
     except subprocess.TimeoutExpired as error:
-        raise SmokeFailure("uv build", "uv build exceeded 180 seconds") from error
+        raise SmokeFailure(stage, f"Command exceeded {timeout} seconds") from error
     if result.returncode != 0:
-        raise SmokeFailure("uv build", "uv build failed", failure_details(result))
+        raise SmokeFailure(stage, f"Command failed: {' '.join(command)}", failure_details(result))
+    return result
+
+
+def install_wheel(wheel_path: Path, environment_path: Path, env: dict[str, str]) -> Path:
+    uv = shutil.which("uv")
+    require(uv is not None, "installed package", "uv executable was not found")
+    run_checked([uv, "venv", "--python", sys.executable, str(environment_path)],
+                "installed package environment", environment_path.parent, env)
+    scripts_dir = "Scripts" if os.name == "nt" else "bin"
+    python_name = "python.exe" if os.name == "nt" else "python"
+    executable_name = "prompt-arena.exe" if os.name == "nt" else "prompt-arena"
+    environment_python = environment_path / scripts_dir / python_name
+    run_checked([uv, "pip", "install", "--python", str(environment_python), str(wheel_path)],
+                "wheel installation", environment_path.parent, env)
+    cli_path = environment_path / scripts_dir / executable_name
+    require(cli_path.is_file(), "installed package", "Installed wheel did not create the prompt-arena command")
+    return cli_path
+
+
+def free_local_port() -> int:
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        return int(listener.getsockname()[1])
+
+
+def stop_process(process: subprocess.Popen[str]) -> None:
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+
+
+def run_product_api(cli_path: Path, cwd: Path, config_path: Path, app_port: int, evaluation_id: str,
+                    env: dict[str, str]) -> dict[str, object]:
+    command = [str(cli_path), "serve", "--config", str(config_path)]
+    try:
+        process = subprocess.Popen(
+            command,
+            cwd=cwd,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+    except OSError as error:
+        raise SmokeFailure("installed service", "Could not start the installed prompt-arena service") from error
+
+    try:
+        result: dict[str, object] | None = None
+        url = f"http://127.0.0.1:{app_port}/api/evaluations/{evaluation_id}"
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        for _ in range(50):
+            if process.poll() is not None:
+                output = process.stdout.read() if process.stdout else ""
+                raise SmokeFailure("installed service", "Installed prompt-arena service exited early",
+                                   {"returncode": process.returncode, "output": output[-2400:]})
+            try:
+                with opener.open(url, timeout=1) as response:
+                    require(response.status == 200, "product API", "Evaluation API did not return HTTP 200")
+                    result = json.loads(response.read().decode("utf-8"))
+                break
+            except urllib.error.HTTPError as error:
+                raise SmokeFailure("product API", "Evaluation API returned an HTTP error",
+                                   {"status": error.code}) from error
+            except (urllib.error.URLError, TimeoutError):
+                time.sleep(0.1)
+        require(result is not None, "installed service", "Evaluation API did not become ready")
+        require(isinstance(result, dict), "product API", "Evaluation API response was not an object")
+        require(result.get("id") == evaluation_id, "product API", "Evaluation API returned an unexpected evaluation")
+        require(result.get("model") == MODEL, "product API", "Evaluation API returned an unexpected model")
+        require(result.get("selected_case_ids") == [CASE_ID], "product API", "Evaluation API returned unexpected cases")
+        variants = result.get("variants")
+        require(isinstance(variants, list) and len(variants) == 1,
+                "product API", "Evaluation API did not return one template variant")
+        rows = variants[0].get("rows")
+        require(isinstance(rows, list) and len(rows) == 1, "product API", "Evaluation API did not return one case row")
+        require(rows[0].get("response") == RESPONSE and rows[0].get("passed") is True,
+                "product API", "Evaluation API returned an unexpected result row")
+        return result
+    except json.JSONDecodeError as error:
+        raise SmokeFailure("product API", "Evaluation API returned invalid JSON") from error
+    finally:
+        stop_process(process)
+        if process.stdout is not None:
+            process.stdout.close()
+
+
+def run_build(output_dir: Path, env: dict[str, str]) -> tuple[Path, Path]:
+    run_checked(["uv", "build", "--out-dir", str(output_dir)], "uv build", ROOT, env)
 
     wheels = list(output_dir.glob("*.whl"))
     require(len(wheels) == 1, "wheel", "uv build did not produce exactly one wheel")
@@ -282,44 +367,65 @@ def run_smoke() -> dict[str, object]:
     require(temp_root.is_dir(), "temporary directory", "TMPDIR is not an existing directory")
     with tempfile.TemporaryDirectory(prefix="prompt-eval-ci-recovery-", dir=temp_root) as temp_dir:
         temp_path = Path(temp_dir)
-        server, server_thread, requests, fixture_errors, request_lock = start_provider_fixture()
+        env = os.environ.copy()
+        for name in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV"):
+            env.pop(name, None)
+        configured_cache = os.environ.get("UV_CACHE_DIR")
+        cache_path = Path(configured_cache).resolve() if configured_cache else temp_root / "uv-cache"
         try:
-            config_path, storage_path = write_inputs(temp_path, server.server_port)
-            env = os.environ.copy()
-            src_path = str(ROOT / "src")
-            env["PYTHONPATH"] = os.pathsep.join(
-                path for path in (src_path, env.get("PYTHONPATH", "")) if path
-            )
-            env["UV_NO_PROGRESS"] = "1"
-            env["PYTHONDONTWRITEBYTECODE"] = "1"
+            cache_path.relative_to(temp_root.resolve())
+        except ValueError:
+            cache_path = temp_root / "uv-cache"
+        for name in ("TMPDIR", "TEMP", "TMP"):
+            env[name] = str(temp_path)
+        env["UV_CACHE_DIR"] = str(cache_path)
+        env["UV_PROJECT_ENVIRONMENT"] = str(temp_path / "project-venv")
+        env["UV_PYTHON_DOWNLOADS"] = "never"
+        env["UV_NO_PROGRESS"] = "1"
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        env["PYTHONNOUSERSITE"] = "1"
+        env["NO_PROXY"] = env["no_proxy"] = "127.0.0.1,localhost"
 
-            evaluation_id, evaluation = run_cli(config_path, storage_path, env)
+        build_output = temp_path / "dist"
+        build_output.mkdir()
+        wheel_path, sdist_path = run_build(build_output, env)
+        cli_path = install_wheel(wheel_path, temp_path / "installed-venv", env)
+
+        provider, provider_thread, requests, fixture_errors, request_lock = start_provider_fixture()
+        try:
+            app_port = free_local_port()
+            config_path, storage_path = write_inputs(temp_path, provider.server_port, app_port)
+            evaluation_id, evaluation = run_cli(cli_path, temp_path, config_path, storage_path, env)
+            api_evaluation = run_product_api(cli_path, temp_path, config_path, app_port, evaluation_id, env)
+            require(api_evaluation.get("variants") == evaluation["variants"],
+                    "product API", "Evaluation API did not preserve the saved evaluation rows and checks")
             with request_lock:
                 captured_requests = list(requests)
                 captured_errors = list(fixture_errors)
             require(captured_errors == [], "provider fixture", "Local provider fixture rejected a request")
             require(len(captured_requests) == 1, "provider fixture", "CLI did not make exactly one provider request")
 
-            build_output = temp_path / "dist"
-            build_output.mkdir()
-            wheel_path, sdist_path = run_build(build_output, env)
             variant = evaluation["variants"][0]
             row = variant["rows"][0]
+            api_row = api_evaluation["variants"][0]["rows"][0]
             return {
                 "status": "成功",
                 "evaluation_id": evaluation_id,
                 "model": MODEL,
+                "provider": "deterministic-loopback-fixture",
+                "model_quality_evaluated": False,
                 "response": row["response"],
                 "checks_passed": len(row["checks"]),
                 "fixture_requests": len(captured_requests),
+                "api_result_read": api_row["response"] == RESPONSE,
                 "wheel": wheel_path.name,
                 "sdist": sdist_path.name,
                 "build_ok": True,
             }
         finally:
-            server.shutdown()
-            server.server_close()
-            server_thread.join(timeout=5)
+            provider.shutdown()
+            provider.server_close()
+            provider_thread.join(timeout=5)
 
 
 def main() -> int:

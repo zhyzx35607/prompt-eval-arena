@@ -865,7 +865,13 @@ ollama pull llama3.2
 uv run prompt-arena run --config examples/ollama.yaml --template "Extract Concise"
 ```
 
-命令会按配置中的数据集和模板运行评测，并将结果保存在 `.prompt-arena/results/`。需要复现 CI 的本地检查时，可按 [CI 工作流](.github/workflows/ci.yml) 的 `test-and-build` 步骤依次运行：
+命令会按配置中的数据集和模板运行评测，并将结果保存在 `.prompt-arena/results/`。无需外部模型或 API 密钥时，可运行隔离入口烟测：它会构建并安装当前项目包，以本地兼容接口执行一条评测，再验证保存结果和工作台 API 读取，并检查 wheel 与源码包：
+
+```sh
+python scripts/smoke_prompt_eval_ci_recovery.py
+```
+
+需要复现 CI 的本地检查时，可按 [CI 工作流](.github/workflows/ci.yml) 的 `test-and-build` 步骤依次运行：
 
 ```sh
 uv run python -m compileall -q src/prompt_eval_arena src/prompt_arena
@@ -875,9 +881,10 @@ uv run python scripts/smoke_sample_regression_compare.py
 uv run python scripts/smoke_rendered_request_preview.py
 uv run --with pytest pytest -q
 uv build
+python scripts/smoke_prompt_eval_ci_recovery.py
 ```
 
-排查失败时，先记录首个失败命令及其完整输出，再单独重跑该命令以确认结果。编译、示例冒烟或 pytest 失败时，查看对应 traceback 和失败用例；真实模型评测失败时，核对所用配置文件、模型服务状态、模型名称及评测命令输出中的提供方错误。浏览器烟测失败时，按下文安装 Playwright 和 Chromium 后重跑，并检查烟测摘要及隔离输出目录中的评测结果。以上步骤只根据实际输出定位问题，不预设失败原因。
+排查失败时，先记录首个失败命令及其完整输出，再单独重跑该命令以确认结果。编译、示例冒烟或 pytest 失败时，查看对应 traceback 和失败用例；入口烟测失败时，读取标准错误中的 JSON `stage` 字段，按阶段检查构建、wheel 安装、CLI 评测、保存结果或 API 读取；真实模型评测失败时，核对所用配置文件、模型服务状态、模型名称及评测命令输出中的提供方错误。浏览器烟测失败时，按下文安装 Playwright 和 Chromium 后重跑，并检查烟测摘要及隔离输出目录中的评测结果。以上步骤只根据实际输出定位问题，不预设失败原因。
 
 A/B 审阅的浏览器冒烟验证会启动真实 Web 应用，通过配置的 OpenAI 兼容服务运行同一数据集的两个提示词版本，再逐条选择 A、B 和持平，检查统计即时更新、改判以及重新打开实验后的记录。先设置 `OPENAI_API_KEY`，按需设置 `OPENAI_BASE_URL` 和 `OPENAI_MODEL`，并安装 Chromium：
 

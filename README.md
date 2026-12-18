@@ -858,6 +858,27 @@ uv run --with pytest pytest -q
 uv build
 ```
 
+本地复现测试时，从仓库根目录运行 `uv run --with pytest pytest -q`。需要确认评测入口时，可启动 Ollama 并准备 `examples/ollama.yaml` 中的 `llama3.2` 示例模型，再运行一次真实评测：
+
+```sh
+ollama pull llama3.2
+uv run prompt-arena run --config examples/ollama.yaml --template "Extract Concise"
+```
+
+命令会按配置中的数据集和模板运行评测，并将结果保存在 `.prompt-arena/results/`。需要复现 CI 的本地检查时，可按 [CI 工作流](.github/workflows/ci.yml) 的 `test-and-build` 步骤依次运行：
+
+```sh
+uv run python -m compileall -q src/prompt_eval_arena src/prompt_arena
+uv run python scripts/smoke_eval_case_export.py
+uv run python scripts/smoke_eval_regression_dataset.py
+uv run python scripts/smoke_sample_regression_compare.py
+uv run python scripts/smoke_rendered_request_preview.py
+uv run --with pytest pytest -q
+uv build
+```
+
+排查失败时，先记录首个失败命令及其完整输出，再单独重跑该命令以确认结果。编译、示例冒烟或 pytest 失败时，查看对应 traceback 和失败用例；真实模型评测失败时，核对所用配置文件、模型服务状态、模型名称及评测命令输出中的提供方错误。浏览器烟测失败时，按下文安装 Playwright 和 Chromium 后重跑，并检查烟测摘要及隔离输出目录中的评测结果。以上步骤只根据实际输出定位问题，不预设失败原因。
+
 A/B 审阅的浏览器冒烟验证会启动真实 Web 应用，通过配置的 OpenAI 兼容服务运行同一数据集的两个提示词版本，再逐条选择 A、B 和持平，检查统计即时更新、改判以及重新打开实验后的记录。先设置 `OPENAI_API_KEY`，按需设置 `OPENAI_BASE_URL` 和 `OPENAI_MODEL`，并安装 Chromium：
 
 ```sh

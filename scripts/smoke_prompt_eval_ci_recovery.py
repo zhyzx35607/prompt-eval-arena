@@ -290,7 +290,6 @@ def run_smoke() -> dict[str, object]:
             env["PYTHONPATH"] = os.pathsep.join(
                 path for path in (src_path, env.get("PYTHONPATH", "")) if path
             )
-            env["UV_CACHE_DIR"] = str(temp_path / "uv-cache")
             env["UV_NO_PROGRESS"] = "1"
             env["PYTHONDONTWRITEBYTECODE"] = "1"
 

@@ -1,0 +1,292 @@
+"""Exercise sample-level regression comparison through the real CLI."""
+
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _free_port() -> int:
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        return int(listener.getsockname()[1])
+
+
+def _fixture_response(prompt: str) -> str | None:
+    mode = "candidate" if "MODE: candidate" in prompt else "baseline"
+    case_id = next(
+        (line.removeprefix("CASE: ") for line in prompt.splitlines() if line.startswith("CASE: ")),
+        None,
+    )
+    if case_id == "provider-error" and mode == "candidate":
+        return None
+    responses = {
+        ("improvement", "baseline"): "draft response",
+        ("improvement", "candidate"): "strong response",
+        ("regression", "baseline"): "accepted response",
+        ("regression", "candidate"): "rejected response",
+        ("unchanged", "baseline"): "steady response",
+        ("unchanged", "candidate"): "steady response",
+        ("quality-regression", "baseline"): "alpha beta",
+        ("quality-regression", "candidate"): "alpha",
+        ("provider-error", "baseline"): "available response",
+        ("baseline-only", "baseline"): "baseline answer",
+        ("candidate-only", "candidate"): "candidate answer",
+    }
+    try:
+        return responses[(case_id, mode)]
+    except KeyError as error:
+        raise ValueError(f"Unexpected fixture prompt: {prompt!r}") from error
+
+
+def _start_provider_fixture():
+    request_count = [0]
+    request_count_lock = threading.Lock()
+
+    class ProviderHandler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            if self.path != "/v1/chat/completions":
+                self.send_error(404)
+                return
+            with request_count_lock:
+                request_count[0] += 1
+            try:
+                content_length = int(self.headers.get("Content-Length", "0"))
+                request = json.loads(self.rfile.read(content_length))
+                prompt = request["messages"][0]["content"]
+                answer = _fixture_response(prompt)
+            except (KeyError, IndexError, TypeError, ValueError, json.JSONDecodeError) as error:
+                self.send_error(400, str(error))
+                return
+            if answer is None:
+                self.send_error(400, "fixture provider error")
+                return
+            response = json.dumps({
+                "choices": [{"message": {"role": "assistant", "content": answer}}],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+            }).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(response)))
+            self.end_headers()
+            self.wfile.write(response)
+
+        def log_message(self, _format, *_args):
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", _free_port()), ProviderHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+
+    def get_request_count() -> int:
+        with request_count_lock:
+            return request_count[0]
+
+    return server, thread, get_request_count
+
+
+def _run_cli(environment: dict[str, str], *arguments: str) -> subprocess.CompletedProcess:
+    command = [sys.executable, "-m", "prompt_arena.cli", *arguments]
+    completed = subprocess.run(
+        command, cwd=ROOT, env=environment, capture_output=True, text=True, timeout=60,
+    )
+    if completed.returncode:
+        raise RuntimeError(
+            f"CLI 命令失败（{completed.returncode}）：{' '.join(command)}\n"
+            f"stdout:\n{completed.stdout}\nstderr:\n{completed.stderr}"
+        )
+    return completed
+
+
+def _case(case_id: str, mode: str, checks: list[dict[str, str]]) -> dict:
+    return {
+        "id": case_id,
+        "fixture_mode": mode,
+        "input": {"text": f"Question for {case_id}"},
+        "expected": f"Reference for {case_id}",
+        "checks": checks,
+    }
+
+
+def _write_cases(path: Path, cases: list[dict]) -> None:
+    path.write_text(
+        "".join(json.dumps(case, ensure_ascii=False) + "\n" for case in cases),
+        encoding="utf-8",
+    )
+
+
+def _read_evaluation(storage: Path, run: dict) -> dict:
+    return json.loads((storage / f"{run['evaluation_id']}.json").read_text(encoding="utf-8"))
+
+
+def _run_evaluation(environment: dict[str, str], config: Path) -> dict:
+    completed = _run_cli(
+        environment, "run", "--config", str(config), "--template", "Regression",
+    )
+    return json.loads(completed.stdout)
+
+
+def _compare_command(config: Path, baseline: dict, candidate: dict, *options: str) -> list[str]:
+    return [
+        "evaluation", "compare-samples", "--config", str(config),
+        "--baseline-id", baseline["evaluation_id"], "--candidate-id", candidate["evaluation_id"], *options,
+    ]
+
+
+def main() -> None:
+    with tempfile.TemporaryDirectory(prefix="prompt-arena-sample-regression-") as temporary_dir:
+        root = Path(temporary_dir)
+        templates = root / "templates"
+        templates.mkdir()
+        cases_path = root / "cases.jsonl"
+        storage = root / "results"
+        (templates / "regression.txt").write_text(
+            "MODE: {{fixture_mode}}\nCASE: {{id}}\n{{input.text}}\n", encoding="utf-8",
+        )
+        provider, provider_thread, get_request_count = _start_provider_fixture()
+        config = root / "prompt-arena.json"
+        config.write_text(json.dumps({
+            "cases": str(cases_path),
+            "templates_dir": str(templates),
+            "storage_dir": str(storage),
+            "provider": {
+                "type": "openai-compatible",
+                "base_url": f"http://127.0.0.1:{provider.server_port}/v1",
+                "model": "offline-sample-regression-smoke",
+                "timeout": 5,
+            },
+        }, ensure_ascii=False, indent=2), encoding="utf-8")
+        environment = os.environ.copy()
+        environment["PYTHONPATH"] = str(ROOT / "src") + (
+            os.pathsep + environment["PYTHONPATH"] if environment.get("PYTHONPATH") else ""
+        )
+
+        baseline_order = [
+            _case("regression", "baseline", [{"type": "contains", "expected": "accepted"}]),
+            _case("baseline-only", "baseline", [{"type": "contains", "expected": "baseline"}]),
+            _case("unchanged", "baseline", [
+                {"type": "contains", "expected": "steady"},
+                {"type": "contains", "expected": "bonus"},
+            ]),
+            _case("quality-regression", "baseline", [
+                {"type": "contains", "expected": "alpha"},
+                {"type": "contains", "expected": "beta"},
+            ]),
+            _case("improvement", "baseline", [{"type": "contains", "expected": "strong"}]),
+            _case("provider-error", "baseline", [{"type": "contains", "expected": "available"}]),
+        ]
+        candidate_order = [
+            _case("candidate-only", "candidate", [{"type": "contains", "expected": "candidate"}]),
+            _case("improvement", "candidate", [{"type": "contains", "expected": "strong"}]),
+            _case("provider-error", "candidate", [{"type": "contains", "expected": "available"}]),
+            _case("unchanged", "candidate", [
+                {"type": "contains", "expected": "steady"},
+                {"type": "contains", "expected": "bonus"},
+            ]),
+            _case("regression", "candidate", [{"type": "contains", "expected": "accepted"}]),
+            _case("quality-regression", "candidate", [
+                {"type": "contains", "expected": "alpha"},
+                {"type": "contains", "expected": "beta"},
+            ]),
+        ]
+
+        try:
+            _write_cases(cases_path, baseline_order)
+            baseline_run = _run_evaluation(environment, config)
+            _write_cases(cases_path, candidate_order)
+            candidate_run = _run_evaluation(environment, config)
+            baseline = _read_evaluation(storage, baseline_run)
+            candidate = _read_evaluation(storage, candidate_run)
+
+            expected_baseline_ids = [case["id"] for case in baseline_order]
+            expected_candidate_ids = [case["id"] for case in candidate_order]
+            assert baseline["selected_case_ids"] == expected_baseline_ids, baseline["selected_case_ids"]
+            assert candidate["selected_case_ids"] == expected_candidate_ids, candidate["selected_case_ids"]
+            baseline_rows = {row["case_id"]: row for row in baseline["variants"][0]["rows"]}
+            candidate_rows = {row["case_id"]: row for row in candidate["variants"][0]["rows"]}
+            assert baseline_rows["provider-error"]["checks"]
+            assert candidate_rows["provider-error"]["response"] == ""
+            assert candidate_rows["provider-error"]["checks"] == []
+            assert candidate_rows["provider-error"].get("error")
+            assert [check["passed"] for check in baseline_rows["quality-regression"]["checks"]] == [True, True]
+            assert [check["passed"] for check in candidate_rows["quality-regression"]["checks"]] == [True, False]
+
+            requests_after_evaluations = get_request_count()
+            expected_requests = len(baseline_order) + len(candidate_order)
+            assert requests_after_evaluations == expected_requests, (
+                f"provider 收到 {requests_after_evaluations} 次请求，预期 {expected_requests} 次"
+            )
+
+            provider.shutdown()
+            provider.server_close()
+            provider_thread.join(timeout=5)
+            assert not provider_thread.is_alive(), "本地 provider fixture 未能停止"
+
+            full = json.loads(_run_cli(
+                environment, *_compare_command(config, baseline_run, candidate_run),
+            ).stdout)
+            samples = {sample["case_id"]: sample for sample in full["samples"]}
+            expected_statuses = {
+                "improvement": "改进",
+                "regression": "退步",
+                "quality-regression": "退步",
+                "unchanged": "持平",
+                "provider-error": "无法比较",
+                "baseline-only": "无法比较",
+                "candidate-only": "无法比较",
+            }
+            assert {case_id: sample["status"] for case_id, sample in samples.items()} == expected_statuses
+            assert full["summary"]["total_samples"] == len(expected_statuses)
+            assert full["cases"] == full["samples"]
+            assert samples["provider-error"]["baseline"]["score"] is not None
+            assert samples["provider-error"]["candidate"]["score"] is None
+            assert samples["provider-error"]["candidate"]["error"]
+            assert samples["baseline-only"]["candidate"] is None
+            assert samples["candidate-only"]["baseline"] is None
+
+            filtered = json.loads(_run_cli(
+                environment,
+                *_compare_command(config, baseline_run, candidate_run, "--filter", "regressions-only"),
+            ).stdout)
+            assert filtered["filter"] == "退步"
+            assert filtered["filtered_samples"] == 2
+            assert {sample["case_id"] for sample in filtered["samples"]} == {
+                "regression", "quality-regression",
+            }
+            assert all(sample["status"] == "退步" for sample in filtered["samples"])
+            assert filtered["cases"] == filtered["samples"]
+
+            markdown_path = root / "regressions.md"
+            markdown_status = json.loads(_run_cli(
+                environment,
+                *_compare_command(
+                    config, baseline_run, candidate_run,
+                    "--filter", "regressions-only", "--format", "markdown",
+                    "--output", str(markdown_path),
+                ),
+            ).stdout)
+            markdown = markdown_path.read_text(encoding="utf-8")
+            assert markdown_status["sample_count"] == 2
+            assert "regression" in markdown and "quality-regression" in markdown
+            assert "improvement" not in markdown and "provider-error" not in markdown
+            assert "baseline-only" not in markdown and "candidate-only" not in markdown
+            assert get_request_count() == requests_after_evaluations, "比较命令不应请求模型 provider"
+        finally:
+            if provider_thread.is_alive():
+                provider.shutdown()
+                provider.server_close()
+                provider_thread.join(timeout=5)
+
+    print("样本回归对比 smoke 通过：乱序样本、增删样本、评分变化、provider 错误和回归筛选均已核验。")
+
+
+if __name__ == "__main__":
+    main()

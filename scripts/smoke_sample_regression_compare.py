@@ -12,6 +12,7 @@ import threading
 
 
 ROOT = Path(__file__).resolve().parents[1]
+SYNTHETIC_SOURCE_TAG = "脱敏本地合成数据"
 
 
 def _free_port() -> int:
@@ -33,8 +34,10 @@ def _fixture_response(prompt: str) -> str | None:
         ("improvement", "candidate"): "strong response",
         ("regression", "baseline"): "accepted response",
         ("regression", "candidate"): "rejected response",
-        ("unchanged", "baseline"): "steady response",
-        ("unchanged", "candidate"): "steady response",
+        ("still-failing", "baseline"): "steady response",
+        ("still-failing", "candidate"): "steady response",
+        ("still-passing", "baseline"): "steady response",
+        ("still-passing", "candidate"): "steady response",
         ("quality-regression", "baseline"): "alpha beta",
         ("quality-regression", "candidate"): "alpha",
         ("provider-error", "baseline"): "available response",
@@ -112,6 +115,7 @@ def _case(case_id: str, mode: str, checks: list[dict[str, str]]) -> dict:
         "fixture_mode": mode,
         "input": {"text": f"Question for {case_id}"},
         "expected": f"Reference for {case_id}",
+        "tags": [SYNTHETIC_SOURCE_TAG],
         "checks": checks,
     }
 
@@ -172,10 +176,11 @@ def main() -> None:
         baseline_order = [
             _case("regression", "baseline", [{"type": "contains", "expected": "accepted"}]),
             _case("baseline-only", "baseline", [{"type": "contains", "expected": "baseline"}]),
-            _case("unchanged", "baseline", [
-                {"type": "contains", "expected": "steady"},
+            _case("still-failing", "baseline", [
                 {"type": "contains", "expected": "bonus"},
+                {"type": "contains", "expected": "excellent"},
             ]),
+            _case("still-passing", "baseline", [{"type": "contains", "expected": "steady"}]),
             _case("quality-regression", "baseline", [
                 {"type": "contains", "expected": "alpha"},
                 {"type": "contains", "expected": "beta"},
@@ -187,9 +192,10 @@ def main() -> None:
             _case("candidate-only", "candidate", [{"type": "contains", "expected": "candidate"}]),
             _case("improvement", "candidate", [{"type": "contains", "expected": "strong"}]),
             _case("provider-error", "candidate", [{"type": "contains", "expected": "available"}]),
-            _case("unchanged", "candidate", [
-                {"type": "contains", "expected": "steady"},
+            _case("still-passing", "candidate", [{"type": "contains", "expected": "steady"}]),
+            _case("still-failing", "candidate", [
                 {"type": "contains", "expected": "bonus"},
+                {"type": "contains", "expected": "excellent"},
             ]),
             _case("regression", "candidate", [{"type": "contains", "expected": "accepted"}]),
             _case("quality-regression", "candidate", [
@@ -212,18 +218,30 @@ def main() -> None:
             assert candidate["selected_case_ids"] == expected_candidate_ids, candidate["selected_case_ids"]
             baseline_rows = {row["case_id"]: row for row in baseline["variants"][0]["rows"]}
             candidate_rows = {row["case_id"]: row for row in candidate["variants"][0]["rows"]}
+            assert all(
+                row["case"].get("tags") == [SYNTHETIC_SOURCE_TAG]
+                for row in [*baseline_rows.values(), *candidate_rows.values()]
+            ), "样例必须显式标注为脱敏本地合成数据"
             assert baseline_rows["provider-error"]["checks"]
             assert candidate_rows["provider-error"]["response"] == ""
             assert candidate_rows["provider-error"]["checks"] == []
             assert candidate_rows["provider-error"].get("error")
             assert [check["passed"] for check in baseline_rows["quality-regression"]["checks"]] == [True, True]
             assert [check["passed"] for check in candidate_rows["quality-regression"]["checks"]] == [True, False]
+            assert all(check["passed"] for check in baseline_rows["still-passing"]["checks"])
+            assert all(check["passed"] for check in candidate_rows["still-passing"]["checks"])
+            assert not any(check["passed"] for check in baseline_rows["still-failing"]["checks"])
+            assert not any(check["passed"] for check in candidate_rows["still-failing"]["checks"])
 
             requests_after_evaluations = get_request_count()
             expected_requests = len(baseline_order) + len(candidate_order)
             assert requests_after_evaluations == expected_requests, (
                 f"provider 收到 {requests_after_evaluations} 次请求，预期 {expected_requests} 次"
             )
+
+            baseline_path = storage / f"{baseline_run['evaluation_id']}.json"
+            candidate_path = storage / f"{candidate_run['evaluation_id']}.json"
+            original_run_bytes = (baseline_path.read_bytes(), candidate_path.read_bytes())
 
             provider.shutdown()
             provider.server_close()
@@ -238,8 +256,9 @@ def main() -> None:
                 "improvement": "改进",
                 "regression": "退化",
                 "quality-regression": "退化",
-                "unchanged": "无变化",
-                "provider-error": "退化",
+                "still-passing": "无变化",
+                "still-failing": "无变化",
+                "provider-error": "不可比较",
                 "baseline-only": "移除样本",
                 "candidate-only": "新增样本",
             }
@@ -248,9 +267,22 @@ def main() -> None:
             assert full["total_cases"] == len(expected_statuses)
             assert full["summary"]["total_cases"] == len(expected_statuses)
             assert full["cases"] == full["samples"]
+            assert full["baseline"]["id"] == baseline_run["evaluation_id"]
+            assert full["candidate"]["id"] == candidate_run["evaluation_id"]
+            assert full["summary"]["pass_to_fail_cases"] == 2
+            assert full["summary"]["fail_to_pass_cases"] == 1
+            assert full["summary"]["still_passing_cases"] == 1
+            assert full["summary"]["still_failing_cases"] == 1
+            assert full["summary"]["incomparable_cases"] == 1
+            assert samples["regression"]["pass_transition"] == "通过转失败"
+            assert samples["improvement"]["pass_transition"] == "失败转通过"
+            assert samples["still-passing"]["pass_transition"] == "保持通过"
+            assert samples["still-failing"]["pass_transition"] == "保持失败"
             assert samples["provider-error"]["baseline"]["score"] is not None
             assert samples["provider-error"]["candidate"]["score"] == 0.0
-            assert samples["provider-error"]["score_delta"] < 0
+            assert samples["provider-error"]["score_delta"] is None
+            assert samples["provider-error"]["score_comparable"] is False
+            assert samples["provider-error"]["comparison_reason"] == "execution_error"
             assert samples["provider-error"]["candidate"]["error"]
             assert samples["baseline-only"]["candidate"] is None
             assert samples["candidate-only"]["baseline"] is None
@@ -260,27 +292,41 @@ def main() -> None:
                 *_compare_command(config, baseline_run, candidate_run, "--filter", "regressions-only"),
             ).stdout)
             assert filtered["filter"] == "regressions-only"
-            assert filtered["filtered_cases"] == 3
+            assert filtered["filtered_cases"] == 2
             assert {sample["case_id"] for sample in filtered["samples"]} == {
-                "provider-error", "regression", "quality-regression",
+                "regression", "quality-regression",
             }
             assert all(sample["status"] == "退化" for sample in filtered["samples"])
             assert filtered["cases"] == filtered["samples"]
 
             markdown_path = root / "regressions.md"
-            markdown_status = json.loads(_run_cli(
+            markdown_summary = _run_cli(
                 environment,
                 *_compare_command(
                     config, baseline_run, candidate_run,
                     "--filter", "regressions-only", "--format", "markdown",
                     "--output", str(markdown_path),
                 ),
-            ).stdout)
+            ).stdout
             markdown = markdown_path.read_text(encoding="utf-8")
-            assert markdown_status["sample_count"] == 3
+            assert "逐样本对比摘要" in markdown_summary
+            assert f"基线评测 ID：{baseline_run['evaluation_id']}" in markdown_summary
+            assert f"候选评测 ID：{candidate_run['evaluation_id']}" in markdown_summary
+            assert "明细筛选：仅退步样本（2 条）" in markdown_summary
+            assert "报告格式：Markdown" in markdown_summary
+            assert f"基线评测 ID：{baseline_run['evaluation_id']}" in markdown
+            assert f"候选评测 ID：{candidate_run['evaluation_id']}" in markdown
+            assert SYNTHETIC_SOURCE_TAG in markdown
             assert "regression" in markdown and "quality-regression" in markdown
-            assert "provider-error" in markdown and "improvement" not in markdown
+            assert "Question for regression" in markdown
+            assert "accepted response" in markdown and "rejected response" in markdown
+            assert "Question for quality-regression" in markdown
+            assert "alpha beta" in markdown and "alpha" in markdown
+            assert "provider-error" not in markdown and "improvement" not in markdown
             assert "baseline-only" not in markdown and "candidate-only" not in markdown
+            assert (baseline_path.read_bytes(), candidate_path.read_bytes()) == original_run_bytes, (
+                "比较命令不得修改已保存的评测运行"
+            )
             assert get_request_count() == requests_after_evaluations, "比较命令不应请求模型 provider"
         finally:
             if provider_thread.is_alive():
@@ -288,7 +334,10 @@ def main() -> None:
                 provider.server_close()
                 provider_thread.join(timeout=5)
 
-    print("样本回归对比 smoke 通过：乱序样本、增删样本、评分变化、provider 错误和回归筛选均已核验。")
+    print(
+        "样本回归对比 smoke 通过：脱敏本地合成数据、通过/失败转变、单侧与不可比样本、"
+        "Markdown 报告、原运行只读及零 provider 调用均已核验。"
+    )
 
 
 if __name__ == "__main__":

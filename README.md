@@ -87,7 +87,7 @@ uv run --no-sync prompt-arena preview --config examples/ollama.yaml \
 
 也可以从“已保存评测”重新打开结果继续比较。此功能读取同一次评测中已经保存的回答和自动评分，不会再次调用模型或改写评测记录；它与需要分别运行两次实验的“实验对比”不同。
 
-下面的浏览器烟测使用仓库附带的脱敏演示评测 JSON（`examples/blind_judging/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641.json`，含两版提示词结果和三条虚构发票样本）检查评分变化、回归筛选、样本详情跳转及原评测保留情况。脚本会启动真实应用 HTTP 服务，调用实际评测导入和查询路由，再用 Chromium 打开实际工作台页面；没有 mock 路由或模拟比较实现。此流程不需要外部模型服务，也不会现场调用模型。先安装项目依赖和 Chromium：
+下面的浏览器烟测使用仓库附带的脱敏演示评测 JSON（`examples/blind_judging/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641.json`，含两版提示词结果和三条虚构发票样本）检查评分变化、回归筛选、样本详情跳转及原评测保留情况。该文件是演示数据，不是实际模型调用记录。脚本会启动真实应用 HTTP 服务，调用实际评测导入和查询路由，再用 Chromium 打开实际工作台页面；没有 mock 路由或模拟比较实现。此流程不需要外部模型服务，也不会现场调用模型。先安装项目依赖和 Chromium：
 
 ```sh
 uv sync
@@ -462,7 +462,7 @@ uv run prompt-arena evaluation compare \
 
 将示例中的评测编号和版本名称替换为本机记录中的值。`--format` 可选 `json`、`csv` 或 `markdown`（也可写作 `md`），默认输出 JSON 到终端；指定 `--output` 可保存到文件。命令读取本机已保存的评测，不会重新运行模型。若评测编号无效或记录缺失，CLI 会明确指出基线或候选评测无法找到；若两次运行的数据集标识不一致，比较结果和 Markdown 报告会显示无法比较的原因。
 
-要端到端验证两次已保存评测的对比，可运行以下 smoke。`scripts/smoke_eval_run_comparison.py` 会在临时目录写入 JSONL 案例、提示词模板和配置，启动本地 OpenAI 兼容 fixture，再通过正式 `python -m prompt_arena.cli run` CLI 生成并保存四次评测。随后它使用正式 `python -m prompt_arena.cli evaluation compare` CLI 读取保存的评测，分别核对 JSON、CSV 和 Markdown 输出，并检查无效编号与缺失记录的中文错误。最后启动真实网页读取这些已保存评测，核验总体分数、逐样本改进 / 退步 / 持平、新增 / 移除样本、无共同样本提示、导出结果及原始记录完整性。整个流程使用临时输入和本地模拟服务，不依赖外部模型服务。默认结束后清理临时目录，可通过 `--output DIR` 保留生成评测、网页日志和摘要。旧入口 `python scripts/smoke_eval_run_compare.py` 仍可使用。
+要端到端验证两次已保存评测的网页对比，可运行 `scripts/smoke_eval_run_comparison.py`。它会在临时目录写入 JSONL 案例、提示词模板和配置，启动本地 OpenAI 兼容 fixture，再通过正式 `python -m prompt_arena.cli run` CLI 生成并保存四次评测。随后它使用正式 `python -m prompt_arena.cli evaluation compare` CLI 读取保存的评测，分别核对 JSON、CSV 和 Markdown 输出，并检查无效编号与缺失记录的中文错误。最后启动真实网页读取这些已保存评测，核验总体分数、逐样本改进 / 退步 / 持平、新增 / 移除样本、无共同样本提示、导出结果及原始记录完整性。整个流程使用临时输入和本地模拟服务，不依赖外部模型服务。默认结束后清理临时目录，可通过 `--output DIR` 保留生成评测、网页日志和摘要。
 
 运行前安装 Playwright 并准备 Chromium：
 
@@ -503,7 +503,7 @@ uv run prompt-arena run --config examples/ollama.yaml \
   --case-id invoice-2041 --case-id invoice-7780 --case-id invoice-99015
 ```
 
-命令会各自保存一次评测；保留终端输出的评测编号，之后在页面中辨认对应的基线和候选。两次运行必须使用同一数据集和相同样本编号，才便于逐题比较。若暂时不连接模型，也可用仓库中的脱敏评测演练：`examples/review_notes/baseline.json` 和 `candidate.json`。
+命令会各自保存一次评测；保留终端输出的评测编号，之后在页面中辨认对应的基线和候选。两次运行必须使用同一数据集和相同样本编号，才便于逐题比较。若暂时不连接模型，也可用仓库中的脱敏评测演练：`examples/review_notes/baseline.json` 和 `candidate.json`；这两份数据仅供演练，不是本次实际模型输出。
 
 1. 如使用脱敏评测，先打开[实验对比](http://127.0.0.1:8000/experiment-compare.html)，在“导入已保存评测 JSON”中同时选择 `examples/review_notes/baseline.json` 和 `candidate.json`。看到“已导入 2 次实验”即可，无需点击“开始对比”。真实评测已保存在当前工作台时，可直接使用，无需导入。
 2. 打开[回归审查](http://127.0.0.1:8000/regression-review.html)（首页顶部“回归审查”或结果页“发起回归审查”），选择修改前的评测作为基线、修改后的评测作为候选，并选择对应的提示词版本；每份评测只有一个版本时会自动选中。
@@ -511,21 +511,32 @@ uv run prompt-arena run --config examples/ollama.yaml \
 4. 在要记录的样本中填写“失败原因”和“处理记录”并保存。失败原因用于说明样本为何退步；处理记录用于补充拟采取或已完成的修复。再次打开审查时可查看并编辑已有记录；不需要记录的样本可留空。示例记录见 `examples/review_notes/sample-review-notes.json`。
 5. 将“样本状态”设为“退步”后点击“导出 Markdown”。导出的报告保留完整汇总，明细按当前状态筛选，并包含样本的失败原因和处理记录，便于团队分享与跟进。
 
-两次评测按样本编号（`case_id`）的并集对齐。若双方都记录了数据集编号且编号不同，则不能比较。每题得分为布尔检查项的通过比例，变化量为候选得分减去基线得分；只有两侧都有有效得分且候选分数更低时，才标为“退步”。缺少样本、请求执行出错、评分项为空或无效时，该题标为“无法比较”，不算作质量退步，也不会进入退步筛选。
+两次评测按稳定样本编号（`case_id`）的并集对齐，不会按行号配对。若双方都记录了数据集编号且编号不同，或评分规则不一致，则不能比较。每题得分为布尔检查项的通过比例，变化量为候选得分减去基线得分；只有两侧都有有效且相同的评分依据时，才会判定通过状态和分数变化。缺少样本、请求执行出错、评分项为空或无效时，该题会明确标记为新增、移除或不可比较，不算作质量退步，也不会进入退步筛选。
+
+指定入口的端到端 CLI 冒烟验证会通过正式 `run` 命令生成带有“脱敏本地合成数据”标签的临时评测，再以子进程调用正式 `evaluation compare-samples` 命令并读取 Markdown 报告；合成回答不是实际模型调用记录。该流程覆盖样例乱序、通过转失败、失败转通过、单侧样例、执行错误和两侧评分规则不一致。默认结束后清理临时文件；使用 `--output` 可将案例、配置、两次已保存评测、各条正式 CLI 命令的输出以及 Markdown 报告保留在指定空目录：
+
+```sh
+OUTPUT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/prompt-arena-sample-regression.XXXXXX")"
+python3 scripts/smoke_eval_run_compare.py --output "$OUTPUT_DIR"
+```
 
 ### 用命令行导出退步样本并继续迭代
 
-完成上面的两次真实评测并记录评测编号后，也可用 CLI 只导出退步样本的 Markdown 清单。以下示例将“Extract Concise”作为基线、“Extract Careful”作为候选；多版本评测请分别指定两侧版本名。该命令只读取已保存结果，不会重新调用模型：
+也可用正式 CLI 把两条已保存运行的逐样本对比导出为 Markdown，再按清单修复并复验。比较命令只读取已保存结果，不会重新调用模型或修改原评测，完整流程如下：
 
-```sh
-uv run prompt-arena evaluation compare-samples \
-  --config examples/ollama.yaml \
-  --baseline-id BASELINE_EVALUATION_UUID --baseline-variant "Extract Concise" \
-  --candidate-id CANDIDATE_EVALUATION_UUID --candidate-variant "Extract Careful" \
-  --regressions-only --format markdown --output regressions.md
-```
+1. 从上面两次 `prompt-arena run` 的终端输出，或工作台首页的“已保存评测”中，选取修改前后的评测编号，分别作为基线和候选。确认两次运行使用同一数据集，并记录各自的提示词版本名；`--config` 要指向保存这两条运行的配置。
+2. 在仓库根目录运行以下命令，将 `BASELINE_EVALUATION_UUID`、`CANDIDATE_EVALUATION_UUID` 和两侧版本名替换为实际值。示例以“Extract Concise”为基线、“Extract Careful”为候选，用 `--filter regressions-only` 只保留评分退步的样本明细：
 
-Markdown 报告列出基线和候选的运行名称、编号、提示词版本及模型，数据集和全体样本的改进、退步、持平、无法比较数量；正文只包含筛选出的退步样本，并展示样本编号、分数变化、问题、参考答案，以及双方的得分和回答。执行错误会计为“无法比较”，而不是质量退步；使用全量筛选查看时，报告还会在对应运行一侧显示错误信息。
+   ```sh
+   uv run prompt-arena evaluation compare-samples \
+     --config examples/ollama.yaml \
+     --baseline-id BASELINE_EVALUATION_UUID --baseline-variant "Extract Concise" \
+     --candidate-id CANDIDATE_EVALUATION_UUID --candidate-variant "Extract Careful" \
+     --filter regressions-only --format markdown --output regressions.md
+   ```
+
+3. 查看终端打印的中文摘要，再用 Markdown 阅读器打开当前目录生成的 `regressions.md`，也可执行 `cat regressions.md` 查看。先核对报告中的基线、候选、版本及数据集，再查看全体样本汇总和筛选后的逐题明细。报告同时区分“通过转失败、失败转通过、保持通过、保持失败”和评分趋势；两侧都失败时，即使分数升降，仍是“保持失败”，不能当作通过状态已经修复或退步。
+4. 按明细中的样本编号（`case_id`）回到候选评测的逐题结果，结合问题、参考答案、两侧回答和得分定位退步原因，再修改提示词并重跑。若需同时排查缺失样本、执行错误或评分不可比较原因，将命令改为 `--filter all` 并另存报告；执行错误不会计为质量退步。
 
 若要修复候选评测中执行出错或低于指定绝对分数阈值的样本，可按[重跑已保存评测样本](#按错误或低分重跑已保存评测样本)中的流程使用 `evaluation rerun-failed`，通过 `--prompt-file` 指定修改后的模板，并用 `--errors` 或 `--below-score` 选择样本。注意，`--below-score` 按单次评测的得分阈值筛选，不会自动按两次评测的分数变化寻找回归。重跑会保存为新评测，不覆盖原结果；将新评测编号作为候选编号再次运行 `evaluation compare-samples`，即可重新检查回归并导出 Markdown。重跑评测只包含命中的样本，因此原评测中未重跑的样本在对比中会显示为候选侧缺失、无法比较。
 

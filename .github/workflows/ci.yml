@@ -58,6 +58,8 @@ jobs:
         run: echo "UV_PROJECT_ENVIRONMENT=${RUNNER_TEMP}/venv" >> "${GITHUB_ENV}"
       - run: uv run --with playwright python -m playwright install --with-deps chromium
       - run: uv run --with playwright python scripts/smoke_eval_run_diff.py
+      - name: 已保存评测逐样本对比冒烟验证
+        run: uv run --with playwright python scripts/smoke_eval_run_compare.py
       - run: uv run --with playwright python scripts/smoke_regression_report.py
       - run: uv run --with playwright python examples/regression_review/smoke.py
       - run: uv run --with playwright python scripts/smoke_experiment_compare.py

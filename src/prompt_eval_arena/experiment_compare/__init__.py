@@ -92,7 +92,7 @@ def build_comparison(
     )
     run_score_delta = (
         round(candidate_run_score - baseline_run_score, 1)
-        if baseline_run_score is not None and candidate_run_score is not None else None
+        if scoring_comparable and baseline_run_score is not None and candidate_run_score is not None else None
     )
     has_shared_samples = matched_cases > 0
     baseline_average_score = _average(baseline_scores)
@@ -110,6 +110,14 @@ def build_comparison(
         "improved_cases": sum(sample["status"] == "改进" for sample in samples),
         "regressed_cases": sum(sample["status"] == "退化" for sample in samples),
         "unchanged_cases": sum(sample["status"] == "无变化" for sample in samples),
+        "pass_to_fail_cases": sum(sample["pass_transition"] == "通过转失败" for sample in samples),
+        "fail_to_pass_cases": sum(sample["pass_transition"] == "失败转通过" for sample in samples),
+        "still_passing_cases": sum(
+            sample["pass_transition"] == "保持通过" for sample in samples
+        ),
+        "still_failing_cases": sum(
+            sample["pass_transition"] == "保持失败" for sample in samples
+        ),
         "incomparable_cases": sum(sample["status"] == "不可比较" for sample in samples),
         "new_failures": sum(sample["new_failure"] for sample in samples),
         "score_changes": sum(sample["score_changed"] for sample in samples),
@@ -119,9 +127,14 @@ def build_comparison(
         "baseline_run_score": baseline_run_score,
         "candidate_run_score": candidate_run_score,
         "run_score_delta": run_score_delta,
-        "run_score_status": "available" if run_score_delta is not None else "no_valid_samples",
-        "run_score_message": _run_score_message(
-            baseline_run_sample_count, candidate_run_sample_count,
+        "run_score_status": "available" if run_score_delta is not None else (
+            "incomparable_scoring_configuration" if not scoring_comparable else "no_valid_samples"
+        ),
+        "run_score_message": (
+            "两次评测的全局评分规则不同，总分变化不可比较。"
+            if not scoring_comparable else _run_score_message(
+                baseline_run_sample_count, candidate_run_sample_count,
+            )
         ),
         "comparable_score_cases": len(comparable_samples),
         "shared_baseline_average_score": baseline_average_score,
@@ -275,7 +288,9 @@ def export_markdown(
         "",
         f"- 数据集：{_markdown_cell(comparison.get('dataset_id') or '未指定')}",
         f"- 基线：{_markdown_cell(_experiment_label(baseline))}",
+        f"- 基线评测 ID：{_markdown_cell(baseline.get('id') or '未记录')}",
         f"- 候选：{_markdown_cell(_experiment_label(candidate))}",
+        f"- 候选评测 ID：{_markdown_cell(candidate.get('id') or '未记录')}",
         "",
         "## 总体摘要",
         (
@@ -290,6 +305,12 @@ def export_markdown(
             f"无变化 {summary.get('unchanged_cases', 0)} 个、"
             f"不可比较 {summary.get('incomparable_cases', 0)} 个。"
         ),
+        (
+            f"- 通过状态：通过转失败 {summary.get('pass_to_fail_cases', 0)} 个、"
+            f"失败转通过 {summary.get('fail_to_pass_cases', 0)} 个、"
+            f"保持通过 {summary.get('still_passing_cases', 0)} 个、"
+            f"保持失败 {summary.get('still_failing_cases', 0)} 个。"
+        ),
         f"- 新增失败：{summary.get('new_failures', 0)} 个。",
         (
             f"- 明细筛选：{filter_labels[filter_by]}，列出 {len(filtered['samples'])} / "
@@ -303,8 +324,8 @@ def export_markdown(
         "",
         f"## 逐样本明细（{len(filtered['samples'])}）",
         "",
-        "| 样本编号 | 标签 | 样本关系 | 结果 | 基线评分 | 候选评分 | 评分变化 | 基线状态 | 候选状态 |",
-        "| --- | --- | --- | --- | ---: | ---: | ---: | --- | --- |",
+        "| 样本编号 | 标签 | 样本关系 | 结果 | 基线评分 | 候选评分 | 评分变化 | 基线状态 | 候选状态 | 通过变化 |",
+        "| --- | --- | --- | --- | ---: | ---: | ---: | --- | --- | --- |",
     ))
     for sample in filtered["samples"]:
         old, new = sample.get("baseline"), sample.get("candidate")
@@ -324,9 +345,32 @@ def export_markdown(
             _markdown_delta(sample.get("score_delta")),
             _passed_label(old) or "—",
             _passed_label(new) or "—",
+            _markdown_cell(sample.get("pass_transition", "")),
         )) + " |")
     if not filtered["samples"]:
         lines.extend(("", "_没有符合筛选条件的样本。_"))
+    else:
+        lines.extend((
+            "",
+            "## 样例输入与回答",
+            "",
+            "| 样本编号 | 基线输入 | 候选输入 | 基线回答 | 候选回答 | 评分可比性/不可比较原因 |",
+            "| --- | --- | --- | --- | --- | --- |",
+        ))
+        for sample in filtered["samples"]:
+            old, new = sample.get("baseline"), sample.get("candidate")
+            reason = (
+                "评分可比较" if sample.get("score_comparable") else
+                sample.get("comparability_reason") or "评分不可比较"
+            )
+            lines.append("| " + " | ".join((
+                _markdown_cell(sample.get("case_id", "")),
+                _markdown_sample_value(old, "input"),
+                _markdown_sample_value(new, "input"),
+                _markdown_sample_value(old, "response"),
+                _markdown_sample_value(new, "response"),
+                _markdown_cell(reason),
+            )) + " |")
     return "\n".join(lines) + "\n"
 
 
@@ -344,6 +388,12 @@ def _markdown_cell(value: Any) -> str:
     text = "" if value is None else str(value)
     text = text.replace("\\", "\\\\").replace("|", "\\|")
     return text.replace("\r\n", "<br>").replace("\r", "<br>").replace("\n", "<br>")
+
+
+def _markdown_sample_value(side: dict[str, Any] | None, key: str) -> str:
+    if side is None:
+        return "—（未运行）"
+    return _markdown_cell(side.get(key, ""))
 
 
 def _markdown_score(value: Any) -> str:
@@ -392,18 +442,24 @@ def _compare_sample(
 
     if old is None:
         status = "新增样本"
+        pass_transition = "仅候选"
     elif new is None:
         status = "移除样本"
+        pass_transition = "仅基线"
     elif not comparable:
         status = "不可比较"
+        pass_transition = "不可比较"
     elif old["passed"] != new["passed"]:
         status = "改进" if new["passed"] else "退化"
-    elif score_delta is not None and score_delta > 0:
-        status = "改进"
-    elif score_delta is not None and score_delta < 0:
-        status = "退化"
+        pass_transition = "失败转通过" if new["passed"] else "通过转失败"
     else:
-        status = "无变化"
+        pass_transition = "保持通过" if new["passed"] else "保持失败"
+        if score_delta is not None and score_delta > 0:
+            status = "改进"
+        elif score_delta is not None and score_delta < 0:
+            status = "退化"
+        else:
+            status = "无变化"
 
     return {
         "case_id": case_id,
@@ -412,6 +468,7 @@ def _compare_sample(
             new.get("tags", []) if new else [],
         ),
         "status": status,
+        "pass_transition": pass_transition,
         "sample_presence": "两侧均运行" if old is not None and new is not None else (
             "候选缺失" if new is None else "基线缺失"
         ),
@@ -443,6 +500,8 @@ def _scoring_basis_comparability(
         return False, "missing_baseline"
     if new is None:
         return False, "missing_candidate"
+    if old["error"] or new["error"]:
+        return False, "execution_error"
     if not scoring_comparable:
         return False, scoring_reason
     old_basis, new_basis = old["scoring_basis"], new["scoring_basis"]
@@ -450,6 +509,8 @@ def _scoring_basis_comparability(
         return False, "missing_scoring_basis"
     if _canonical_scoring_basis(old_basis) != _canonical_scoring_basis(new_basis):
         return False, "scoring_basis_mismatch"
+    if not old["scoring_results_complete"] or not new["scoring_results_complete"]:
+        return False, "incomplete_scoring_results"
     return True, "matching_scoring_basis"
 
 
@@ -535,10 +596,12 @@ def _scoring_configuration_message(reason: str) -> str:
         "matching_scoring_basis": "评分依据一致",
         "scoring_basis_mismatch": "两侧评分依据不同",
         "missing_scoring_basis": "至少一侧缺少评分依据",
+        "incomplete_scoring_results": "至少一侧评分结果不完整",
         "missing_baseline": "基线未运行该样本",
         "missing_candidate": "候选未运行该样本",
         "missing_score_metric": "至少一侧缺少全局评分指标",
         "missing_score_scale": "至少一侧缺少全局评分尺度",
+        "execution_error": "至少一侧请求执行出错",
         "incomplete_score_configuration": "全局评分口径未完整记录，将依据逐案例评分条件判断",
         "score_metric_mismatch": "两侧全局评分指标不同",
         "score_scale_mismatch": "两侧全局评分尺度不同",
@@ -575,6 +638,12 @@ def _sample_side(
     )
     case = row.get("case") if isinstance(row.get("case"), dict) else {}
     scoring_basis = case.get("checks") if isinstance(case.get("checks"), list) else None
+    raw_checks = row.get("checks")
+    scoring_results_complete = (
+        isinstance(raw_checks, list) and bool(raw_checks)
+        and isinstance(scoring_basis, list) and len(raw_checks) == len(scoring_basis)
+        and all(isinstance(check, dict) and isinstance(check.get("passed"), bool) for check in raw_checks)
+    )
     raw_input = row.get("input", case.get("input"))
     raw_expected = row.get("expected", case.get("expected"))
     response = row.get("response", "")
@@ -594,6 +663,7 @@ def _sample_side(
         "error": error,
         "checks": checks,
         "scoring_basis": scoring_basis,
+        "scoring_results_complete": scoring_results_complete,
         "failure_categories": categories,
     }
 
@@ -716,8 +786,10 @@ def _rows_by_id(variant: dict[str, Any]) -> dict[str, dict[str, Any]]:
         raise ValueError("实验结果缺少样本数据")
     result: dict[str, dict[str, Any]] = {}
     for row in rows:
-        if not isinstance(row, dict) or not isinstance(row.get("case_id"), str):
-            continue
+        if not isinstance(row, dict):
+            raise ValueError("实验结果包含无效样本，无法按稳定样本编号对齐")
+        if not isinstance(row.get("case_id"), str) or not row["case_id"].strip():
+            raise ValueError("实验结果缺少非空稳定样本编号，无法可靠对齐；不会按行号配对")
         if row["case_id"] in result:
             raise ValueError(f"样本编号重复：{row['case_id']}")
         result[row["case_id"]] = row

@@ -728,11 +728,30 @@ def _evaluation_compare_samples(args: argparse.Namespace) -> None:
     else:
         output_path.parent.mkdir(parents=True, exist_ok=True)
         output_path.write_text(content, encoding="utf-8")
-        print(json.dumps({
-            "filter": filtered_comparison["filter"],
-            "sample_count": filtered_comparison["filtered_cases"],
-            "output": str(args.output),
-        }, ensure_ascii=False))
+        summary = comparison["summary"]
+        filter_label = "仅退步样本" if args.filter == "regressions-only" else "全部样本"
+        format_label = "Markdown" if args.format == "markdown" else "JSON"
+        print("逐样本对比摘要")
+        print(f"基线评测 ID：{evaluation_ids[0]}")
+        print(f"候选评测 ID：{evaluation_ids[1]}")
+        print(f"样本总数：{summary['total_cases']}")
+        print(
+            f"评分趋势：改进 {summary['improved_cases']}、"
+            f"退步 {summary['regressed_cases']}、持平 {summary['unchanged_cases']}"
+        )
+        print(
+            f"通过状态：通过转失败 {summary['pass_to_fail_cases']}、"
+            f"失败转通过 {summary['fail_to_pass_cases']}、"
+            f"保持通过 {summary['still_passing_cases']}、"
+            f"保持失败 {summary['still_failing_cases']}"
+        )
+        print(
+            f"其他样本：不可比较 {summary['incomparable_cases']}、"
+            f"仅基线 {summary['removed_cases']}、仅候选 {summary['added_cases']}"
+        )
+        print(f"明细筛选：{filter_label}（{filtered_comparison['filtered_cases']} 条）")
+        print(f"报告格式：{format_label}")
+        print(f"报告路径：{output_path}")
 
 
 def _evaluation_rerun_failed(args: argparse.Namespace) -> None:
@@ -1364,14 +1383,15 @@ def build_parser() -> argparse.ArgumentParser:
     evaluation_compare_samples_parser.add_argument("--candidate-variant", help="候选评测中的提示词版本名称")
     evaluation_compare_samples_parser.add_argument(
         "--filter", choices=("all", "regressions-only"), default="all",
-        help="样本筛选：all 包含改进、退步、持平和无法比较；regressions-only 仅显示退步（默认：all）",
+        help="样本筛选：all 为全部样本；regressions-only 仅含可比较且评分下降的退步样本（默认：all）",
     )
     evaluation_compare_samples_parser.add_argument(
         "--format", choices=("json", "markdown"), default="json",
-        help="输出格式：json 或 markdown（默认：json）",
+        help="报告格式：json 或 markdown（默认：json）",
     )
     evaluation_compare_samples_parser.add_argument(
-        "--output", type=Path, help="可选的输出文件路径；默认输出到终端",
+        "--output", type=Path,
+        help="报告文件路径；指定后终端显示中文摘要，未指定时输出完整报告",
     )
 
     evaluation_tag_summary_parser = evaluation_commands.add_parser(

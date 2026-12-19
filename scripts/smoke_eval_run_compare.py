@@ -1,10 +1,6 @@
-"""运行完整的真实评测对比 smoke，并从首页进入对比页。"""
+"""通过正式 CLI 验证两次已保存评测的逐样例对比。"""
 
-from smoke_eval_run_diff import main as run_diff_smoke
-
-
-def main() -> None:
-    run_diff_smoke(homepage_entry=True)
+from smoke_sample_regression_compare import main
 
 
 if __name__ == "__main__":

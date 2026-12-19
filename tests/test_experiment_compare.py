@@ -286,6 +286,16 @@ def test_explicit_scoring_configuration_conflicts_make_scores_incomparable(
     assert sample["comparison_reason"] == reason
     assert sample["score_delta"] is None
     assert comparison["summary"]["average_score_delta"] is None
+    assert comparison["summary"]["run_score_delta"] is None
+    assert comparison["summary"]["run_score_status"] == "incomparable_scoring_configuration"
+    assert comparison["summary"]["still_passing_cases"] == 0
+    assert comparison["summary"]["still_failing_cases"] == 0
+    report = export_markdown(comparison)
+    assert "两次评测的全局评分规则不同，总分变化不可比较。" in report
+    reason_message = (
+        "两侧全局评分指标不同" if reason == "score_metric_mismatch" else "两侧全局评分尺度不同"
+    )
+    assert f"| shared | question | question | before | after | {reason_message} |" in report
 
 
 @pytest.mark.parametrize("missing_side", ["baseline", "candidate", "both"])
@@ -384,6 +394,50 @@ def test_markdown_export_summarizes_presence_scores_and_applies_filter():
     assert "| added |" not in score_report
     with pytest.raises(ValueError, match="筛选类型"):
         export_markdown(comparison, "unknown")
+
+
+def test_markdown_export_includes_ids_context_missing_sides_and_stable_outcomes():
+    basis = [{"type": "exact", "value": "expected"}]
+
+    def row(case_id, passed, input_text, response):
+        return {
+            "case_id": case_id,
+            "case": {"id": case_id, "input": input_text, "checks": basis},
+            "response": response,
+            "passed": passed,
+            "checks": [{"passed": passed}],
+        }
+
+    baseline = {
+        "id": "eval-before",
+        "dataset_id": "dataset",
+        "variants": [{"name": "before", "rows": [
+            row("steady-pass", True, "old passing input", "old passing answer"),
+            row("steady-fail", False, "old failing input", "old failing answer"),
+            row("baseline-only", True, "baseline-only input", "baseline-only answer"),
+        ]}],
+    }
+    candidate = {
+        "id": "eval-after",
+        "dataset_id": "dataset",
+        "variants": [{"name": "after", "rows": [
+            row("steady-pass", True, "new passing input", "new passing answer"),
+            row("steady-fail", False, "new failing input", "new failing answer"),
+            row("candidate-only", False, "candidate-only input", "candidate-only answer"),
+        ]}],
+    }
+
+    comparison = build_comparison(baseline, candidate)
+    report = export_markdown(comparison)
+
+    assert comparison["summary"]["still_passing_cases"] == 1
+    assert comparison["summary"]["still_failing_cases"] == 1
+    assert "基线评测 ID：eval-before" in report
+    assert "候选评测 ID：eval-after" in report
+    assert "保持通过 1 个、保持失败 1 个" in report
+    assert "| steady-pass | old passing input | new passing input | old passing answer | new passing answer | 评分可比较 |" in report
+    assert "| baseline-only | baseline-only input | —（未运行） | baseline-only answer | —（未运行） | 候选未运行该样本 |" in report
+    assert "| candidate-only | —（未运行） | candidate-only input | —（未运行） | candidate-only answer | 基线未运行该样本 |" in report
 
 
 def test_comparison_tag_filter_uses_case_snapshot_then_row_fallback():

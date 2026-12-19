@@ -175,6 +175,9 @@ def main() -> None:
         exported_cases_path = work / "exports" / "failed-cases.jsonl"
         errors_export_path = work / "exports" / "failed-cases-with-errors.jsonl"
         fallback_export_path = work / "exports" / "legacy-failed-cases.jsonl"
+        empty_cases_path = work / "passing-cases.jsonl"
+        empty_config_path = work / "passing-config.yaml"
+        empty_export_path = work / "exports" / "no-failures.jsonl"
 
         provider = ThreadingHTTPServer(("127.0.0.1", 0), LocalProviderHandler)
         provider_thread = Thread(target=provider.serve_forever, daemon=True)
@@ -287,10 +290,34 @@ def main() -> None:
             assert fallback_case["expected"] == CASES[1]["expected"], fallback_case
             assert fallback_case["checks"] == CASES[1]["checks"], fallback_case
 
+            write_cases(empty_cases_path, [CASES[0]])
+            make_config(
+                empty_config_path,
+                empty_cases_path,
+                template_dir,
+                storage_dir,
+                provider.server_port,
+            )
+            passing_run = run_cli(
+                environment,
+                "run", "--config", str(empty_config_path), "--template", TEMPLATE_NAME,
+            )
+            empty_export = run_cli(
+                environment,
+                "evaluation", "export-failed-cases",
+                "--config", str(empty_config_path),
+                "--evaluation-id", passing_run["evaluation_id"],
+                "--output", str(empty_export_path),
+            )
+            assert empty_export["exported_count"] == 0, empty_export
+            assert empty_export["empty_dataset"] is True, empty_export
+            assert empty_export["message"] == "没有符合条件的失败样例，已创建空 JSONL 文件", empty_export
+            assert empty_export_path.read_bytes() == b""
+
             replay_config_path = work / "replay-config.yaml"
             make_config(
                 replay_config_path,
-                exported_cases_path,
+                source_cases_path,
                 template_dir,
                 storage_dir,
                 provider.server_port,
@@ -298,7 +325,8 @@ def main() -> None:
             requests_before_replay = len(LocalProviderHandler.calls)
             replay = run_cli(
                 environment,
-                "run", "--config", str(replay_config_path), "--template", TEMPLATE_NAME,
+                "run", "--config", str(replay_config_path),
+                "--cases-file", str(exported_cases_path), "--template", TEMPLATE_NAME,
             )
             assert replay["case_count"] == 1, replay
             assert replay["selected_case_ids"] == [exported_case["id"]], replay
@@ -321,6 +349,7 @@ def main() -> None:
                 "exported_case_count": len(exported_cases),
                 "included_execution_errors": len(errors_exported_cases) - len(exported_cases),
                 "source_dataset_fallback_count": fallback_export["exported_count"],
+                "empty_dataset_message": empty_export["message"],
                 "skipped_execution_errors": export["skipped_execution_errors"],
                 "replayed_case_id": exported_case["id"],
                 "provider_requests": len(LocalProviderHandler.calls),

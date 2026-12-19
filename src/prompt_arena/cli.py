@@ -403,7 +403,7 @@ def _evaluation_export(args: argparse.Namespace) -> None:
     else:
         content = export_evaluation_csv(evaluation)
         encoding = "utf-8-sig"
-        exported_count = max(0, len(content.splitlines()) - 1)
+        exported_count = sum(1 for _ in csv.DictReader(io.StringIO(content, newline="")))
     output_path.write_text(content, encoding=encoding)
     print(json.dumps({
         "evaluation_id": evaluation_id,
@@ -1324,7 +1324,7 @@ def build_parser() -> argparse.ArgumentParser:
     evaluation_export_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"), help="配置文件路径")
     evaluation_export_parser.add_argument("--evaluation-id", required=True, help="已保存评测的编号")
     evaluation_export_parser.add_argument("--format", choices=("json", "jsonl", "csv"), default="json",
-                                           help="JSON 为完整评测记录；JSONL/CSV 含逐题回答与评分（默认：json）")
+                                           help="JSON 为完整评测记录；JSONL/CSV 含逐题输入、预期答案、提示词、模型输出与评分说明（默认：json）")
     evaluation_export_parser.add_argument("--output", type=Path, required=True, help="目标文件路径")
 
     evaluation_export_failed_cases_parser = evaluation_commands.add_parser(

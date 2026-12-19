@@ -222,6 +222,42 @@ uv run prompt-arena evaluation gate --config examples/ollama.yaml \
 
 评测有效但未达到任一门槛时，仍会打印指标和“未达标”，并以退出码 `1` 结束，便于在脚本或 CI 中阻止后续步骤；达标时以退出码 `0` 结束。评测编号字符无效时会提示“请提供已保存评测的编号”；找不到对应记录时会提示“找不到已保存的评测：<编号>”。保存记录的 JSON 无法解析或结构 / 评分数据无效时，CLI 会输出相应的中文错误，例如“已保存评测 JSON 格式错误”或“评测结果没有提示词版本”。
 
+## 导出已保存评测的逐题 CSV
+
+完成评测后，可用 `evaluation export --format csv` 导出逐题输入、模型回答与评分明细，供表格工具检查。将下面的占位符替换为 `run` 输出的 `evaluation_id`，并使用与该次运行相同的配置，以读取对应结果目录中的记录：
+
+```sh
+EVALUATION_ID='替换为 run 输出的 evaluation_id'
+uv run prompt-arena evaluation export --config examples/ollama.yaml \
+  --evaluation-id "$EVALUATION_ID" --format csv \
+  --output .prompt-arena/evaluation-results.csv
+```
+
+命令只读取已保存的评测，不会重新调用模型、重新评分或改写原评测。CSV 文件使用带 BOM 的 UTF-8 编码，便于 Excel 等表格工具识别中文；每个“提示词版本 × 样例”占一条记录，回答或评分说明中的逗号、引号和换行会按标准 CSV 格式保留，因此不能用文本行数统计样例数。终端另行输出 JSON 摘要，包含 `evaluation_id`、`format`、`exported_count` 和 `output`。
+
+CSV 按以下顺序包含字段：
+
+| 字段 | 内容 |
+| --- | --- |
+| `case_id`、`variant`、`model` | 样例编号、提示词版本名称和模型名称；没有可用值时留空。 |
+| `input`、`expected` | 已保存的输入和预期答案；字符串原样保留，对象或数组序列化为 JSON，记录中缺失时回退到样例数据，仍缺失则留空。 |
+| `prompt`、`response` | 实际提示词与已保存的模型回答；缺失时留空。 |
+| `checks` | 完整评分检查结果的 JSON 数组，保留检查类型、通过状态和明细；未记录时为 `[]`。 |
+| `passed`、`error` | 样例通过状态及执行错误；缺失的 `passed` 留空，没有错误时 `error` 为空。 |
+| `latency_ms`、`input_tokens`、`output_tokens` | 耗时（毫秒）、输入与输出 token 数；未记录的指标留空。 |
+| `score` | 已保存的逐题得分；缺失或为 `null` 时留空，不会根据 `checks` 重新计算。 |
+| `explanation` | 优先使用已保存的 `explanation`，即使其为空或为 `null` 也不回退；仅字段缺失时，才将 `checks[].detail` 中非 `null` 的评分说明按换行拼接。没有说明时留空。 |
+
+这与 `dataset export` 或下面的 `evaluation export-failed-cases` 不同：这里导出的是所有版本的逐题评测结果，而不是用于再次运行的数据集。
+
+CSV 端到端烟测使用临时数据集和本地免凭据的 OpenAI 兼容协议服务，通过正式 CLI 完成两版本、两样例的评测，再导出已保存结果；不需要外部模型服务或 API 密钥。在已安装项目依赖的 Python 环境中，从仓库根目录运行：
+
+```sh
+python scripts/smoke_eval_run_csv.py
+```
+
+脚本核验四条结果记录、字段与源评测一致、UTF-8 BOM、中文及含逗号/引号/换行的文本、缺失字段留空，并确认导出不会新增模型请求或改动源评测。成功时输出包含 `status: "ok"` 的 JSON 摘要；此本地协议服务只验证评测与导出流程，不代表真实模型质量。
+
 ## 将已保存评测中的失败样例导出为数据集
 
 要将评分未通过的样例导出为 JSONL 数据集，可使用 `evaluation export-failed-cases`。默认扫描所有提示词版本；使用 `--variant` 可只导出指定版本。请求执行错误默认不纳入；若需一并导出这些案例，添加 `--include-errors`。导出结果会保留案例内容，并记录来源评测、提示词版本、案例编号及已保存的模型回答。

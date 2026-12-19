@@ -274,28 +274,44 @@ def export_evaluation_csv(evaluation: dict[str, Any]) -> str:
     fieldnames = (
         "case_id", "variant", "model", "input", "expected", "prompt", "response",
         "checks", "passed", "error", "latency_ms", "input_tokens", "output_tokens",
+        "score", "explanation",
     )
     writer = csv.DictWriter(output, fieldnames=fieldnames)
     writer.writeheader()
 
     def csv_value(value: Any) -> str:
+        if value is None:
+            return ""
         return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
 
-    for variant, row, case_id, _case in evaluation_export_rows(evaluation):
+    def check_explanation(checks: Any) -> str:
+        if not isinstance(checks, list):
+            return ""
+        details = [
+            csv_value(check["detail"])
+            for check in checks
+            if isinstance(check, dict) and check.get("detail") is not None
+        ]
+        return "\n".join(details)
+
+    for variant, row, case_id, case in evaluation_export_rows(evaluation):
+        checks = row.get("checks", [])
         writer.writerow({
             "case_id": case_id,
             "variant": variant.get("name", ""),
             "model": row.get("model") or variant.get("model") or evaluation.get("model", ""),
-            "input": csv_value(row.get("input")),
-            "expected": csv_value(row.get("expected")),
+            "input": csv_value(row.get("input", case.get("input"))),
+            "expected": csv_value(row.get("expected", case.get("expected"))),
             "prompt": row.get("prompt", ""),
             "response": row.get("response", ""),
-            "checks": json.dumps(row.get("checks", []), ensure_ascii=False),
-            "passed": row.get("passed", False),
+            "checks": json.dumps(checks, ensure_ascii=False),
+            "passed": row.get("passed", ""),
             "error": row.get("error", ""),
             "latency_ms": row.get("latency_ms", ""),
             "input_tokens": row.get("input_tokens", ""),
             "output_tokens": row.get("output_tokens", ""),
+            "score": csv_value(row.get("score")),
+            "explanation": csv_value(row["explanation"]) if "explanation" in row else check_explanation(checks),
         })
     return output.getvalue()
 

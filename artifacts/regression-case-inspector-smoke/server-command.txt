@@ -1,0 +1,1 @@
+/usr/local/bin/python -m prompt_arena.cli serve --config $TMPDIR/regression-case-inspector/config.json

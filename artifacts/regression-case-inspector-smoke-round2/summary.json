@@ -1,0 +1,57 @@
+{
+  "result": "passed",
+  "source_fixtures": [
+    "examples/regression_review/baseline.json",
+    "examples/regression_review/candidate.json"
+  ],
+  "source_sha256_unchanged": true,
+  "temporary_fixtures": [
+    "baseline.json",
+    "candidate.json"
+  ],
+  "temporary_check_has_detail_and_reason": true,
+  "browser_import_count": 2,
+  "opened_from_homepage_navigation": true,
+  "selected_evaluations": [
+    "6f1f08ba-4158-4d1d-9fbf-ea3e2a032101",
+    "6f1f08ba-4158-4d1d-9fbf-ea3e2a032102"
+  ],
+  "selected_variants": [
+    "基线提示词",
+    "候选提示词"
+  ],
+  "summary_metrics": {
+    "对齐样本": "5",
+    "退步": "2",
+    "改进": "1",
+    "持平": "1",
+    "不可比较": "1"
+  },
+  "regressions_only_case_ids": [
+    "合成样本-退步-大",
+    "合成样本-退步-小"
+  ],
+  "regression_filter_preserved_while_switching_samples": true,
+  "details_expand_and_collapse": true,
+  "detail_and_reason_visible_in_browser": true,
+  "incomparable_missing_score_excluded": true,
+  "removed_case_excluded": true,
+  "added_case_excluded": true,
+  "model_requests": 0,
+  "blocked_external_requests": [],
+  "browser_errors": [],
+  "browser_events": [],
+  "blocked_requests": [],
+  "artifacts": [
+    "browser-events.json",
+    "details.png",
+    "exit-code.txt",
+    "import.png",
+    "incomparable.png",
+    "regressions-only.png",
+    "server-command.txt",
+    "server.log",
+    "summary.json",
+    "summary.png"
+  ]
+}

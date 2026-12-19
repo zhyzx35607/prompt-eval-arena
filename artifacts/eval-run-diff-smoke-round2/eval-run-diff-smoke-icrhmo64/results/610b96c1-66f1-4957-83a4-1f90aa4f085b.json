@@ -1,0 +1,87 @@
+{
+  "id": "610b96c1-66f1-4957-83a4-1f90aa4f085b",
+  "created_at": "2026-12-19T16:27:32.581684+00:00",
+  "model": "offline-eval-run-diff-smoke",
+  "models": [
+    "offline-eval-run-diff-smoke"
+  ],
+  "provider": "openai-compatible",
+  "temperature": 0.0,
+  "generation_settings": {
+    "provider": "openai-compatible",
+    "model": "offline-eval-run-diff-smoke",
+    "temperature": 0.0
+  },
+  "case_count": 1,
+  "selected_case_ids": [
+    "baseline-only"
+  ],
+  "selected_tags": [],
+  "tag_match": "any",
+  "score_metric": "case_pass_rate",
+  "score_scale": "0_to_1",
+  "leaderboard": [
+    {
+      "name": "Baseline",
+      "model": "offline-eval-run-diff-smoke",
+      "passed_cases": 1,
+      "case_count": 1,
+      "pass_rate": 1.0,
+      "check_pass_rate": 1.0,
+      "avg_latency_ms": 112.8
+    }
+  ],
+  "variants": [
+    {
+      "name": "Baseline",
+      "template": "Fixture mode: baseline\n{{input.text}}\n",
+      "model": "offline-eval-run-diff-smoke",
+      "generation_settings": {
+        "provider": "openai-compatible",
+        "model": "offline-eval-run-diff-smoke",
+        "temperature": 0.0
+      },
+      "rows": [
+        {
+          "case_id": "baseline-only",
+          "input": {
+            "text": "CASE: baseline-only"
+          },
+          "expected": null,
+          "tags": [],
+          "case": {
+            "id": "baseline-only",
+            "input": {
+              "text": "CASE: baseline-only"
+            },
+            "checks": [
+              {
+                "type": "contains",
+                "expected": "baseline-only"
+              }
+            ]
+          },
+          "prompt": "Fixture mode: baseline\nCASE: baseline-only\n",
+          "model": "offline-eval-run-diff-smoke",
+          "response": "{\"result\": \"baseline-only\"}",
+          "latency_ms": 112.8,
+          "input_tokens": 1,
+          "output_tokens": 1,
+          "checks": [
+            {
+              "type": "contains",
+              "passed": true,
+              "detail": "expected response to contain 'baseline-only'"
+            }
+          ],
+          "passed": true
+        }
+      ],
+      "passed_cases": 1,
+      "case_count": 1,
+      "pass_rate": 1.0,
+      "check_pass_rate": 1.0,
+      "avg_latency_ms": 112.8
+    }
+  ]
+}

@@ -544,7 +544,7 @@ def main(homepage_entry: bool = False) -> None:
                     expect(page.locator("#comparison-meta")).to_contain_text("运行总分变化 -12.5 分")
                     expect(page.locator("#comparison-meta")).to_contain_text("共同样本平均评分变化 -16.7 分")
                     metrics = page.locator("#comparison-summary .metric")
-                    expect(metrics).to_have_count(15)
+                    expect(metrics).to_have_count(16)
 
                     def expect_metric(label: str, value: str) -> None:
                         card = metrics.filter(has=page.get_by_text(label, exact=True))
@@ -590,15 +590,15 @@ def main(homepage_entry: bool = False) -> None:
 
                     removed = page.locator('.comparison-case[data-case-id="baseline-only"]')
                     expect(removed.locator(".comparison-summary")).to_contain_text("移除样本")
-                    expect(removed.locator(".badge.coverage")).to_have_text("候选缺失")
+                    expect(removed.locator(".sample-presence")).to_have_text("候选缺失")
                     expect(removed.locator(".answer-column").nth(1).locator(".answer-text")).to_have_text("此实验未运行该样本")
-                    expect(removed.locator(".answer-column").nth(1).locator(".score-value")).to_have_text("未评分")
+                    expect(removed.locator(".answer-column").nth(1).locator(".score-value")).to_have_text("不适用")
 
                     added = page.locator('.comparison-case[data-case-id="candidate-only"]')
                     expect(added.locator(".comparison-summary")).to_contain_text("新增样本")
-                    expect(added.locator(".badge.coverage")).to_have_text("基线缺失")
+                    expect(added.locator(".sample-presence")).to_have_text("基线缺失")
                     expect(added.locator(".answer-column").nth(0).locator(".answer-text")).to_have_text("此实验未运行该样本")
-                    expect(added.locator(".answer-column").nth(0).locator(".score-value")).to_have_text("未评分")
+                    expect(added.locator(".answer-column").nth(0).locator(".score-value")).to_have_text("不适用")
 
                     page.locator("#baseline-evaluation").select_option(isolated_evaluations[0]["id"])
                     page.locator("#candidate-evaluation").select_option(isolated_evaluations[1]["id"])
@@ -610,7 +610,7 @@ def main(homepage_entry: bool = False) -> None:
                         "两次实验没有共同样本，无法进行逐样本评分比较。"
                     )
                     no_shared_metrics = page.locator("#comparison-summary .metric")
-                    expect(no_shared_metrics).to_have_count(15)
+                    expect(no_shared_metrics).to_have_count(16)
 
                     def expect_no_shared_metric(label: str, value: str) -> None:
                         card = no_shared_metrics.filter(has=page.get_by_text(label, exact=True))
@@ -630,13 +630,13 @@ def main(homepage_entry: bool = False) -> None:
                         page.locator('.comparison-case[data-case-id="baseline-only"] .comparison-summary')
                     ).to_contain_text("移除样本")
                     expect(
-                        page.locator('.comparison-case[data-case-id="baseline-only"] .badge.coverage')
+                        page.locator('.comparison-case[data-case-id="baseline-only"] .sample-presence')
                     ).to_have_text("候选缺失")
                     expect(
                         page.locator('.comparison-case[data-case-id="candidate-only"] .comparison-summary')
                     ).to_contain_text("新增样本")
                     expect(
-                        page.locator('.comparison-case[data-case-id="candidate-only"] .badge.coverage')
+                        page.locator('.comparison-case[data-case-id="candidate-only"] .sample-presence')
                     ).to_have_text("基线缺失")
 
                     actual_hashes = [hashlib.sha256(path.read_bytes()).hexdigest() for path in evaluation_paths]

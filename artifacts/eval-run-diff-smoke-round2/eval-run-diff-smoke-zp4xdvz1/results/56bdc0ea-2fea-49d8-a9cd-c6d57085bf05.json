@@ -1,0 +1,219 @@
+{
+  "id": "56bdc0ea-2fea-49d8-a9cd-c6d57085bf05",
+  "created_at": "2026-12-19T16:28:34.801376+00:00",
+  "model": "offline-eval-run-diff-smoke",
+  "models": [
+    "offline-eval-run-diff-smoke"
+  ],
+  "provider": "openai-compatible",
+  "temperature": 0.0,
+  "generation_settings": {
+    "provider": "openai-compatible",
+    "model": "offline-eval-run-diff-smoke",
+    "temperature": 0.0
+  },
+  "case_count": 4,
+  "selected_case_ids": [
+    "improved-score",
+    "regressed-score",
+    "unchanged-score",
+    "candidate-only"
+  ],
+  "selected_tags": [],
+  "tag_match": "any",
+  "score_metric": "case_pass_rate",
+  "score_scale": "0_to_1",
+  "leaderboard": [
+    {
+      "name": "Candidate",
+      "model": "offline-eval-run-diff-smoke",
+      "passed_cases": 2,
+      "case_count": 4,
+      "pass_rate": 0.5,
+      "check_pass_rate": 0.5714,
+      "avg_latency_ms": 25.0
+    }
+  ],
+  "variants": [
+    {
+      "name": "Candidate",
+      "template": "Fixture mode: candidate\n{{input.text}}\n",
+      "model": "offline-eval-run-diff-smoke",
+      "generation_settings": {
+        "provider": "openai-compatible",
+        "model": "offline-eval-run-diff-smoke",
+        "temperature": 0.0
+      },
+      "rows": [
+        {
+          "case_id": "improved-score",
+          "input": {
+            "text": "CASE: improved-score"
+          },
+          "expected": null,
+          "tags": [],
+          "case": {
+            "id": "improved-score",
+            "input": {
+              "text": "CASE: improved-score"
+            },
+            "checks": [
+              {
+                "type": "contains",
+                "expected": "good"
+              },
+              {
+                "type": "contains",
+                "expected": "approved"
+              }
+            ]
+          },
+          "prompt": "Fixture mode: candidate\nCASE: improved-score\n",
+          "model": "offline-eval-run-diff-smoke",
+          "response": "{\"result\": \"good approved\"}",
+          "latency_ms": 91.3,
+          "input_tokens": 1,
+          "output_tokens": 1,
+          "checks": [
+            {
+              "type": "contains",
+              "passed": true,
+              "detail": "expected response to contain 'good'"
+            },
+            {
+              "type": "contains",
+              "passed": true,
+              "detail": "expected response to contain 'approved'"
+            }
+          ],
+          "passed": true
+        },
+        {
+          "case_id": "regressed-score",
+          "input": {
+            "text": "CASE: regressed-score"
+          },
+          "expected": null,
+          "tags": [],
+          "case": {
+            "id": "regressed-score",
+            "input": {
+              "text": "CASE: regressed-score"
+            },
+            "checks": [
+              {
+                "type": "contains",
+                "expected": "good"
+              },
+              {
+                "type": "contains",
+                "expected": "approved"
+              }
+            ]
+          },
+          "prompt": "Fixture mode: candidate\nCASE: regressed-score\n",
+          "model": "offline-eval-run-diff-smoke",
+          "response": "{\"result\": \"wrong\"}",
+          "latency_ms": 3.9,
+          "input_tokens": 1,
+          "output_tokens": 1,
+          "checks": [
+            {
+              "type": "contains",
+              "passed": false,
+              "detail": "expected response to contain 'good'"
+            },
+            {
+              "type": "contains",
+              "passed": false,
+              "detail": "expected response to contain 'approved'"
+            }
+          ],
+          "passed": false
+        },
+        {
+          "case_id": "unchanged-score",
+          "input": {
+            "text": "CASE: unchanged-score"
+          },
+          "expected": null,
+          "tags": [],
+          "case": {
+            "id": "unchanged-score",
+            "input": {
+              "text": "CASE: unchanged-score"
+            },
+            "checks": [
+              {
+                "type": "contains",
+                "expected": "steady"
+              },
+              {
+                "type": "contains",
+                "expected": "bonus"
+              }
+            ]
+          },
+          "prompt": "Fixture mode: candidate\nCASE: unchanged-score\n",
+          "model": "offline-eval-run-diff-smoke",
+          "response": "{\"result\": \"steady\"}",
+          "latency_ms": 2.7,
+          "input_tokens": 1,
+          "output_tokens": 1,
+          "checks": [
+            {
+              "type": "contains",
+              "passed": true,
+              "detail": "expected response to contain 'steady'"
+            },
+            {
+              "type": "contains",
+              "passed": false,
+              "detail": "expected response to contain 'bonus'"
+            }
+          ],
+          "passed": false
+        },
+        {
+          "case_id": "candidate-only",
+          "input": {
+            "text": "CASE: candidate-only"
+          },
+          "expected": null,
+          "tags": [],
+          "case": {
+            "id": "candidate-only",
+            "input": {
+              "text": "CASE: candidate-only"
+            },
+            "checks": [
+              {
+                "type": "contains",
+                "expected": "candidate-only"
+              }
+            ]
+          },
+          "prompt": "Fixture mode: candidate\nCASE: candidate-only\n",
+          "model": "offline-eval-run-diff-smoke",
+          "response": "{\"result\": \"candidate-only\"}",
+          "latency_ms": 2.2,
+          "input_tokens": 1,
+          "output_tokens": 1,
+          "checks": [
+            {
+              "type": "contains",
+              "passed": true,
+              "detail": "expected response to contain 'candidate-only'"
+            }
+          ],
+          "passed": true
+        }
+      ],
+      "passed_cases": 2,
+      "case_count": 4,
+      "pass_rate": 0.5,
+      "check_pass_rate": 0.5714,
+      "avg_latency_ms": 25.0
+    }
+  ]
+}

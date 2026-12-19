@@ -1,0 +1,87 @@
+{
+  "id": "02cc0c34-de72-4d4f-bf9f-e03a0b4b4c76",
+  "created_at": "2026-12-19T16:59:56.965627+00:00",
+  "model": "offline-eval-run-diff-smoke",
+  "models": [
+    "offline-eval-run-diff-smoke"
+  ],
+  "provider": "openai-compatible",
+  "temperature": 0.0,
+  "generation_settings": {
+    "provider": "openai-compatible",
+    "model": "offline-eval-run-diff-smoke",
+    "temperature": 0.0
+  },
+  "case_count": 1,
+  "selected_case_ids": [
+    "candidate-only"
+  ],
+  "selected_tags": [],
+  "tag_match": "any",
+  "score_metric": "case_pass_rate",
+  "score_scale": "0_to_1",
+  "leaderboard": [
+    {
+      "name": "Candidate",
+      "model": "offline-eval-run-diff-smoke",
+      "passed_cases": 1,
+      "case_count": 1,
+      "pass_rate": 1.0,
+      "check_pass_rate": 1.0,
+      "avg_latency_ms": 109.6
+    }
+  ],
+  "variants": [
+    {
+      "name": "Candidate",
+      "template": "Fixture mode: candidate\n{{input.text}}\n",
+      "model": "offline-eval-run-diff-smoke",
+      "generation_settings": {
+        "provider": "openai-compatible",
+        "model": "offline-eval-run-diff-smoke",
+        "temperature": 0.0
+      },
+      "rows": [
+        {
+          "case_id": "candidate-only",
+          "input": {
+            "text": "CASE: candidate-only"
+          },
+          "expected": null,
+          "tags": [],
+          "case": {
+            "id": "candidate-only",
+            "input": {
+              "text": "CASE: candidate-only"
+            },
+            "checks": [
+              {
+                "type": "contains",
+                "expected": "candidate-only"
+              }
+            ]
+          },
+          "prompt": "Fixture mode: candidate\nCASE: candidate-only\n",
+          "model": "offline-eval-run-diff-smoke",
+          "response": "{\"result\": \"candidate-only\"}",
+          "latency_ms": 109.6,
+          "input_tokens": 1,
+          "output_tokens": 1,
+          "checks": [
+            {
+              "type": "contains",
+              "passed": true,
+              "detail": "expected response to contain 'candidate-only'"
+            }
+          ],
+          "passed": true
+        }
+      ],
+      "passed_cases": 1,
+      "case_count": 1,
+      "pass_rate": 1.0,
+      "check_pass_rate": 1.0,
+      "avg_latency_ms": 109.6
+    }
+  ]
+}

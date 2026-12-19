@@ -1,0 +1,13 @@
+{
+  "evaluation_id": "6a1ed207-7090-43d0-bec9-ccb562bbc3e0",
+  "ratings": {
+    "[\"Support prompt\", \"capital-answer\", 0]": {
+      "variant_name": "Support prompt",
+      "case_id": "capital-answer",
+      "check_index": 0,
+      "human_passed": true,
+      "notes": "",
+      "updated_at": "2026-12-19T17:10:48.540513+00:00"
+    }
+  }
+}

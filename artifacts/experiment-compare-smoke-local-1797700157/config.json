@@ -1,0 +1,15 @@
+{
+  "cases": "/data/factory-workspaces/auto-20261219-prompteval-regression-case-inspector/examples/cases/extraction.jsonl",
+  "templates_dir": "/data/factory-workspaces/auto-20261219-prompteval-regression-case-inspector/examples/templates",
+  "storage_dir": "/data/factory-workspaces/auto-20261219-prompteval-regression-case-inspector/artifacts/experiment-compare-smoke-local-1797700157/results",
+  "failure_workbench_dir": "/data/factory-workspaces/auto-20261219-prompteval-regression-case-inspector/artifacts/experiment-compare-smoke-local-1797700157/failure-workbench",
+  "provider": {
+    "type": "openai-compatible",
+    "base_url": "http://127.0.0.1:9/v1",
+    "model": "offline-experiment-compare-smoke"
+  },
+  "server": {
+    "host": "127.0.0.1",
+    "port": 47899
+  }
+}

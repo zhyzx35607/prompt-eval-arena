@@ -231,7 +231,11 @@ def main() -> None:
                 detail_index, detail_sample = next(
                     (index, sample) for index, sample in enumerate(comparison["samples"]) if sample["candidate"]
                 )
-                detail = cases.nth(detail_index).locator(".answer-column").nth(1).locator(".sample-detail-link")
+                detail_card = cases.nth(detail_index)
+                sample_details = detail_card.locator("details.sample-details")
+                sample_details.locator("summary.sample-details-summary").click()
+                assert sample_details.get_attribute("open") is not None
+                detail = detail_card.locator(".answer-column").nth(1).locator(".sample-detail-link")
                 expect(detail).to_be_visible()
                 detail_target = detail.get_attribute("target")
                 if detail_target == "_blank":

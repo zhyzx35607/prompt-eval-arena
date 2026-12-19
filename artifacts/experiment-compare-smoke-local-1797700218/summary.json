@@ -1,0 +1,60 @@
+{
+  "已保存评测来源": [
+    "examples/regression_baselines/base.json",
+    "examples/regression_baselines/candidate.json"
+  ],
+  "来源 SHA256": [
+    "7c2d645f7705b62f6364150a72edd2515c125e5a1192e1d4aea766248a087973",
+    "c9d0be72527018d9dd80be11bed37670a3b559a1ec73fe8e1af5d3cf93c1b6eb"
+  ],
+  "提示词版本": [
+    "Release baseline",
+    "Release candidate"
+  ],
+  "网页导入次数": 2,
+  "对齐样本数": 3,
+  "逐条样本数": 3,
+  "回答差异高亮": "已验证",
+  "评分变化": "已验证",
+  "变化筛选与 CSV 行数": {
+    "all": 3,
+    "score": 2,
+    "failure_category": 2,
+    "answer": 2
+  },
+  "实际对比摘要": {
+    "total_cases": 3,
+    "matched_cases": 3,
+    "shared_cases": 3,
+    "added_cases": 0,
+    "removed_cases": 0,
+    "improved_cases": 1,
+    "regressed_cases": 1,
+    "unchanged_cases": 1,
+    "pass_to_fail_cases": 1,
+    "fail_to_pass_cases": 1,
+    "still_passing_cases": 1,
+    "still_failing_cases": 0,
+    "incomparable_cases": 0,
+    "new_failures": 1,
+    "score_changes": 2,
+    "failure_category_changes": 2,
+    "answer_changes": 2,
+    "input_changes": 0,
+    "baseline_run_score": 66.7,
+    "candidate_run_score": 66.7,
+    "run_score_delta": 0.0,
+    "run_score_status": "available",
+    "run_score_message": "按两次运行各自的全部有效样本计算，已应用人工评分覆盖。",
+    "comparable_score_cases": 3,
+    "shared_baseline_average_score": 66.7,
+    "shared_candidate_average_score": 66.7,
+    "average_score_delta": 0.0,
+    "average_score_delta_status": "available",
+    "average_score_delta_message": "按 3 个同评分口径样本计算。"
+  },
+  "原始样本详情跳转": "已验证",
+  "原评分卡与报告": "已打开",
+  "得分卡维度切换、人工改判、跨窗口更新及返回": "已验证",
+  "浏览器脚本错误": []
+}

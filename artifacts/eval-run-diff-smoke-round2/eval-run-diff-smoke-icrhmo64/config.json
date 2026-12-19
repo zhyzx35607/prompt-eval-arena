@@ -1,0 +1,15 @@
+{
+  "cases": "/data/factory-workspaces/auto-20261219-prompteval-regression-case-inspector/artifacts/eval-run-diff-smoke-round2/eval-run-diff-smoke-icrhmo64/cases.jsonl",
+  "templates_dir": "/data/factory-workspaces/auto-20261219-prompteval-regression-case-inspector/artifacts/eval-run-diff-smoke-round2/eval-run-diff-smoke-icrhmo64/templates",
+  "storage_dir": "/data/factory-workspaces/auto-20261219-prompteval-regression-case-inspector/artifacts/eval-run-diff-smoke-round2/eval-run-diff-smoke-icrhmo64/results",
+  "failure_workbench_dir": "/data/factory-workspaces/auto-20261219-prompteval-regression-case-inspector/artifacts/eval-run-diff-smoke-round2/eval-run-diff-smoke-icrhmo64/failure-workbench",
+  "provider": {
+    "type": "openai-compatible",
+    "base_url": "http://127.0.0.1:43605/v1",
+    "model": "offline-eval-run-diff-smoke"
+  },
+  "server": {
+    "host": "127.0.0.1",
+    "port": 54835
+  }
+}

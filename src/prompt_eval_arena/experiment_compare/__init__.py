@@ -595,7 +595,7 @@ def _scoring_configuration_message(reason: str) -> str:
     return {
         "matching_scoring_basis": "评分依据一致",
         "scoring_basis_mismatch": "两侧评分依据不同",
-        "missing_scoring_basis": "至少一侧缺少评分依据",
+        "missing_scoring_basis": "至少一侧缺少有效评分依据",
         "incomplete_scoring_results": "至少一侧评分结果不完整",
         "missing_baseline": "基线未运行该样本",
         "missing_candidate": "候选未运行该样本",
@@ -610,7 +610,12 @@ def _scoring_configuration_message(reason: str) -> str:
 
 
 def _has_scoring_basis(basis: Any) -> bool:
-    return isinstance(basis, list) and bool(basis) and all(isinstance(item, dict) for item in basis)
+    return isinstance(basis, list) and bool(basis) and all(
+        isinstance(item, dict)
+        and isinstance(item.get("type"), str)
+        and bool(item["type"].strip())
+        for item in basis
+    )
 
 
 def _canonical_scoring_basis(basis: list[dict[str, Any]]) -> str:

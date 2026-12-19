@@ -32,7 +32,7 @@ function comparisonReason(sample) {
   const reason = sample.comparability_reason || sample.comparison_reason;
   return ({
     scoring_basis_mismatch: "两侧评分依据不同",
-    missing_scoring_basis: "至少一侧缺少评分依据",
+    missing_scoring_basis: "至少一侧缺少有效评分依据",
     missing_baseline: "基线未运行该样本",
     missing_candidate: "候选未运行该样本",
   })[reason] || reason || "评分依据不同或不完整";

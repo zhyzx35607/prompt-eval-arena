@@ -122,6 +122,63 @@ def test_scores_compare_only_when_scoring_bases_match():
     assert different_basis["summary"]["average_score_delta_status"] == "no_comparable_scores"
 
 
+@pytest.mark.parametrize("definition", [
+    {},
+    {"type": ""},
+    {"type": " \t "},
+    {"type": None},
+    {"type": False},
+    {"type": 123},
+    {"type": 1.5},
+    {"type": []},
+    {"type": {}},
+])
+def test_invalid_scoring_basis_type_makes_matched_scores_incomparable(definition):
+    def experiment(identifier, passed):
+        case = {"id": "shared", "input": "question", "checks": [definition]}
+        return {"id": identifier, "variants": [{"name": identifier, "rows": [{
+            "case_id": "shared", "case": case, "response": identifier,
+            "passed": passed, "checks": [{"passed": passed}],
+        }]}]}
+
+    comparison = build_comparison(experiment("before", True), experiment("after", False))
+    sample = comparison["samples"][0]
+
+    assert sample["status"] == "不可比较"
+    assert sample["comparison_reason"] == "missing_scoring_basis"
+    assert sample["score_delta"] is None
+    assert not sample["score_changed"]
+    assert not sample["new_failure"]
+    assert comparison["summary"]["incomparable_cases"] == 1
+    assert comparison["summary"]["regressed_cases"] == 0
+    assert comparison["summary"]["new_failures"] == 0
+    assert comparison["summary"]["comparable_score_cases"] == 0
+    assert filter_comparison(comparison, "regressions-only")["samples"] == []
+
+
+@pytest.mark.parametrize("check_type", ["custom-quality-check", " custom-quality-check "])
+def test_custom_scoring_basis_type_remains_comparable(check_type):
+    def experiment(identifier, passed):
+        case = {"id": "shared", "input": "question", "checks": [{"type": check_type}]}
+        return {"id": identifier, "variants": [{"name": identifier, "rows": [{
+            "case_id": "shared", "case": case, "response": identifier,
+            "passed": passed, "checks": [{"passed": passed}],
+        }]}]}
+
+    comparison = build_comparison(experiment("before", True), experiment("after", False))
+    sample = comparison["samples"][0]
+
+    assert sample["status"] == "退化"
+    assert sample["comparison_reason"] == "matching_scoring_basis"
+    assert sample["score_delta"] == -100
+    assert sample["score_changed"]
+    assert sample["new_failure"]
+    assert comparison["summary"]["incomparable_cases"] == 0
+    assert comparison["summary"]["regressed_cases"] == 1
+    assert comparison["summary"]["comparable_score_cases"] == 1
+    assert filter_comparison(comparison, "regressions-only")["samples"] == [sample]
+
+
 def test_comparison_without_shared_samples_returns_unavailable_averages():
     def experiment(identifier, case_id):
         case = {"id": case_id, "input": case_id, "checks": [{"type": "exact", "value": case_id}]}

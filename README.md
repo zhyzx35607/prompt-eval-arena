@@ -513,11 +513,19 @@ uv run prompt-arena run --config examples/ollama.yaml \
 
 两次评测按稳定样本编号（`case_id`）的并集对齐，不会按行号配对。若双方都记录了数据集编号且编号不同，或评分规则不一致，则不能比较。每题得分为布尔检查项的通过比例，变化量为候选得分减去基线得分；只有两侧都有有效且相同的评分依据时，才会判定通过状态和分数变化。缺少样本、请求执行出错、评分项为空或无效时，该题会明确标记为新增、移除或不可比较，不算作质量退步，也不会进入退步筛选。
 
-指定入口的端到端 CLI 冒烟验证会通过正式 `run` 命令生成带有“脱敏本地合成数据”标签的临时评测，再以子进程调用正式 `evaluation compare-samples` 命令并读取 Markdown 报告；合成回答不是实际模型调用记录。该流程覆盖样例乱序、通过转失败、失败转通过、单侧样例、执行错误和两侧评分规则不一致。默认结束后清理临时文件；使用 `--output` 可将案例、配置、两次已保存评测、各条正式 CLI 命令的输出以及 Markdown 报告保留在指定空目录：
+指定入口的端到端 CLI 冒烟验证会通过正式 `run` 命令生成带有“脱敏本地合成数据”标签的临时评测，再以子进程调用正式 `evaluation compare-samples` 命令并读取 Markdown 报告；合成回答不是实际模型调用记录。该流程覆盖样例乱序、通过转失败、失败转通过、单侧样例、执行错误和两侧评分规则不一致。默认结束后清理临时文件；使用 `--output` 可将案例、配置、两次已保存评测、各条正式 CLI 命令的输出以及 Markdown 报告保留在指定空目录。
+
+从仓库根目录运行默认烟测。
+
+```sh
+uv run --with playwright python scripts/smoke_eval_run_compare.py
+```
+
+需要保留运行文件时，可将 `--output` 指向新建的空目录。
 
 ```sh
 OUTPUT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/prompt-arena-sample-regression.XXXXXX")"
-python3 scripts/smoke_eval_run_compare.py --output "$OUTPUT_DIR"
+uv run --with playwright python scripts/smoke_eval_run_compare.py --output "$OUTPUT_DIR"
 ```
 
 ### 用命令行导出退步样本并继续迭代
@@ -922,16 +930,17 @@ uv run prompt-arena run --config examples/ollama.yaml \
 
 ## 开发与检查
 
-项目需要 Python 3.10 或更高版本和 `uv`；CI 使用 Python 3.11。运行完整测试时由 `uv` 临时提供开发依赖 `pytest`，项目运行依赖由 `uv` 按配置安装。以下评测复验通过正式 CLI、临时案例和本地 OpenAI 兼容协议服务，检查执行器实际生成的结果 JSON、样例数、回答状态及评分明细；不需要外部模型服务、API 密钥、浏览器或预设 `TMPDIR`。脚本会在操作系统默认临时目录创建输入和结果，并输出结果文件的完整路径以供读取。
+项目需要 Python 3.10 或更高版本和 `uv`；CI 使用 Python 3.11。先在仓库根目录同步项目依赖，再运行完整测试；`uv` 会临时提供开发依赖 `pytest`。以下评测复验通过正式 CLI、临时案例和本地 OpenAI 兼容协议服务，检查执行器实际生成的结果 JSON、样例数、回答状态及评分明细；不需要真实 API 密钥、外部模型服务、浏览器或预设 `TMPDIR`。脚本会在操作系统默认临时目录创建输入和结果，并输出结果文件的完整路径以供读取。
 
 ```sh
 export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
+uv sync
 uv run --with pytest pytest -q
 uv run python scripts/smoke_eval_pytest_recovery.py
 uv build
 ```
 
-复验烟测成功时会输出评测编号、结果 JSON 路径、样例数量、失败状态和评分内容；可按输出路径直接读取 JSON，验证 `case_count`、样例 `passed` 状态及 `checks` 评分明细。结果文件会保留在该临时目录中，若需长期留存可在检查后复制到归档位置。此受控本地协议服务只验证正式 CLI 的评测调用及结果读写流程，不代表真实模型质量；若 `uv` 无法下载依赖，应先恢复 PyPI 网络或配置可用镜像，再重跑相同命令。
+复验烟测会通过本地 OpenAI 兼容协议测试服务，驱动正式 CLI 对临时案例执行一次评测，并验证生成和持久化的 JSON 中包含一条回答及预期的失败评分；不需要真实 API 密钥或外部模型。烟测成功时会输出评测编号、结果 JSON 路径、样例数量、失败状态和评分内容；可按输出路径直接读取 JSON，验证 `case_count`、样例 `passed` 状态及 `checks` 评分明细。结果文件会保留在该临时目录中，若需长期留存可在检查后复制到归档位置。此受控本地协议服务只验证正式 CLI 的评测调用及结果读写流程，不代表真实模型质量；若 `uv` 无法下载依赖，应先恢复 PyPI 网络或配置可用镜像，再重跑相同命令。
 
 A/B 审阅的浏览器冒烟验证会启动真实 Web 应用，通过配置的 OpenAI 兼容服务运行同一数据集的两个提示词版本，再逐条选择 A、B 和持平，检查统计即时更新、改判以及重新打开实验后的记录。先设置 `OPENAI_API_KEY`，按需设置 `OPENAI_BASE_URL` 和 `OPENAI_MODEL`，并安装 Chromium：
 

@@ -8,10 +8,72 @@ from uuid import uuid4
 from urllib.request import Request, urlopen
 
 from prompt_arena.runner import EvaluationRunner, load_cases
-from prompt_arena.server import create_handler
+from prompt_arena.server import create_handler, export_evaluation_csv
 
 REQUEST_TIMEOUT = 30
 SERVER_POLL_INTERVAL = 0.01
+
+
+def test_evaluation_csv_preserves_multiline_unicode_and_blanks_missing_values():
+    evaluation = {
+        "model": "模型",
+        "variants": [{
+            "name": "方案, 一",
+            "rows": [
+                {
+                    "case_id": "案例-一",
+                    "input": "第一行, 中文\n第二行",
+                    "expected": "预期答案\n包含换行",
+                    "prompt": "提示词, 中文\n下一行",
+                    "response": "响应, 中文\n完成",
+                    "checks": [{"type": "exact", "detail": "匹配, 成功\n通过", "passed": True}],
+                    "passed": True,
+                    "score": 0.75,
+                },
+                {"case_id": "缺失字段"},
+            ],
+        }],
+    }
+
+    exported = export_evaluation_csv(evaluation)
+    rows = list(csv.DictReader(io.StringIO(exported, newline="")))
+
+    assert rows[0]["case_id"] == "案例-一"
+    assert rows[0]["variant"] == "方案, 一"
+    assert rows[0]["model"] == "模型"
+    assert rows[0]["input"] == "第一行, 中文\n第二行"
+    assert rows[0]["expected"] == "预期答案\n包含换行"
+    assert rows[0]["prompt"] == "提示词, 中文\n下一行"
+    assert rows[0]["response"] == "响应, 中文\n完成"
+    assert json.loads(rows[0]["checks"]) == [
+        {"type": "exact", "detail": "匹配, 成功\n通过", "passed": True},
+    ]
+    assert rows[0]["score"] == "0.75"
+    assert rows[0]["explanation"] == "匹配, 成功\n通过"
+    assert rows[1]["input"] == ""
+    assert rows[1]["expected"] == ""
+    assert rows[1]["passed"] == ""
+    assert rows[1]["score"] == ""
+    assert rows[1]["explanation"] == ""
+
+
+def test_evaluation_csv_preserves_saved_explanation_and_nested_case_fields():
+    evaluation = {"variants": [{"rows": [{
+        "case": {"id": "旧案例", "input": {"text": "中文, 输入"}, "expected": ["参考答案"]},
+        "checks": [{"detail": "检查说明"}],
+        "score": 0,
+        "explanation": "已有判分说明\n不重新计算",
+        "passed": False,
+    }]}]}
+
+    rows = list(csv.DictReader(io.StringIO(export_evaluation_csv(evaluation), newline="")))
+
+    assert rows[0]["case_id"] == "旧案例"
+    assert json.loads(rows[0]["input"]) == {"text": "中文, 输入"}
+    assert json.loads(rows[0]["expected"]) == ["参考答案"]
+    assert rows[0]["score"] == "0"
+    assert rows[0]["passed"] == "False"
+    assert rows[0]["explanation"] == "已有判分说明\n不重新计算"
 
 
 def test_saved_evaluation_exports_reimportable_jsonl_and_scored_csv(tmp_path):

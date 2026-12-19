@@ -30,6 +30,8 @@ jobs:
         run: uv run python -m compileall -q src/prompt_eval_arena src/prompt_arena
       - name: 评测样例 JSONL 导出冒烟验证
         run: uv run python scripts/smoke_eval_case_export.py
+      - name: 完整评测运行 CSV 导出冒烟验证
+        run: uv run python scripts/smoke_eval_run_csv.py
       - name: 低分与失败样例回归数据集冒烟验证
         run: uv run python scripts/smoke_eval_regression_dataset.py
       - name: 失败样例可复测数据集冒烟验证

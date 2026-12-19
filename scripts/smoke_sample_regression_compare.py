@@ -1,6 +1,7 @@
-"""Exercise sample-level regression comparison through the real CLI."""
+"""通过正式 CLI 验证逐样例回归对比。"""
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import argparse
 import json
 import os
 from pathlib import Path
@@ -40,6 +41,8 @@ def _fixture_response(prompt: str) -> str | None:
         ("still-passing", "candidate"): "steady response",
         ("quality-regression", "baseline"): "alpha beta",
         ("quality-regression", "candidate"): "alpha",
+        ("scoring-rules-changed", "baseline"): "alpha basis answer",
+        ("scoring-rules-changed", "candidate"): "beta basis answer",
         ("provider-error", "baseline"): "available response",
         ("baseline-only", "baseline"): "baseline answer",
         ("candidate-only", "candidate"): "candidate answer",
@@ -96,11 +99,19 @@ def _start_provider_fixture():
     return server, thread, get_request_count
 
 
-def _run_cli(environment: dict[str, str], *arguments: str) -> subprocess.CompletedProcess:
+def _run_cli(
+    environment: dict[str, str], *arguments: str, output_path: Path | None = None,
+) -> subprocess.CompletedProcess:
     command = [sys.executable, "-m", "prompt_arena.cli", *arguments]
     completed = subprocess.run(
         command, cwd=ROOT, env=environment, capture_output=True, text=True, timeout=60,
     )
+    if output_path is not None:
+        output_path.write_text(
+            f"命令：{' '.join(command)}\n退出码：{completed.returncode}\n\n"
+            f"标准输出：\n{completed.stdout}\n标准错误：\n{completed.stderr}",
+            encoding="utf-8",
+        )
     if completed.returncode:
         raise RuntimeError(
             f"CLI 命令失败（{completed.returncode}）：{' '.join(command)}\n"
@@ -131,9 +142,10 @@ def _read_evaluation(storage: Path, run: dict) -> dict:
     return json.loads((storage / f"{run['evaluation_id']}.json").read_text(encoding="utf-8"))
 
 
-def _run_evaluation(environment: dict[str, str], config: Path) -> dict:
+def _run_evaluation(environment: dict[str, str], config: Path, output_path: Path) -> dict:
     completed = _run_cli(
         environment, "run", "--config", str(config), "--template", "Regression",
+        output_path=output_path,
     )
     return json.loads(completed.stdout)
 
@@ -146,10 +158,24 @@ def _compare_command(config: Path, baseline: dict, candidate: dict, *options: st
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="通过正式 CLI 验证已保存评测的逐样例对比")
+    parser.add_argument(
+        "--output", type=Path,
+        help="将脱敏合成评测、正式 CLI 输出和 Markdown 报告保留在指定的空目录",
+    )
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="prompt-arena-sample-regression-") as temporary_dir:
-        root = Path(temporary_dir)
+        if args.output is None:
+            root = Path(temporary_dir)
+        else:
+            root = args.output.expanduser()
+            if root.exists() and (not root.is_dir() or any(root.iterdir())):
+                parser.error("--output 必须指向不存在或为空的目录")
+            root.mkdir(parents=True, exist_ok=True)
         templates = root / "templates"
         templates.mkdir()
+        command_outputs = root / "command-output"
+        command_outputs.mkdir()
         cases_path = root / "cases.jsonl"
         storage = root / "results"
         (templates / "regression.txt").write_text(
@@ -185,6 +211,9 @@ def main() -> None:
                 {"type": "contains", "expected": "alpha"},
                 {"type": "contains", "expected": "beta"},
             ]),
+            _case("scoring-rules-changed", "baseline", [
+                {"type": "contains", "expected": "alpha"},
+            ]),
             _case("improvement", "baseline", [{"type": "contains", "expected": "strong"}]),
             _case("provider-error", "baseline", [{"type": "contains", "expected": "available"}]),
         ]
@@ -202,13 +231,20 @@ def main() -> None:
                 {"type": "contains", "expected": "alpha"},
                 {"type": "contains", "expected": "beta"},
             ]),
+            _case("scoring-rules-changed", "candidate", [
+                {"type": "contains", "expected": "beta"},
+            ]),
         ]
 
         try:
             _write_cases(cases_path, baseline_order)
-            baseline_run = _run_evaluation(environment, config)
+            baseline_run = _run_evaluation(
+                environment, config, command_outputs / "run-baseline.txt",
+            )
             _write_cases(cases_path, candidate_order)
-            candidate_run = _run_evaluation(environment, config)
+            candidate_run = _run_evaluation(
+                environment, config, command_outputs / "run-candidate.txt",
+            )
             baseline = _read_evaluation(storage, baseline_run)
             candidate = _read_evaluation(storage, candidate_run)
 
@@ -228,6 +264,12 @@ def main() -> None:
             assert candidate_rows["provider-error"].get("error")
             assert [check["passed"] for check in baseline_rows["quality-regression"]["checks"]] == [True, True]
             assert [check["passed"] for check in candidate_rows["quality-regression"]["checks"]] == [True, False]
+            assert all(check["passed"] for check in baseline_rows["scoring-rules-changed"]["checks"])
+            assert all(check["passed"] for check in candidate_rows["scoring-rules-changed"]["checks"])
+            assert (
+                baseline_rows["scoring-rules-changed"]["case"]["checks"]
+                != candidate_rows["scoring-rules-changed"]["case"]["checks"]
+            )
             assert all(check["passed"] for check in baseline_rows["still-passing"]["checks"])
             assert all(check["passed"] for check in candidate_rows["still-passing"]["checks"])
             assert not any(check["passed"] for check in baseline_rows["still-failing"]["checks"])
@@ -250,6 +292,7 @@ def main() -> None:
 
             full = json.loads(_run_cli(
                 environment, *_compare_command(config, baseline_run, candidate_run),
+                output_path=command_outputs / "compare-json.txt",
             ).stdout)
             samples = {sample["case_id"]: sample for sample in full["samples"]}
             expected_statuses = {
@@ -259,6 +302,7 @@ def main() -> None:
                 "still-passing": "无变化",
                 "still-failing": "无变化",
                 "provider-error": "不可比较",
+                "scoring-rules-changed": "不可比较",
                 "baseline-only": "移除样本",
                 "candidate-only": "新增样本",
             }
@@ -273,7 +317,7 @@ def main() -> None:
             assert full["summary"]["fail_to_pass_cases"] == 1
             assert full["summary"]["still_passing_cases"] == 1
             assert full["summary"]["still_failing_cases"] == 1
-            assert full["summary"]["incomparable_cases"] == 1
+            assert full["summary"]["incomparable_cases"] == 2
             assert samples["regression"]["pass_transition"] == "通过转失败"
             assert samples["improvement"]["pass_transition"] == "失败转通过"
             assert samples["still-passing"]["pass_transition"] == "保持通过"
@@ -284,12 +328,18 @@ def main() -> None:
             assert samples["provider-error"]["score_comparable"] is False
             assert samples["provider-error"]["comparison_reason"] == "execution_error"
             assert samples["provider-error"]["candidate"]["error"]
+            assert samples["scoring-rules-changed"]["comparison_reason"] == "scoring_basis_mismatch"
+            assert samples["scoring-rules-changed"]["score_comparable"] is False
+            assert samples["scoring-rules-changed"]["score_delta"] is None
+            assert samples["scoring-rules-changed"]["baseline"]["passed"] is True
+            assert samples["scoring-rules-changed"]["candidate"]["passed"] is True
             assert samples["baseline-only"]["candidate"] is None
             assert samples["candidate-only"]["baseline"] is None
 
             filtered = json.loads(_run_cli(
                 environment,
                 *_compare_command(config, baseline_run, candidate_run, "--filter", "regressions-only"),
+                output_path=command_outputs / "compare-regressions-json.txt",
             ).stdout)
             assert filtered["filter"] == "regressions-only"
             assert filtered["filtered_cases"] == 2
@@ -299,20 +349,20 @@ def main() -> None:
             assert all(sample["status"] == "退化" for sample in filtered["samples"])
             assert filtered["cases"] == filtered["samples"]
 
-            markdown_path = root / "regressions.md"
+            markdown_path = root / "comparison.md"
             markdown_summary = _run_cli(
                 environment,
                 *_compare_command(
                     config, baseline_run, candidate_run,
-                    "--filter", "regressions-only", "--format", "markdown",
-                    "--output", str(markdown_path),
+                    "--format", "markdown", "--output", str(markdown_path),
                 ),
+                output_path=command_outputs / "compare-markdown.txt",
             ).stdout
             markdown = markdown_path.read_text(encoding="utf-8")
             assert "逐样本对比摘要" in markdown_summary
             assert f"基线评测 ID：{baseline_run['evaluation_id']}" in markdown_summary
             assert f"候选评测 ID：{candidate_run['evaluation_id']}" in markdown_summary
-            assert "明细筛选：仅退步样本（2 条）" in markdown_summary
+            assert "明细筛选：全部样本（9 条）" in markdown_summary
             assert "报告格式：Markdown" in markdown_summary
             assert f"基线评测 ID：{baseline_run['evaluation_id']}" in markdown
             assert f"候选评测 ID：{candidate_run['evaluation_id']}" in markdown
@@ -320,10 +370,16 @@ def main() -> None:
             assert "regression" in markdown and "quality-regression" in markdown
             assert "Question for regression" in markdown
             assert "accepted response" in markdown and "rejected response" in markdown
+            assert "improvement" in markdown and "draft response" in markdown
+            assert "strong response" in markdown
             assert "Question for quality-regression" in markdown
             assert "alpha beta" in markdown and "alpha" in markdown
-            assert "provider-error" not in markdown and "improvement" not in markdown
-            assert "baseline-only" not in markdown and "candidate-only" not in markdown
+            assert "scoring-rules-changed" in markdown
+            assert "alpha basis answer" in markdown and "beta basis answer" in markdown
+            assert "两侧评分依据不同" in markdown
+            assert "provider-error" in markdown and "available response" in markdown
+            assert "baseline-only" in markdown and "baseline answer" in markdown
+            assert "candidate-only" in markdown and "candidate answer" in markdown
             assert (baseline_path.read_bytes(), candidate_path.read_bytes()) == original_run_bytes, (
                 "比较命令不得修改已保存的评测运行"
             )
@@ -336,8 +392,10 @@ def main() -> None:
 
     print(
         "样本回归对比 smoke 通过：脱敏本地合成数据、通过/失败转变、单侧与不可比样本、"
-        "Markdown 报告、原运行只读及零 provider 调用均已核验。"
+        "评分依据不同时标记不可比较、Markdown 报告、原运行只读及零 provider 调用均已核验。"
     )
+    if args.output is not None:
+        print(f"烟测产物已保留：{root.resolve()}")
 
 
 if __name__ == "__main__":

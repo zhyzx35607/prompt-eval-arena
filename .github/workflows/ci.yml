@@ -33,7 +33,7 @@ jobs:
       - name: 低分与失败样例回归数据集冒烟验证
         run: uv run python scripts/smoke_eval_regression_dataset.py
       - name: 失败样例可复测数据集冒烟验证
-        run: uv run python scripts/smoke_failed_case_dataset.py
+        run: uv run python scripts/smoke_eval_failure_case_export.py
       - name: 样例回归对比冒烟验证
         run: uv run python scripts/smoke_sample_regression_compare.py
       - name: 评测请求本地预览冒烟验证

@@ -928,6 +928,8 @@ def _run(args: argparse.Namespace) -> None:
         cases_path = config["storage_path"] / "dataset-import" / f"{dataset_id}.jsonl"
         if not cases_path.is_file():
             raise ValueError(f"找不到导入数据集：{dataset_id}")
+    elif args.cases_file:
+        cases_path = args.cases_file
     cases = load_cases(cases_path)
     templates = load_templates(config["templates_path"])
     if args.template:
@@ -1392,7 +1394,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     run_parser = commands.add_parser("run", help="运行已保存的提示词模板，可筛选题目或标签")
     run_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"), help="配置文件路径")
-    run_parser.add_argument("--dataset-id", help="运行指定的命名导入数据集；默认使用配置数据集")
+    run_dataset = run_parser.add_mutually_exclusive_group()
+    run_dataset.add_argument("--dataset-id", help="运行指定的命名导入数据集；默认使用配置数据集")
+    run_dataset.add_argument("--cases-file", type=Path, help="直接运行指定 JSONL 案例文件，保留其中的判分规则")
     run_parser.add_argument("--template", action="append", help="要运行的模板名称；可重复指定（默认运行全部）")
     run_parser.add_argument("--case-id", action="append", help="要包含的题目编号；可重复指定")
     run_parser.add_argument("--tag", action="append", help="只运行带有指定标签的题目；可重复指定")

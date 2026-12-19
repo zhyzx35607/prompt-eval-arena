@@ -518,14 +518,14 @@ uv run prompt-arena run --config examples/ollama.yaml \
 从仓库根目录运行默认烟测。
 
 ```sh
-uv run --with playwright python scripts/smoke_eval_run_compare.py
+uv run python scripts/smoke_sample_regression_compare.py
 ```
 
 需要保留运行文件时，可将 `--output` 指向新建的空目录。
 
 ```sh
 OUTPUT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/prompt-arena-sample-regression.XXXXXX")"
-uv run --with playwright python scripts/smoke_eval_run_compare.py --output "$OUTPUT_DIR"
+uv run python scripts/smoke_sample_regression_compare.py --output "$OUTPUT_DIR"
 ```
 
 ### 用命令行导出退步样本并继续迭代

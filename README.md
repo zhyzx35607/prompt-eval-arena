@@ -515,17 +515,21 @@ uv run prompt-arena run --config examples/ollama.yaml \
 
 ### 用命令行导出退步样本并继续迭代
 
-完成上面的两次真实评测并记录评测编号后，也可用 CLI 只导出退步样本的 Markdown 清单。以下示例将“Extract Concise”作为基线、“Extract Careful”作为候选；多版本评测请分别指定两侧版本名。该命令只读取已保存结果，不会重新调用模型：
+也可用正式 CLI 把两条已保存运行的逐样本对比导出为 Markdown，再按清单修复并复验。比较命令只读取已保存结果，不会重新调用模型或修改原评测，完整流程如下：
 
-```sh
-uv run prompt-arena evaluation compare-samples \
-  --config examples/ollama.yaml \
-  --baseline-id BASELINE_EVALUATION_UUID --baseline-variant "Extract Concise" \
-  --candidate-id CANDIDATE_EVALUATION_UUID --candidate-variant "Extract Careful" \
-  --regressions-only --format markdown --output regressions.md
-```
+1. 从上面两次 `prompt-arena run` 的终端输出，或工作台首页的“已保存评测”中，选取修改前后的评测编号，分别作为基线和候选。确认两次运行使用同一数据集，并记录各自的提示词版本名；`--config` 要指向保存这两条运行的配置。
+2. 在仓库根目录运行以下命令，将 `BASELINE_EVALUATION_UUID`、`CANDIDATE_EVALUATION_UUID` 和两侧版本名替换为实际值。示例以“Extract Concise”为基线、“Extract Careful”为候选，用 `--filter regressions-only` 只保留评分退步的样本明细：
 
-Markdown 报告列出基线和候选的运行名称、编号、提示词版本及模型，数据集和全体样本的改进、退步、持平、无法比较数量；正文只包含筛选出的退步样本，并展示样本编号、分数变化、问题、参考答案，以及双方的得分和回答。执行错误会计为“无法比较”，而不是质量退步；使用全量筛选查看时，报告还会在对应运行一侧显示错误信息。
+   ```sh
+   uv run prompt-arena evaluation compare-samples \
+     --config examples/ollama.yaml \
+     --baseline-id BASELINE_EVALUATION_UUID --baseline-variant "Extract Concise" \
+     --candidate-id CANDIDATE_EVALUATION_UUID --candidate-variant "Extract Careful" \
+     --filter regressions-only --format markdown --output regressions.md
+   ```
+
+3. 查看终端打印的中文摘要，再用 Markdown 阅读器打开当前目录生成的 `regressions.md`，也可执行 `cat regressions.md` 查看。先核对报告中的基线、候选、版本及数据集，再查看全体样本汇总和筛选后的逐题明细。报告同时区分“通过转失败、失败转通过、保持通过、保持失败”和评分趋势；两侧都失败时，即使分数升降，仍是“保持失败”，不能当作通过状态已经修复或退步。
+4. 按明细中的样本编号（`case_id`）回到候选评测的逐题结果，结合问题、参考答案、两侧回答和得分定位退步原因，再修改提示词并重跑。若需同时排查缺失样本、执行错误或评分不可比较原因，将命令改为 `--filter all` 并另存报告；执行错误不会计为质量退步。
 
 若要修复候选评测中执行出错或低于指定绝对分数阈值的样本，可按[重跑已保存评测样本](#按错误或低分重跑已保存评测样本)中的流程使用 `evaluation rerun-failed`，通过 `--prompt-file` 指定修改后的模板，并用 `--errors` 或 `--below-score` 选择样本。注意，`--below-score` 按单次评测的得分阈值筛选，不会自动按两次评测的分数变化寻找回归。重跑会保存为新评测，不覆盖原结果；将新评测编号作为候选编号再次运行 `evaluation compare-samples`，即可重新检查回归并导出 Markdown。重跑评测只包含命中的样本，因此原评测中未重跑的样本在对比中会显示为候选侧缺失、无法比较。
 

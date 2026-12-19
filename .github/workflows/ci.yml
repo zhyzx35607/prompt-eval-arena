@@ -38,6 +38,8 @@ jobs:
         run: uv run python scripts/smoke_eval_failure_case_export.py
       - name: 样例回归对比冒烟验证
         run: uv run python scripts/smoke_sample_regression_compare.py
+      - name: 已保存评测逐样本对比冒烟验证
+        run: uv run python scripts/smoke_eval_run_compare.py
       - name: 评测请求本地预览冒烟验证
         run: uv run python scripts/smoke_rendered_request_preview.py
       - run: uv run --with pytest pytest -q

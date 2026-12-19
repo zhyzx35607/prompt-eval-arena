@@ -96,9 +96,9 @@ def test_compare_samples_json_includes_statuses_errors_responses_and_diffs(
     assert comparison["total_cases"] == 5
     assert comparison["summary"]["total_cases"] == 5
     assert comparison["summary"]["regressed_cases"] == 1
-    assert comparison["summary"]["improved_cases"] == 2
+    assert comparison["summary"]["improved_cases"] == 1
     assert comparison["summary"]["unchanged_cases"] == 1
-    assert comparison["summary"]["incomparable_cases"] == 1
+    assert comparison["summary"]["incomparable_cases"] == 2
 
     regression = samples["regression"]
     assert regression["baseline"]["response"] == "old strong"
@@ -115,12 +115,14 @@ def test_compare_samples_json_includes_statuses_errors_responses_and_diffs(
     assert candidate_diff == "new weak"
 
     runtime_error = samples["runtime-error"]
-    assert runtime_error["status"] == "改进"
+    assert runtime_error["status"] == "不可比较"
     assert runtime_error["baseline"]["error"] == "provider error"
     assert runtime_error["baseline"]["score"] == 0
     assert runtime_error["baseline"]["failure_categories"] == ["运行错误"]
     assert runtime_error["candidate"]["score"] == 100
-    assert runtime_error["score_delta"] == 100
+    assert runtime_error["score_delta"] is None
+    assert runtime_error["comparison_reason"] == "execution_error"
+    assert runtime_error["comparability_reason"] == "至少一侧请求执行出错"
     assert "provider error" not in runtime_error["baseline"]["failure_categories"]
 
     missing_checks = samples["missing-checks"]
@@ -159,24 +161,104 @@ def test_compare_samples_reports_malformed_saved_json(tmp_path, monkeypatch, cap
     assert BASELINE_ID in message
 
 
-def test_compare_samples_exports_filtered_markdown(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("report_format", ["json", "markdown"])
+@pytest.mark.parametrize("filter_by, sample_count", [("all", 5), ("regressions-only", 1)])
+def test_compare_samples_exports_reports_with_chinese_summary(
+    tmp_path, monkeypatch, capsys, report_format, filter_by, sample_count,
+):
     config = _write_saved_evaluations(tmp_path)
-    output = tmp_path / "regressions.md"
+    suffix = "md" if report_format == "markdown" else "json"
+    output = tmp_path / "reports" / f"{filter_by}.{suffix}"
 
     _invoke_compare_samples(
         monkeypatch, config,
-        "--filter", "regressions-only", "--format", "markdown", "--output", str(output),
+        "--filter", filter_by, "--format", report_format, "--output", str(output),
     )
 
-    status = json.loads(capsys.readouterr().out)
-    markdown = output.read_text(encoding="utf-8")
-    assert status["sample_count"] == 1
-    assert status["output"] == str(output)
-    assert "基线" in markdown
-    assert "候选" in markdown
+    summary = capsys.readouterr().out
+    filter_label = "仅退步样本" if filter_by == "regressions-only" else "全部样本"
+    format_label = "Markdown" if report_format == "markdown" else "JSON"
+    assert summary.startswith("逐样本对比摘要\n")
+    assert f"基线评测 ID：{BASELINE_ID}" in summary
+    assert f"候选评测 ID：{CANDIDATE_ID}" in summary
+    assert "样本总数：5" in summary
+    assert "评分趋势：改进 1、退步 1、持平 1" in summary
+    assert "通过状态：通过转失败 1、失败转通过 1、保持通过 0、保持失败 1" in summary
+    assert "其他样本：不可比较 2、仅基线 0、仅候选 0" in summary
+    assert f"明细筛选：{filter_label}（{sample_count} 条）" in summary
+    assert f"报告格式：{format_label}" in summary
+    assert f"报告路径：{output}" in summary
+    assert "old strong" not in summary
+
+    content = output.read_text(encoding="utf-8")
+    if report_format == "json":
+        comparison = json.loads(content)
+        assert comparison["filter"] == filter_by
+        assert comparison["filtered_cases"] == sample_count
+        assert len(comparison["samples"]) == sample_count
+        assert comparison["cases"] == comparison["samples"]
+        assert comparison["summary"]["total_cases"] == 5
+        assert comparison["summary"]["incomparable_cases"] == 2
+        assert comparison["samples"][0]["case_id"] == "regression"
+        assert comparison["samples"][0]["status"] == "退化"
+    else:
+        assert "基线" in content
+        assert "候选" in content
+        assert "regression" in content
+        assert "退化" in content
+        assert ("improvement" in content) == (filter_by == "all")
+
+
+def test_compare_samples_summary_includes_single_sided_and_still_passing_cases(
+    tmp_path, monkeypatch, capsys,
+):
+    config = _write_saved_evaluations(tmp_path)
+    for evaluation_id, case_id in (
+        (BASELINE_ID, "baseline-only"), (CANDIDATE_ID, "candidate-only"),
+    ):
+        saved_evaluation = config.parent / "results" / f"{evaluation_id}.json"
+        evaluation = json.loads(saved_evaluation.read_text(encoding="utf-8"))
+        evaluation["variants"][0]["rows"].extend([
+            _row(case_id, [{"passed": True}], "single-sided answer"),
+            _row("still-passing", [{"passed": True}], "same passing answer"),
+        ])
+        saved_evaluation.write_text(json.dumps(evaluation), encoding="utf-8")
+
+    _invoke_compare_samples(monkeypatch, config, "--output", "comparison.json")
+
+    summary = capsys.readouterr().out
+    assert "样本总数：8" in summary
+    assert "评分趋势：改进 1、退步 1、持平 2" in summary
+    assert "通过状态：通过转失败 1、失败转通过 1、保持通过 1、保持失败 1" in summary
+    assert "其他样本：不可比较 2、仅基线 1、仅候选 1" in summary
+    assert f"报告路径：{tmp_path / 'comparison.json'}" in summary
+
+
+def test_compare_samples_prints_markdown_without_output(tmp_path, monkeypatch, capsys):
+    config = _write_saved_evaluations(tmp_path)
+
+    _invoke_compare_samples(monkeypatch, config, "--format", "markdown")
+
+    markdown = capsys.readouterr().out
+    assert markdown.startswith("# 实验对比报告\n")
     assert "regression" in markdown
-    assert "退化" in markdown
-    assert "improvement" not in markdown
+    assert "improvement" in markdown
+    assert "逐样本对比摘要" not in markdown
+
+
+def test_compare_samples_help_describes_report_output_in_chinese(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", [
+        "prompt-arena", "evaluation", "compare-samples", "--help",
+    ])
+
+    with pytest.raises(SystemExit) as error:
+        cli.main()
+
+    assert error.value.code == 0
+    help_text = "".join(capsys.readouterr().out.split())
+    assert "仅含可比较且评分下降的退步样本" in help_text
+    assert "报告格式：json或markdown（默认：json）" in help_text
+    assert "指定后终端显示中文摘要，未指定时输出完整报告" in help_text
 
 
 def test_compare_samples_refuses_to_overwrite_a_saved_evaluation(

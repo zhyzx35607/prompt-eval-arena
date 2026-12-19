@@ -31,6 +31,12 @@ def test_saved_evaluation_import_is_reusable_and_does_not_overwrite_results(tmp_
     evaluation = json.loads(source.read_text(encoding="utf-8"))
     evaluation["metadata"] = {"enabled": True}
     evaluation["variants"][0]["avg_latency_ms"] = 0.0
+    check = evaluation["variants"][0]["rows"][0]["checks"][0]
+    check.update({
+        "detail": "回答与预期发票号码完全一致",
+        "reason": "已核对发票号码，未发现遗漏或额外字符",
+        "review_metadata": {"source": "人工复核", "confidence": 0.95},
+    })
 
     def import_result(value):
         request = Request(
@@ -47,6 +53,17 @@ def test_saved_evaluation_import_is_reusable_and_does_not_overwrite_results(tmp_
         status, imported = import_result(evaluation)
         assert status == 201 and imported["id"] == evaluation["id"]
         assert imported["case_count"] == 3 and not imported["reused"]
+        saved_evaluation = runner.get_evaluation(evaluation["id"])
+        assert saved_evaluation["variants"][0]["rows"][0]["checks"][0] == check
+        comparison_query = urlencode({
+            "baseline_id": evaluation["id"], "candidate_id": evaluation["id"],
+        })
+        with urlopen(f"{base_url}?{comparison_query}") as response:
+            comparison = json.loads(response.read())
+        sample = next(sample for sample in comparison["samples"] if sample["case_id"] == "invoice-number")
+        for side in ("baseline", "candidate"):
+            assert sample[side]["checks"][0] == check
+        assert runner.get_evaluation(evaluation["id"]) == saved_evaluation
         status, imported = import_result(evaluation)
         assert status == 200 and imported["reused"]
         equivalent_evaluation = json.loads(json.dumps(evaluation))
@@ -64,6 +81,7 @@ def test_saved_evaluation_import_is_reusable_and_does_not_overwrite_results(tmp_
         status, conflict = import_result(evaluation)
         assert status == 409 and "内容不同" in conflict["error"]
         assert runner.get_evaluation(evaluation["id"])["variants"][0]["rows"][0]["response"] == original_response
+        assert runner.get_evaluation(evaluation["id"]) == saved_evaluation
     finally:
         server.shutdown()
         server.server_close()

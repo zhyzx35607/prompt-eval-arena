@@ -240,7 +240,7 @@ def main() -> None:
             assert exported_case["input"] == CASES[1]["input"], exported_case
             assert exported_case["expected"] == CASES[1]["expected"], exported_case
             assert exported_case["checks"] == CASES[1]["checks"], exported_case
-            assert exported_case["id"] == f"failure-{FAILED_CASE_ID}", exported_case
+            assert exported_case["id"] == FAILED_CASE_ID, exported_case
 
             include_errors = run_cli(
                 environment,

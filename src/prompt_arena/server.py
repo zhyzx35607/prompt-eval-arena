@@ -4,6 +4,7 @@ import html
 import csv
 import io
 import json
+import math
 import tempfile
 import threading
 import uuid
@@ -266,6 +267,78 @@ def export_evaluation_jsonl(evaluation: dict[str, Any]) -> str:
             if field in row:
                 result[field] = row[field]
         record["evaluation_results"].append(result)
+    return "".join(json.dumps(case, ensure_ascii=False) + "\n" for case in cases.values())
+
+
+def _has_completed_scoring_evidence(row: dict[str, Any]) -> bool:
+    checks = row.get("checks")
+    if isinstance(checks, list) and any(
+        isinstance(check, dict) and isinstance(check.get("passed"), bool)
+        for check in checks
+    ):
+        return True
+    score = row.get("score")
+    if isinstance(score, int) and not isinstance(score, bool):
+        return True
+    return isinstance(score, float) and math.isfinite(score)
+
+
+def export_failed_cases_jsonl(
+    evaluation: dict[str, Any], variant_name: str | None = None,
+    failure_mode: str = "scoring_failures",
+) -> str:
+    if failure_mode not in {"scoring_failures", "execution_errors", "all"}:
+        raise ValueError("failure_mode 只能是 scoring_failures、execution_errors 或 all")
+
+    variants = evaluation.get("variants", [])
+    if not isinstance(variants, list):
+        raise ValueError("评测结果的版本列表格式无效")
+    if variant_name is not None:
+        variants = [
+            variant for variant in variants
+            if isinstance(variant, dict) and variant.get("name") == variant_name
+        ]
+        if not variants:
+            raise ValueError("找不到所选版本")
+
+    cases: dict[str, dict[str, Any]] = {}
+    for variant in variants:
+        if not isinstance(variant, dict):
+            continue
+        rows = variant.get("rows", [])
+        if not isinstance(rows, list):
+            raise ValueError("评测结果的样例列表格式无效")
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            has_error = bool(row.get("error"))
+            is_scoring_failure = (
+                row.get("passed") is False
+                and not has_error
+                and _has_completed_scoring_evidence(row)
+            )
+            matches_mode = (
+                is_scoring_failure if failure_mode == "scoring_failures"
+                else has_error if failure_mode == "execution_errors"
+                else is_scoring_failure or has_error
+            )
+            if not matches_mode:
+                continue
+
+            case = row.get("case")
+            if not isinstance(case, dict) or not isinstance(case.get("id"), str) or not case["id"].strip():
+                raise ValueError("失败样例缺少有效的原始案例快照")
+            case_id = case["id"]
+            row_case_id = row.get("case_id")
+            if row_case_id is not None and row_case_id != case_id:
+                raise ValueError("失败样例的编号与原始案例快照不一致")
+            previous = cases.get(case_id)
+            if previous is not None:
+                if previous != case:
+                    raise ValueError("重复的案例编号对应不同的原始案例快照")
+                continue
+            cases[case_id] = case
+
     return "".join(json.dumps(case, ensure_ascii=False) + "\n" for case in cases.values())
 
 
@@ -1792,6 +1865,52 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     self._json(400, {"error": str(error)})
                 else:
                     self._json(200, comparison)
+            elif path.startswith("/api/evaluations/") and path.endswith("/failed-cases.jsonl"):
+                evaluation_id = path[len("/api/evaluations/"):-len("/failed-cases.jsonl")].strip("/")
+                evaluation = runner.get_evaluation(evaluation_id)
+                if evaluation is None:
+                    self._json(404, {"error": "找不到这份评测结果"})
+                    return
+                query = parse_qs(parsed.query, keep_blank_values=True)
+                failure_mode_values = query.get("failure_mode")
+                include_errors_values = query.get("include_errors")
+                variant_values = query.get("variant")
+                variant_name = variant_values[-1] if variant_values is not None else None
+                if failure_mode_values is not None and include_errors_values is not None:
+                    self._json(400, {"error": "failure_mode 不能与 include_errors 同时使用"})
+                    return
+                if failure_mode_values is not None:
+                    failure_mode = failure_mode_values[-1]
+                elif include_errors_values is not None:
+                    include_errors_value = include_errors_values[-1]
+                    if include_errors_value not in {"0", "1"}:
+                        self._json(400, {"error": "include_errors 只能是 0 或 1"})
+                        return
+                    failure_mode = "all" if include_errors_value == "1" else "scoring_failures"
+                else:
+                    failure_mode = "scoring_failures"
+                if failure_mode not in {"scoring_failures", "execution_errors", "all"}:
+                    self._json(400, {"error": "failure_mode 只能是 scoring_failures、execution_errors 或 all"})
+                    return
+                if variant_name == "":
+                    self._json(400, {"error": "variant 不能为空"})
+                    return
+                try:
+                    body = export_failed_cases_jsonl(
+                        evaluation, variant_name, failure_mode=failure_mode,
+                    ).encode("utf-8")
+                except ValueError as error:
+                    self._json(400, {"error": str(error)})
+                else:
+                    if not body:
+                        self.send_response(204)
+                        self.send_header("X-Content-Type-Options", "nosniff")
+                        self.end_headers()
+                    else:
+                        self._send(
+                            200, body, "application/x-ndjson; charset=utf-8",
+                            f"prompt-arena-{evaluation_id}-failed-cases.jsonl",
+                        )
             elif path.startswith("/api/evaluations/") and path.endswith("/report.html"):
                 evaluation_id = path[len("/api/evaluations/"):-len("/report.html")].strip("/")
                 evaluation = runner.get_evaluation(evaluation_id)

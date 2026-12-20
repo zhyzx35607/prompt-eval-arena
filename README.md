@@ -262,6 +262,32 @@ python scripts/smoke_eval_run_csv.py
 
 要将评分未通过的样例导出为 JSONL 数据集，可使用 `evaluation export-failed-cases`。默认扫描所有提示词版本；使用 `--variant` 可只导出指定版本。请求执行错误默认不纳入；若需一并导出这些案例，添加 `--include-errors`。导出结果会保留案例内容，并记录来源评测、提示词版本、案例编号及已保存的模型回答。
 
+### 通过网页工作台导出失败样例
+
+1. 在仓库根目录启动网页工作台：
+
+   ```sh
+   uv run prompt-arena serve --config examples/ollama.yaml
+   ```
+
+   打开 `http://127.0.0.1:8000`，在“提示词评测”中使用内置发票案例（`examples/cases/extraction.jsonl`）和 `Extract Concise` 模板（`examples/templates/extract_concise.txt`）开始评测。
+2. 打开结果页，在“导出失败案例 JSONL”区域选择要导出的提示词版本，或保留“全部版本”，然后按需选择下载入口：
+   - “仅下载判分失败”：只下载模型请求已完成、但评分检查未通过的案例，不包含执行错误。
+   - “仅下载执行错误”：只下载模型请求或评测执行阶段出错的案例，不包含只有判分失败的案例。
+   - “下载判分失败和执行错误”：合并下载两类案例，并按案例编号去重。
+
+   页面分别统计两类案例；同一案例在不同提示词版本中可能分别判分失败或执行出错，因此可同时计入两类，但合并下载只保留一份原始案例。
+3. 如果当前所选版本没有判分失败或执行错误，页面会显示“当前选择没有失败案例”；如果所选下载类型没有可导出的记录，下载状态会显示“没有符合条件的案例可下载。”
+
+三个下载入口下方始终显示复测说明，无论是否存在失败案例：导出的 JSONL 可直接使用 `run --cases-file` 复测，也可以导入 JSONL 数据集并重新评测。网页下载的 JSONL 是原始案例快照，只包含案例字段，不包含 API key、其他凭据、服务配置、服务器日志或模型请求日志。
+
+将浏览器下载的文件保存或移动到 `.prompt-arena/failures.jsonl`（也可以将下面的路径替换为实际下载位置）。修改 `examples/templates/extract_concise.txt` 后，通过原有 `run` 入口指定 `--cases-file` 重跑，以保留导出的案例字段和判分规则：
+
+```sh
+uv run prompt-arena run --config examples/ollama.yaml \
+  --cases-file .prompt-arena/failures.jsonl --template "Extract Concise"
+```
+
 ```sh
 uv run prompt-arena evaluation export-failed-cases \
   --config examples/ollama.yaml \
@@ -276,6 +302,32 @@ uv run prompt-arena evaluation export-failed-cases \
 ```sh
 uv run prompt-arena run --config examples/ollama.yaml \
   --cases-file .prompt-arena/failures.jsonl --template "Extract Concise"
+```
+
+如果希望把失败用例另存为可复用的命名数据集，也可以先用 CLI 导入，再通过 `--dataset-id` 运行。注意这不是无损替代：导入只映射 `input`、`expected` 和 `id`，会为每个样例重建一个 `exact` 检查项，并丢弃导出记录中的原有 `checks`、`provenance` 和标签。若要保留导出的判分规则与来源信息，请使用上面的 `--cases-file` 方式。
+
+先预览映射结果和失败行：
+
+```sh
+uv run prompt-arena dataset import .prompt-arena/failures.jsonl \
+  --config examples/ollama.yaml \
+  --input-field input --expected-field expected --id-field id \
+  --name "失败样例复测" --dry-run \
+  --failures-output .prompt-arena/import-failures.jsonl
+```
+
+确认预览后，去掉 `--dry-run` 再导入；从 JSON 摘要中复制 `dataset_id`，然后运行：
+
+```sh
+uv run prompt-arena dataset import .prompt-arena/failures.jsonl \
+  --config examples/ollama.yaml \
+  --input-field input --expected-field expected --id-field id \
+  --name "失败样例复测" \
+  --failures-output .prompt-arena/import-failures.jsonl
+
+DATASET_ID='替换为正式导入输出中的 dataset_id'
+uv run prompt-arena run --config examples/ollama.yaml \
+  --dataset-id "$DATASET_ID" --template "Extract Concise"
 ```
 
 如果没有符合条件的失败样例，命令仍会创建空 JSONL 文件；终端结果会显示 `exported_count` 为 `0`、`empty_dataset` 为 `true`，并提示“没有符合条件的失败样例，已创建空 JSONL 文件”。

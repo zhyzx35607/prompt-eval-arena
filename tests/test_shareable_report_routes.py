@@ -177,3 +177,206 @@ def test_saved_evaluation_report_rejects_unknown_variant_and_missing_result(tmp_
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def _write_evaluation(storage, evaluation_id, variants):
+    evaluation = {"id": evaluation_id, "variants": variants}
+    (storage / f"{evaluation_id}.json").write_text(
+        json.dumps(evaluation, ensure_ascii=False), encoding="utf-8",
+    )
+
+
+def test_failed_case_export_preserves_original_cases_and_filters_variants(tmp_path):
+    storage = tmp_path / "results"
+    storage.mkdir()
+    case_a = {
+        "id": "case-é",
+        "input": {"text": "需要保留的输入"},
+        "expected": "答案甲",
+        "tags": ["回归"],
+        "metadata": {"owner": "测试"},
+    }
+    case_b = {"id": "case-b", "input": "第二个输入", "expected": "答案乙"}
+    evaluation_id = "55555555-5555-4555-8555-555555555555"
+    _write_evaluation(storage, evaluation_id, [
+        {
+            "name": "版本 A",
+            "rows": [
+                    {
+                        "case_id": case_a["id"], "case": case_a,
+                        "passed": False, "checks": [{"passed": False}],
+                    },
+                {"case_id": "passed", "case": {"id": "passed"}, "passed": True},
+            ],
+        },
+            {
+                "name": "版本 B",
+                "rows": [{
+                    "case_id": case_b["id"], "case": case_b,
+                    "passed": False, "checks": [{"passed": False}],
+                }],
+            },
+    ])
+    server, thread = _start_report_server(storage)
+    try:
+        base = f"http://127.0.0.1:{server.server_port}/api/evaluations/{evaluation_id}/failed-cases.jsonl"
+        with urlopen(base) as response:
+            assert response.status == 200
+            assert response.headers["Content-Type"] == "application/x-ndjson; charset=utf-8"
+            assert response.headers["Content-Disposition"] == (
+                f'attachment; filename="prompt-arena-{evaluation_id}-failed-cases.jsonl"'
+            )
+            exported = [json.loads(line) for line in response.read().decode("utf-8").splitlines()]
+
+        with urlopen(f"{base}?variant={quote('版本 B')}") as response:
+            filtered = [json.loads(line) for line in response.read().decode("utf-8").splitlines()]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert exported == [case_a, case_b]
+    assert filtered == [case_b]
+
+
+def test_failed_case_export_supports_scoring_failure_and_execution_error_modes(tmp_path):
+    storage = tmp_path / "results"
+    storage.mkdir()
+    score_failure = {"id": "score-failure", "input": "bad score"}
+    check_failure = {"id": "check-failure", "input": "failed check"}
+    execution_error = {"id": "execution-error", "input": "provider call"}
+    unscored = {"id": "unscored", "input": "pending score"}
+    empty_checks = {"id": "empty-checks", "input": "pending checks"}
+    incomplete_check = {"id": "incomplete-check", "input": "incomplete check"}
+    unscored_error = {"id": "unscored-error", "input": "provider call before scoring"}
+    evaluation_id = "66666666-6666-4666-8666-666666666666"
+    _write_evaluation(storage, evaluation_id, [{
+        "name": "版本 A",
+        "rows": [
+            {
+                "case_id": score_failure["id"], "case": score_failure,
+                "passed": False, "score": 0.5,
+            },
+            {
+                "case_id": check_failure["id"], "case": check_failure,
+                "passed": False, "checks": [{"passed": False}],
+            },
+            {
+                "case_id": execution_error["id"], "case": execution_error,
+                "passed": False, "error": "provider unavailable",
+            },
+            {"case_id": unscored["id"], "case": unscored},
+            {
+                "case_id": empty_checks["id"], "case": empty_checks,
+                "passed": False, "checks": [],
+            },
+            {
+                "case_id": incomplete_check["id"], "case": incomplete_check,
+                "passed": False, "checks": [{"passed": None}],
+            },
+            {
+                "case_id": unscored_error["id"], "case": unscored_error,
+                "passed": None, "error": "provider unavailable",
+            },
+        ],
+    }])
+    server, thread = _start_report_server(storage)
+    try:
+        base = f"http://127.0.0.1:{server.server_port}/api/evaluations/{evaluation_id}/failed-cases.jsonl"
+        with urlopen(base) as response:
+            scoring_cases = [json.loads(line) for line in response.read().decode("utf-8").splitlines()]
+        with urlopen(f"{base}?failure_mode=execution_errors") as response:
+            execution_error_cases = [json.loads(line) for line in response.read().decode("utf-8").splitlines()]
+        with urlopen(f"{base}?failure_mode=all") as response:
+            all_cases = [json.loads(line) for line in response.read().decode("utf-8").splitlines()]
+        with urlopen(f"{base}?include_errors=1") as response:
+            legacy_all_cases = [json.loads(line) for line in response.read().decode("utf-8").splitlines()]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert scoring_cases == [score_failure, check_failure]
+    assert execution_error_cases == [execution_error, unscored_error]
+    assert all_cases == [score_failure, check_failure, execution_error, unscored_error]
+    assert legacy_all_cases == all_cases
+
+
+def test_failed_case_export_returns_204_when_no_cases_match(tmp_path):
+    storage = tmp_path / "results"
+    storage.mkdir()
+    evaluation_id = "77777777-7777-4777-8777-777777777777"
+    _write_evaluation(storage, evaluation_id, [{
+        "name": "版本 A",
+        "rows": [{"case_id": "passed", "case": {"id": "passed"}, "passed": True}],
+    }])
+    server, thread = _start_report_server(storage)
+    try:
+        url = f"http://127.0.0.1:{server.server_port}/api/evaluations/{evaluation_id}/failed-cases.jsonl"
+        with urlopen(url) as response:
+            assert response.status == 204
+            assert response.read() == b""
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_failed_case_export_rejects_unknown_evaluations_and_invalid_filters(tmp_path):
+    storage = tmp_path / "results"
+    storage.mkdir()
+    evaluation_id = "88888888-8888-4888-8888-888888888888"
+    _write_evaluation(storage, evaluation_id, [{"name": "版本 A", "rows": []}])
+    server, thread = _start_report_server(storage)
+    try:
+        base = f"http://127.0.0.1:{server.server_port}/api/evaluations"
+        for url, expected_status in [
+            (f"{base}/missing/failed-cases.jsonl", 404),
+            (f"{base}/{evaluation_id}/failed-cases.jsonl?include_errors=maybe", 400),
+            (f"{base}/{evaluation_id}/failed-cases.jsonl?failure_mode=unknown", 400),
+            (f"{base}/{evaluation_id}/failed-cases.jsonl?failure_mode=all&include_errors=1", 400),
+            (f"{base}/{evaluation_id}/failed-cases.jsonl?variant=", 400),
+            (f"{base}/{evaluation_id}/failed-cases.jsonl?variant=unknown", 400),
+        ]:
+            with pytest.raises(HTTPError) as captured:
+                urlopen(url)
+            assert captured.value.code == expected_status
+            assert json.loads(captured.value.read())["error"]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+@pytest.mark.parametrize(("row", "error_message"), [
+    (
+        {"case_id": "expected-id", "passed": False, "checks": [{"passed": False}]},
+        "失败样例缺少有效的原始案例快照",
+    ),
+    (
+        {
+            "case_id": "expected-id", "case": {"id": "different-id"},
+            "passed": False, "checks": [{"passed": False}],
+        },
+        "编号与原始案例快照不一致",
+    ),
+])
+def test_failed_case_export_rejects_missing_or_mismatched_case_snapshots(tmp_path, row, error_message):
+    storage = tmp_path / "results"
+    storage.mkdir()
+    evaluation_id = "99999999-9999-4999-8999-999999999999"
+    _write_evaluation(storage, evaluation_id, [{
+        "name": "版本 A",
+        "rows": [row],
+    }])
+    server, thread = _start_report_server(storage)
+    try:
+        url = f"http://127.0.0.1:{server.server_port}/api/evaluations/{evaluation_id}/failed-cases.jsonl"
+        with pytest.raises(HTTPError) as captured:
+            urlopen(url)
+        assert captured.value.code == 400
+        assert error_message in json.loads(captured.value.read())["error"]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)

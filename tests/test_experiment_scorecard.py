@@ -183,3 +183,39 @@ def test_model_tag_aggregation_applies_model_and_tag_filters():
     assert len(result["groups"]) == 1
     assert result["groups"][0]["tag"] == "tag-a"
     assert result["groups"][0]["model"] == "model-a"
+
+
+def test_scorecard_distinguishes_judging_failures_from_execution_errors_without_dropping_errors():
+    evaluation = {
+        "id": "scenario-counts",
+        "variants": [{
+            "name": "候选提示词",
+            "model": "model-a",
+            "rows": [
+                {"case_id": "passed", "tags": ["中文表达"], "checks": [{"passed": True}]},
+                {"case_id": "judge-failed", "tags": ["中文表达"], "checks": [{"passed": False}]},
+                {"case_id": "execution-error", "tags": ["中文表达"], "error": "请求超时"},
+            ],
+        }],
+    }
+
+    scorecard = build_scorecard(evaluation)
+    overall = scorecard["overall"]
+    dimension = scorecard["dimensions"][0]
+
+    assert overall["sample_count"] == 3
+    assert overall["score"] == 33.3
+    assert overall["passed_samples"] == 1
+    assert overall["failed_samples"] == 2
+    assert overall["judging_failure_samples"] == 1
+    assert overall["execution_error_samples"] == 1
+    assert dimension["sample_count"] == 3
+    assert dimension["judging_failure_samples"] == 1
+    assert dimension["execution_error_samples"] == 1
+
+    aggregation = build_model_tag_aggregation(evaluation)
+    summary = aggregation["groups"][0]["current"]
+    assert summary["sample_count"] == 3
+    assert summary["failed_samples"] == 2
+    assert summary["judging_failure_samples"] == 1
+    assert summary["execution_error_samples"] == 1

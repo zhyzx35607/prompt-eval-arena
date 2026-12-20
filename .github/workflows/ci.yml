@@ -67,6 +67,8 @@ jobs:
       - run: uv run --with playwright python scripts/smoke_experiment_compare.py
       - run: uv run --with playwright python scripts/smoke_prompt_side_by_side.py
       - run: uv run --with playwright python scripts/smoke_eval_baseline_compare.py
+      - name: 业务场景成绩汇总浏览器冒烟验证
+        run: uv run --with playwright python scripts/smoke_scenario_scorecard.py
 
   browser-smoke-review:
     runs-on: ubuntu-latest

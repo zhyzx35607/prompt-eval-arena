@@ -378,15 +378,16 @@
       </section>
       <section class="panel tag-aggregation-panel" id="tag-model-aggregation" aria-labelledby="tag-aggregation-title">
         <div class="panel-title-row tag-aggregation-heading">
-          <div><h3 id="tag-aggregation-title">标签与模型汇总</h3><p>按模型和样本标签查看评分、失败案例及与另一评测的变化。</p></div>
+          <div><h3 id="tag-aggregation-title">业务场景与模型汇总</h3><p>按案例标签查看业务场景表现；同一案例可计入多个场景组。通过率 = 通过案例数 ÷ 组内全部案例数，调用错误计为未通过并单独列出。</p></div>
           <div class="tag-aggregation-filters">
             <label for="tag-aggregation-baseline">对比评测<select id="tag-aggregation-baseline"><option value="">不比较</option></select></label>
             <label for="tag-aggregation-model">模型<select id="tag-aggregation-model"><option value="">全部模型</option></select></label>
-            <label for="tag-aggregation-tag">标签<select id="tag-aggregation-tag"><option value="">全部标签</option></select></label>
+            <label for="tag-aggregation-tag">业务场景<select id="tag-aggregation-tag"><option value="">全部场景</option></select></label>
+            <a class="secondary-button tag-aggregation-export" id="tag-aggregation-export-csv" href="#" download aria-disabled="true">下载 CSV</a>
           </div>
         </div>
         <div id="tag-aggregation-notice" class="tag-aggregation-notice" role="status" aria-live="polite"></div>
-        <div id="tag-aggregation-content" aria-live="polite"><p class="loading-line">正在汇总标签与模型…</p></div>
+        <div id="tag-aggregation-content" aria-live="polite"><p class="loading-line">正在汇总业务场景与模型…</p></div>
       </section>
       <section class="panel scorecard-panel" id="experiment-scorecard" aria-labelledby="scorecard-title">
         <div class="panel-title-row scorecard-heading">

@@ -293,6 +293,28 @@
           <a class="secondary-button export-button" id="download-evaluation-csv-link" href="#" download>↧ 导出结果 CSV</a>
         </div>
       </div>
+      <section class="panel failed-case-export" aria-labelledby="failed-case-export-title">
+        <div class="failed-case-export-heading">
+          <div><h3 id="failed-case-export-title">导出失败案例 JSONL</h3><p>选择提示词版本后，可分别下载仅判分失败、仅执行错误，或两者合并的案例。</p></div>
+          <label for="failed-case-export-variant">提示词版本<select id="failed-case-export-variant"><option value="">全部版本</option></select></label>
+        </div>
+        <div class="failed-case-export-counts" aria-live="polite">
+          <div><span>判分失败</span><strong id="failed-case-scoring-count">0</strong><span>个案例</span></div>
+          <div><span>执行错误</span><strong id="failed-case-error-count">0</strong><span>个案例</span></div>
+        </div>
+        <div class="failed-case-export-actions">
+          <button class="secondary-button" id="download-scoring-failures" type="button">↧ 仅下载判分失败</button>
+          <button class="secondary-button" id="download-execution-errors" type="button">↧ 仅下载执行错误</button>
+          <button class="secondary-button" id="download-failures-with-errors" type="button">↧ 下载判分失败和执行错误</button>
+        </div>
+        <p class="failed-case-export-help" id="failed-case-export-help">同一案例可同时计入两类，合并下载会去重。导出的 JSONL 可直接使用 <code>run --cases-file</code> 复测，也可以导入 JSONL 数据集并重新评测。</p>
+        <p class="failed-case-export-status" id="failed-case-export-status" role="status" aria-live="polite"></p>
+        <div class="failed-case-export-empty" id="failed-case-export-empty" hidden>
+          <strong>当前选择没有失败案例</strong>
+          <span>当前所选版本没有判分失败或执行错误，可导入 JSONL 数据集并重新评测。</span>
+          <div><a href="#dataset-import">导入 JSONL 数据集</a><a href="#run-button">重新评测</a></div>
+        </div>
+      </section>
       <section class="panel prompt-comparison" id="prompt-comparison" aria-labelledby="prompt-comparison-title" hidden>
         <div class="comparison-heading">
           <div><h3 id="prompt-comparison-title">提示词版本对比</h3><p class="subtle">使用本次评测已保存的分数。变化 = 候选得分 − 基线得分，负值表示回归。</p></div>

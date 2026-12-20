@@ -1304,6 +1304,109 @@ function rowPassed(row) {
   return Array.isArray(row.checks) && row.checks.length > 0 && row.checks.every((check) => check.passed);
 }
 
+function isScoringFailureForExport(row) {
+  if (!row || row.error || row.passed !== false) return false;
+  const hasScore = typeof row.score === 'number' && Number.isFinite(row.score);
+  const hasCheckResult = Array.isArray(row.checks)
+    && row.checks.some((check) => check && typeof check.passed === 'boolean');
+  return hasScore || hasCheckResult;
+}
+
+function failedCaseExportIds(result = state.result, selectedVariant = $('#failed-case-export-variant').value) {
+  if (!result) return { scoringFailureIds: new Set(), executionErrorIds: new Set() };
+  const variants = (result.variants || []).filter((variant) => !selectedVariant || variant.name === selectedVariant);
+  const scoringFailureIds = new Set();
+  const executionErrorIds = new Set();
+  for (const variant of variants) {
+    for (const row of variant.rows || []) {
+      const caseId = row?.case?.id ?? row?.case_id;
+      if (typeof caseId !== 'string' || !caseId.trim()) continue;
+      if (row.error) executionErrorIds.add(caseId);
+      else if (isScoringFailureForExport(row)) scoringFailureIds.add(caseId);
+    }
+  }
+  return { scoringFailureIds, executionErrorIds };
+}
+
+function updateFailedCaseExport(result = state.result) {
+  if (!result) return;
+  const variantSelect = $('#failed-case-export-variant');
+  const previousValue = variantSelect.value;
+  const variantNames = (result.variants || []).map((variant) => variant.name);
+  const selectedValue = variantNames.includes(previousValue) ? previousValue : '';
+  variantSelect.innerHTML = '<option value="">全部版本</option>' + (result.variants || []).map((variant) => `<option value="${escapeHTML(variant.name)}">${escapeHTML(variant.name)}</option>`).join('');
+  variantSelect.value = selectedValue;
+  const { scoringFailureIds, executionErrorIds } = failedCaseExportIds(result, selectedValue);
+  $('#failed-case-scoring-count').textContent = String(scoringFailureIds.size);
+  $('#failed-case-error-count').textContent = String(executionErrorIds.size);
+  $('#failed-case-export-empty').hidden = scoringFailureIds.size + executionErrorIds.size > 0;
+  $('#failed-case-export-status').textContent = '';
+}
+
+async function downloadFailedCases(failureMode) {
+  if (!state.result) return;
+  const buttonByMode = {
+    scoring_failures: '#download-scoring-failures',
+    execution_errors: '#download-execution-errors',
+    all: '#download-failures-with-errors',
+  };
+  const filenameByMode = {
+    scoring_failures: 'failed-cases.jsonl',
+    execution_errors: 'failed-execution-errors.jsonl',
+    all: 'failed-cases-with-errors.jsonl',
+  };
+  const button = $(buttonByMode[failureMode]);
+  const status = $('#failed-case-export-status');
+  const params = new URLSearchParams({ failure_mode: failureMode });
+  const variantName = $('#failed-case-export-variant').value;
+  if (variantName) params.set('variant', variantName);
+  const url = `/api/evaluations/${encodeURIComponent(state.result.id)}/failed-cases.jsonl?${params}`;
+  button.disabled = true;
+  status.textContent = '正在准备 JSONL 下载…';
+  try {
+    const response = await fetch(url);
+    if (response.status === 204) {
+      status.textContent = '没有符合条件的案例可下载。';
+      return;
+    }
+    if (!response.ok) {
+      let message = `${response.status} ${response.statusText}`;
+      const bodyText = await response.text();
+      if (bodyText) {
+        try {
+          const body = JSON.parse(bodyText);
+          message = body.detail || body.error || bodyText;
+        } catch (_) {
+          message = bodyText;
+        }
+      }
+      throw new Error(message);
+    }
+    const blob = await response.blob();
+    if (!blob.size) {
+      status.textContent = '没有符合条件的案例可下载。';
+      return;
+    }
+    const downloadUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = downloadUrl;
+    link.download = filenameByMode[failureMode] || 'failed-cases.jsonl';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(downloadUrl);
+    status.textContent = 'JSONL 文件已准备下载。';
+  } catch (error) {
+    status.textContent = `下载失败：${error.message}`;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function downloadExecutionErrors() {
+  return downloadFailedCases('execution_errors');
+}
+
 function rowScorePercentage(row) {
   const scoredChecks = Array.isArray(row?.checks)
     ? row.checks.filter((check) => typeof check?.passed === 'boolean')
@@ -2561,6 +2664,7 @@ function renderResult(result, rerunSource = null) {
   $('#regression-review-link').href = `/regression-review.html?baseline_id=${encodeURIComponent(result.id)}`;
   $('#download-evaluation-jsonl-link').href = `/api/evaluations/${encodeURIComponent(result.id)}/export.jsonl`;
   $('#download-evaluation-csv-link').href = `/api/evaluations/${encodeURIComponent(result.id)}/export.csv`;
+  updateFailedCaseExport(result);
   setupSideBySideSummary(result);
   let failureDatasetLink = $('#failure-dataset-link');
   if (!failureDatasetLink) {
@@ -3724,6 +3828,10 @@ $('#scorecard-variant').addEventListener('change', async () => {
   params.delete('case_id');
   history.replaceState({}, '', `${location.pathname}${location.search}#${params}`);
 });
+$('#failed-case-export-variant').addEventListener('change', () => updateFailedCaseExport());
+$('#download-scoring-failures').addEventListener('click', () => downloadFailedCases('scoring_failures'));
+$('#download-execution-errors').addEventListener('click', () => downloadExecutionErrors());
+$('#download-failures-with-errors').addEventListener('click', () => downloadFailedCases('all'));
 $('#side-by-side-a').addEventListener('change', (event) => {
   keepSideBySidePairDistinct(event.currentTarget);
   loadSideBySideSummary();

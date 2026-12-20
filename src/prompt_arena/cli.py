@@ -5,6 +5,7 @@ import copy
 import csv
 import io
 import json
+import math
 import re
 import sys
 import uuid
@@ -480,19 +481,19 @@ def _evaluation_export_failed_cases(args: argparse.Namespace) -> None:
                         skipped_without_answer += 1
                     continue
             else:
-                checks = row.get("checks", [])
-                failed_check = isinstance(checks, list) and any(
-                    isinstance(check, dict) and check.get("passed") is False
+                checks = row.get("checks")
+                completed_checks = isinstance(checks, list) and any(
+                    isinstance(check, dict) and isinstance(check.get("passed"), bool)
                     for check in checks
                 )
                 score = row.get("score")
-                low_score = (
-                    isinstance(score, (int, float))
-                    and not isinstance(score, bool)
-                    and score < 1
+                completed_score = (
+                    isinstance(score, int) and not isinstance(score, bool)
+                ) or (
+                    isinstance(score, float) and math.isfinite(score)
                 )
                 is_scoring_failure = (
-                    row.get("passed") is False or failed_check or low_score
+                    row.get("passed") is False and (completed_checks or completed_score)
                 )
                 if not is_scoring_failure:
                     continue
@@ -550,7 +551,6 @@ def _evaluation_export_failed_cases(args: argparse.Namespace) -> None:
     cases = []
     for case_id, source_case in cases_by_id.items():
         case = copy.deepcopy(source_case)
-        case["id"] = f"failure-{case_id}"
         case["provenance"] = provenance_by_id[case_id]
         cases.append(case)
     write_cases(output_path, cases)

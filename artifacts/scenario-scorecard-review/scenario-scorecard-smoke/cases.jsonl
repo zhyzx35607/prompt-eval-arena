@@ -1,0 +1,5 @@
+{"id": "scorecard-pass", "input": {"text": "CASE: scorecard-pass"}, "tags": ["中文表达", "事实准确"], "checks": [{"type": "contains", "expected": "中文表达与事实准确"}, {"type": "contains", "expected": "CASE: scorecard-pass"}]}
+{"id": "scorecard-expression-failure", "input": {"text": "CASE: scorecard-expression-failure"}, "tags": ["中文表达"], "checks": [{"type": "contains", "expected": "表达正确"}]}
+{"id": "scorecard-fact-failure-one", "input": {"text": "CASE: scorecard-fact-failure-one"}, "tags": ["事实准确"], "checks": [{"type": "contains", "expected": "事实正确"}]}
+{"id": "scorecard-fact-execution-error", "input": {"text": "CASE: scorecard-fact-execution-error"}, "tags": ["事实准确"], "checks": [{"type": "contains", "expected": "事实正确"}]}
+{"id": "scorecard-execution-error", "input": {"text": "CASE: scorecard-execution-error"}, "checks": [{"type": "contains", "expected": "不会收到回答"}]}

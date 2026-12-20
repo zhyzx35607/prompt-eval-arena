@@ -1,0 +1,248 @@
+{
+  "id": "2a96f801-9c61-4220-b805-30c15760247c",
+  "created_at": "2026-12-20T19:38:48.015870+00:00",
+  "model": "offline-scenario-scorecard-smoke",
+  "models": [
+    "offline-scenario-scorecard-smoke"
+  ],
+  "provider": "openai-compatible",
+  "temperature": 0.0,
+  "generation_settings": {
+    "provider": "openai-compatible",
+    "model": "offline-scenario-scorecard-smoke",
+    "temperature": 0.0
+  },
+  "case_count": 5,
+  "selected_case_ids": [
+    "scorecard-pass",
+    "scorecard-expression-failure",
+    "scorecard-fact-failure-one",
+    "scorecard-fact-execution-error",
+    "scorecard-execution-error"
+  ],
+  "selected_tags": [],
+  "tag_match": "any",
+  "score_metric": "case_pass_rate",
+  "score_scale": "0_to_1",
+  "leaderboard": [
+    {
+      "name": "Scenario Scorecard",
+      "model": "offline-scenario-scorecard-smoke",
+      "passed_cases": 1,
+      "case_count": 5,
+      "pass_rate": 0.2,
+      "check_pass_rate": 0.3333,
+      "avg_latency_ms": 64.3
+    }
+  ],
+  "variants": [
+    {
+      "name": "Scenario Scorecard",
+      "template": "Offline scenario scorecard fixture\n{{input.text}}\n",
+      "model": "offline-scenario-scorecard-smoke",
+      "generation_settings": {
+        "provider": "openai-compatible",
+        "model": "offline-scenario-scorecard-smoke",
+        "temperature": 0.0
+      },
+      "rows": [
+        {
+          "case_id": "scorecard-pass",
+          "input": {
+            "text": "CASE: scorecard-pass"
+          },
+          "expected": null,
+          "tags": [
+            "中文表达",
+            "事实准确"
+          ],
+          "case": {
+            "id": "scorecard-pass",
+            "input": {
+              "text": "CASE: scorecard-pass"
+            },
+            "tags": [
+              "中文表达",
+              "事实准确"
+            ],
+            "checks": [
+              {
+                "type": "contains",
+                "expected": "中文表达与事实准确"
+              },
+              {
+                "type": "contains",
+                "expected": "CASE: scorecard-pass"
+              }
+            ]
+          },
+          "prompt": "Offline scenario scorecard fixture\nCASE: scorecard-pass\n",
+          "model": "offline-scenario-scorecard-smoke",
+          "response": "中文表达与事实准确 CASE: scorecard-pass",
+          "latency_ms": 186.9,
+          "input_tokens": 1,
+          "output_tokens": 1,
+          "checks": [
+            {
+              "type": "contains",
+              "passed": true,
+              "detail": "expected response to contain '中文表达与事实准确'"
+            },
+            {
+              "type": "contains",
+              "passed": true,
+              "detail": "expected response to contain 'CASE: scorecard-pass'"
+            }
+          ],
+          "passed": true
+        },
+        {
+          "case_id": "scorecard-expression-failure",
+          "input": {
+            "text": "CASE: scorecard-expression-failure"
+          },
+          "expected": null,
+          "tags": [
+            "中文表达"
+          ],
+          "case": {
+            "id": "scorecard-expression-failure",
+            "input": {
+              "text": "CASE: scorecard-expression-failure"
+            },
+            "tags": [
+              "中文表达"
+            ],
+            "checks": [
+              {
+                "type": "contains",
+                "expected": "表达正确"
+              }
+            ]
+          },
+          "prompt": "Offline scenario scorecard fixture\nCASE: scorecard-expression-failure\n",
+          "model": "offline-scenario-scorecard-smoke",
+          "response": "表达需要改进 CASE: scorecard-expression-failure",
+          "latency_ms": 3.2,
+          "input_tokens": 1,
+          "output_tokens": 1,
+          "checks": [
+            {
+              "type": "contains",
+              "passed": false,
+              "detail": "expected response to contain '表达正确'"
+            }
+          ],
+          "passed": false
+        },
+        {
+          "case_id": "scorecard-fact-failure-one",
+          "input": {
+            "text": "CASE: scorecard-fact-failure-one"
+          },
+          "expected": null,
+          "tags": [
+            "事实准确"
+          ],
+          "case": {
+            "id": "scorecard-fact-failure-one",
+            "input": {
+              "text": "CASE: scorecard-fact-failure-one"
+            },
+            "tags": [
+              "事实准确"
+            ],
+            "checks": [
+              {
+                "type": "contains",
+                "expected": "事实正确"
+              }
+            ]
+          },
+          "prompt": "Offline scenario scorecard fixture\nCASE: scorecard-fact-failure-one\n",
+          "model": "offline-scenario-scorecard-smoke",
+          "response": "事实错误一 CASE: scorecard-fact-failure-one",
+          "latency_ms": 2.7,
+          "input_tokens": 1,
+          "output_tokens": 1,
+          "checks": [
+            {
+              "type": "contains",
+              "passed": false,
+              "detail": "expected response to contain '事实正确'"
+            }
+          ],
+          "passed": false
+        },
+        {
+          "case_id": "scorecard-fact-execution-error",
+          "input": {
+            "text": "CASE: scorecard-fact-execution-error"
+          },
+          "expected": null,
+          "tags": [
+            "事实准确"
+          ],
+          "case": {
+            "id": "scorecard-fact-execution-error",
+            "input": {
+              "text": "CASE: scorecard-fact-execution-error"
+            },
+            "tags": [
+              "事实准确"
+            ],
+            "checks": [
+              {
+                "type": "contains",
+                "expected": "事实正确"
+              }
+            ]
+          },
+          "prompt": "Offline scenario scorecard fixture\nCASE: scorecard-fact-execution-error\n",
+          "model": "offline-scenario-scorecard-smoke",
+          "response": "",
+          "latency_ms": null,
+          "input_tokens": null,
+          "output_tokens": null,
+          "checks": [],
+          "passed": false,
+          "error": "Provider returned HTTP 400: {\"error\": {\"message\": \"fixture execution error\"}}"
+        },
+        {
+          "case_id": "scorecard-execution-error",
+          "input": {
+            "text": "CASE: scorecard-execution-error"
+          },
+          "expected": null,
+          "tags": [],
+          "case": {
+            "id": "scorecard-execution-error",
+            "input": {
+              "text": "CASE: scorecard-execution-error"
+            },
+            "checks": [
+              {
+                "type": "contains",
+                "expected": "不会收到回答"
+              }
+            ]
+          },
+          "prompt": "Offline scenario scorecard fixture\nCASE: scorecard-execution-error\n",
+          "model": "offline-scenario-scorecard-smoke",
+          "response": "",
+          "latency_ms": null,
+          "input_tokens": null,
+          "output_tokens": null,
+          "checks": [],
+          "passed": false,
+          "error": "Provider returned HTTP 400: {\"error\": {\"message\": \"fixture execution error\"}}"
+        }
+      ],
+      "passed_cases": 1,
+      "case_count": 5,
+      "pass_rate": 0.2,
+      "check_pass_rate": 0.3333,
+      "avg_latency_ms": 64.3
+    }
+  ]
+}

@@ -1,0 +1,130 @@
+{
+  "evaluation_id": "62df7f64-ab1b-4693-a38f-4f6fac1f5be9",
+  "selected_case_ids": [
+    "scorecard-pass",
+    "scorecard-expression-failure",
+    "scorecard-fact-failure-one",
+    "scorecard-fact-execution-error",
+    "scorecard-execution-error"
+  ],
+  "overall": {
+    "score": 20.0,
+    "score_rate": 0.2,
+    "pass_rate": 0.2,
+    "sample_count": 5,
+    "passed_samples": 1,
+    "failed_samples": 4,
+    "judging_failure_samples": 2,
+    "execution_error_samples": 2,
+    "reviewed_samples": 0
+  },
+  "dimensions": {
+    "中文表达": {
+      "sample_count": 2,
+      "passed_samples": 1,
+      "failed_samples": 1,
+      "pass_rate": 0.5,
+      "judging_failure_samples": 1,
+      "execution_error_samples": 0
+    },
+    "事实准确": {
+      "sample_count": 3,
+      "passed_samples": 1,
+      "failed_samples": 2,
+      "pass_rate": 0.3333,
+      "judging_failure_samples": 1,
+      "execution_error_samples": 1
+    },
+    "未分类": {
+      "sample_count": 1,
+      "passed_samples": 0,
+      "failed_samples": 1,
+      "pass_rate": 0.0,
+      "judging_failure_samples": 0,
+      "execution_error_samples": 1
+    }
+  },
+  "browser": "passed",
+  "provider_model_requests_during_evaluation": 5,
+  "provider_model_requests_during_view_and_export": 0,
+  "evaluation_record_unchanged": {
+    "after_scorecard_view": true,
+    "after_all_scenarios_csv_export": true,
+    "after_filtered_export_and_details": true
+  },
+  "evaluation_sha256_before_view_and_export": "2f208b7929a1eb7d95b25415a54872ea6b4327fecacc5d4daa0ce21561cd82ac",
+  "evaluation_sha256_after_view_and_export": "2f208b7929a1eb7d95b25415a54872ea6b4327fecacc5d4daa0ce21561cd82ac",
+  "legacy_case_without_tags": "scorecard-execution-error",
+  "details_navigation": {
+    "中文表达": "scorecard-expression-failure",
+    "事实准确": "scorecard-fact-failure-one"
+  },
+  "all_scenarios_csv": {
+    "headers": [
+      "模型",
+      "提示词版本",
+      "业务场景",
+      "当前样本数",
+      "当前评分",
+      "当前通过率",
+      "当前通过样本数",
+      "当前失败样本数",
+      "当前判分失败样本数",
+      "当前执行错误样本数",
+      "基线样本数",
+      "基线评分",
+      "基线通过率",
+      "基线通过样本数",
+      "基线失败样本数",
+      "基线判分失败样本数",
+      "基线执行错误样本数",
+      "评分变化",
+      "通过率变化（百分点）",
+      "失败样本变化"
+    ],
+    "rows": 3,
+    "scenarios": [
+      "中文表达",
+      "事实准确",
+      "未分类"
+    ]
+  },
+  "csv": {
+    "headers": [
+      "模型",
+      "提示词版本",
+      "业务场景",
+      "当前样本数",
+      "当前评分",
+      "当前通过率",
+      "当前通过样本数",
+      "当前失败样本数",
+      "当前判分失败样本数",
+      "当前执行错误样本数",
+      "基线样本数",
+      "基线评分",
+      "基线通过率",
+      "基线通过样本数",
+      "基线失败样本数",
+      "基线判分失败样本数",
+      "基线执行错误样本数",
+      "评分变化",
+      "通过率变化（百分点）",
+      "失败样本变化"
+    ],
+    "rows": 1,
+    "scenarios": [
+      "事实准确"
+    ]
+  },
+  "browser_errors": [],
+  "artifacts": {
+    "evaluation": "/data/factory-workspaces/auto-20261220-arena-scenario-scorecard/artifacts/scenario-scorecard-review/scenario-scorecard-smoke/results/62df7f64-ab1b-4693-a38f-4f6fac1f5be9.json",
+    "screenshot": "/data/factory-workspaces/auto-20261220-arena-scenario-scorecard/artifacts/scenario-scorecard-review/scenario-scorecard-smoke/scenario-scorecard.png",
+    "overview_screenshot": "/data/factory-workspaces/auto-20261220-arena-scenario-scorecard/artifacts/scenario-scorecard-review/scenario-scorecard-smoke/scenario-scorecard-all.png",
+    "details_screenshot": "/data/factory-workspaces/auto-20261220-arena-scenario-scorecard/artifacts/scenario-scorecard-review/scenario-scorecard-smoke/scenario-scorecard-details.png",
+    "csv": "/data/factory-workspaces/auto-20261220-arena-scenario-scorecard/artifacts/scenario-scorecard-review/scenario-scorecard-smoke/scenario-scorecard.csv",
+    "all_scenarios_csv": "/data/factory-workspaces/auto-20261220-arena-scenario-scorecard/artifacts/scenario-scorecard-review/scenario-scorecard-smoke/scenario-scorecard-all.csv",
+    "service_log": "/data/factory-workspaces/auto-20261220-arena-scenario-scorecard/artifacts/scenario-scorecard-review/scenario-scorecard-smoke/service.log.redacted"
+  }
+}

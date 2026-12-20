@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -24,7 +25,7 @@ TEMPLATE_NAME = "Scenario Scorecard"
 PASS_CASE = "scorecard-pass"
 EXPRESSION_FAILURE = "scorecard-expression-failure"
 FACT_FAILURE_ONE = "scorecard-fact-failure-one"
-FACT_FAILURE_TWO = "scorecard-fact-failure-two"
+FACT_EXECUTION_ERROR = "scorecard-fact-execution-error"
 EXECUTION_ERROR = "scorecard-execution-error"
 EXPRESSION_TAG = "中文表达"
 FACT_TAG = "事实准确"
@@ -50,9 +51,7 @@ def fixture_response(prompt: str) -> str:
         return "表达需要改进 CASE: scorecard-expression-failure"
     if f"CASE: {FACT_FAILURE_ONE}" in prompt:
         return "事实错误一 CASE: scorecard-fact-failure-one"
-    if f"CASE: {FACT_FAILURE_TWO}" in prompt:
-        return "事实错误二 CASE: scorecard-fact-failure-two"
-    if f"CASE: {EXECUTION_ERROR}" in prompt:
+    if any(f"CASE: {case_id}" in prompt for case_id in (EXECUTION_ERROR, FACT_EXECUTION_ERROR)):
         raise RuntimeError("Fixture execution error should be returned as HTTP 400")
     raise ValueError(f"Fixture received an unknown case prompt: {prompt!r}")
 
@@ -63,11 +62,16 @@ def start_provider_fixture() -> tuple[ThreadingHTTPServer, threading.Thread]:
             if self.path != "/v1/chat/completions":
                 self.send_error(404)
                 return
+            with self.server.request_count_lock:
+                self.server.request_count += 1
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 request = json.loads(self.rfile.read(length))
                 prompt = request["messages"][0]["content"]
-                if f"CASE: {EXECUTION_ERROR}" in prompt:
+                if any(
+                    f"CASE: {case_id}" in prompt
+                    for case_id in (EXECUTION_ERROR, FACT_EXECUTION_ERROR)
+                ):
                     body = json.dumps({"error": {"message": "fixture execution error"}}).encode("utf-8")
                     self.send_response(400)
                     self.send_header("Content-Type", "application/json")
@@ -93,6 +97,8 @@ def start_provider_fixture() -> tuple[ThreadingHTTPServer, threading.Thread]:
             return
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), ProviderHandler)
+    server.request_count = 0
+    server.request_count_lock = threading.Lock()
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     return server, thread
@@ -173,8 +179,8 @@ def check_scorecard_api(base_url: str, evaluation_id: str) -> dict:
     assert overall["passed_samples"] == 1, overall
     assert overall["failed_samples"] == 4, overall
     assert overall["pass_rate"] == 0.2, overall
-    assert overall["judging_failure_samples"] == 3, overall
-    assert overall["execution_error_samples"] == 1, overall
+    assert overall["judging_failure_samples"] == 2, overall
+    assert overall["execution_error_samples"] == 2, overall
 
     dimensions = {dimension["name"]: dimension for dimension in payload["dimensions"]}
     assert set(dimensions) == {EXPRESSION_TAG, FACT_TAG, "未分类"}, dimensions
@@ -186,9 +192,11 @@ def check_scorecard_api(base_url: str, evaluation_id: str) -> dict:
     assert dimensions[FACT_TAG]["sample_count"] == 3, dimensions[FACT_TAG]
     assert dimensions[FACT_TAG]["passed_samples"] == 1, dimensions[FACT_TAG]
     assert dimensions[FACT_TAG]["failed_samples"] == 2, dimensions[FACT_TAG]
+    assert dimensions[FACT_TAG]["judging_failure_samples"] == 1, dimensions[FACT_TAG]
+    assert dimensions[FACT_TAG]["execution_error_samples"] == 1, dimensions[FACT_TAG]
     assert dimensions[FACT_TAG]["pass_rate"] == round(1 / 3, 4), dimensions[FACT_TAG]
     assert set(dimensions[FACT_TAG]["case_ids"]) == {
-        PASS_CASE, FACT_FAILURE_ONE, FACT_FAILURE_TWO,
+        PASS_CASE, FACT_FAILURE_ONE, FACT_EXECUTION_ERROR,
     }
     assert dimensions["未分类"]["case_ids"] == [EXECUTION_ERROR], dimensions["未分类"]
     assert dimensions["未分类"]["pass_rate"] == 0.0, dimensions["未分类"]
@@ -200,11 +208,11 @@ def check_scorecard_api(base_url: str, evaluation_id: str) -> dict:
     assert set(samples[PASS_CASE]["tags"]) == {EXPRESSION_TAG, FACT_TAG}
     assert samples[EXPRESSION_FAILURE]["passed"] is False
     assert samples[EXPRESSION_FAILURE]["failed_checks"]
-    for case_id in (FACT_FAILURE_ONE, FACT_FAILURE_TWO):
+    assert samples[FACT_FAILURE_ONE]["passed"] is False
+    assert samples[FACT_FAILURE_ONE]["failed_checks"]
+    for case_id in (EXECUTION_ERROR, FACT_EXECUTION_ERROR):
+        assert samples[case_id]["error"]
         assert samples[case_id]["passed"] is False
-        assert samples[case_id]["failed_checks"]
-    assert samples[EXECUTION_ERROR]["error"]
-    assert samples[EXECUTION_ERROR]["passed"] is False
     return payload
 
 
@@ -245,6 +253,8 @@ def main() -> None:
     raw_log_path = output / "service.log.raw"
     redacted_log_path = output / "service.log.redacted"
     screenshot_path = output / "scenario-scorecard.png"
+    overview_screenshot_path = output / "scenario-scorecard-all.png"
+    details_screenshot_path = output / "scenario-scorecard-details.png"
     csv_path = output / "scenario-scorecard.csv"
     all_csv_path = output / "scenario-scorecard-all.csv"
 
@@ -271,15 +281,14 @@ def main() -> None:
             "checks": [{"type": "contains", "expected": "事实正确"}],
         },
         {
-            "id": FACT_FAILURE_TWO,
-            "input": {"text": f"CASE: {FACT_FAILURE_TWO}"},
+            "id": FACT_EXECUTION_ERROR,
+            "input": {"text": f"CASE: {FACT_EXECUTION_ERROR}"},
             "tags": [FACT_TAG],
             "checks": [{"type": "contains", "expected": "事实正确"}],
         },
         {
             "id": EXECUTION_ERROR,
             "input": {"text": f"CASE: {EXECUTION_ERROR}"},
-            "tags": [],
             "checks": [{"type": "contains", "expected": "不会收到回答"}],
         },
     ]
@@ -319,6 +328,9 @@ def main() -> None:
         evaluation_id = run["evaluation_id"]
         evaluation_path = storage / f"{evaluation_id}.json"
         evaluation_bytes = evaluation_path.read_bytes()
+        evaluation_sha256 = hashlib.sha256(evaluation_bytes).hexdigest()
+        model_requests_after_evaluation = provider.request_count
+        assert model_requests_after_evaluation == len(cases), model_requests_after_evaluation
         evaluation = json.loads(evaluation_bytes)
         assert evaluation["id"] == evaluation_id
         assert evaluation["model"] == MODEL
@@ -330,7 +342,7 @@ def main() -> None:
         assert len(rows) == len(variant["rows"]), "Evaluation contains duplicate case IDs"
         assert set(rows) == {case["id"] for case in cases}, rows
         assert all(check["passed"] for check in rows[PASS_CASE]["checks"]), rows[PASS_CASE]
-        for case_id in (EXPRESSION_FAILURE, FACT_FAILURE_ONE, FACT_FAILURE_TWO):
+        for case_id in (EXPRESSION_FAILURE, FACT_FAILURE_ONE):
             assert not rows[case_id].get("error"), rows[case_id]
             assert any(not check["passed"] for check in rows[case_id]["checks"]), rows[case_id]
         assert rows[EXECUTION_ERROR].get("error"), rows[EXECUTION_ERROR]
@@ -343,7 +355,8 @@ def main() -> None:
             base_url = f"http://127.0.0.1:{app_port}"
             wait_for_server(base_url + "/", app_process, raw_log_path, args.timeout)
             scorecard = check_scorecard_api(base_url, evaluation_id)
-            assert evaluation_path.read_bytes() == evaluation_bytes, (
+            evaluation_unchanged_after_view = evaluation_path.read_bytes() == evaluation_bytes
+            assert evaluation_unchanged_after_view, (
                 "Reading the scorecard report changed the saved evaluation JSON"
             )
             browser_errors = []
@@ -366,6 +379,13 @@ def main() -> None:
                     )
                     dimensions = page.locator("#scorecard-content [data-scorecard-dimension]")
                     expect(dimensions).to_have_count(3, timeout=args.timeout * 1000)
+                    table_rows = page.locator("#tag-aggregation-rows tr[data-model][data-tag]")
+                    expect(table_rows).to_have_count(3, timeout=args.timeout * 1000)
+                    unclassified_row = page.locator(
+                        '#tag-aggregation-rows tr[data-model][data-tag="未分类"]'
+                    )
+                    expect(unclassified_row).to_contain_text("执行错误 1")
+                    page.screenshot(path=str(overview_screenshot_path), full_page=True)
 
                     page.locator(
                         f'#scorecard-content [data-scorecard-dimension="{EXPRESSION_TAG}"]'
@@ -388,6 +408,7 @@ def main() -> None:
                     ).click()
                     expect(page.locator("#inspect-case")).to_have_value(FACT_FAILURE_ONE)
                     expect(page.locator("#answer-grid")).to_contain_text("事实错误一")
+                    page.screenshot(path=str(details_screenshot_path), full_page=True)
 
                     with page.expect_download() as download_info:
                         page.locator("#tag-aggregation-export-csv").click()
@@ -406,8 +427,8 @@ def main() -> None:
                             "当前通过率": "33.3%",
                             "当前通过样本数": "1",
                             "当前失败样本数": "2",
-                            "当前判分失败样本数": "2",
-                            "当前执行错误样本数": "0",
+                            "当前判分失败样本数": "1",
+                            "当前执行错误样本数": "1",
                         },
                         "未分类": {
                             "当前样本数": "1",
@@ -418,7 +439,10 @@ def main() -> None:
                             "当前执行错误样本数": "1",
                         },
                     })
-                    assert evaluation_path.read_bytes() == evaluation_bytes, (
+                    evaluation_unchanged_after_all_scenarios_export = (
+                        evaluation_path.read_bytes() == evaluation_bytes
+                    )
+                    assert evaluation_unchanged_after_all_scenarios_export, (
                         "CSV export changed the saved evaluation JSON"
                     )
 
@@ -449,12 +473,18 @@ def main() -> None:
                             "当前通过率": "33.3%",
                             "当前通过样本数": "1",
                             "当前失败样本数": "2",
-                            "当前判分失败样本数": "2",
-                            "当前执行错误样本数": "0",
+                            "当前判分失败样本数": "1",
+                            "当前执行错误样本数": "1",
                         },
                     })
-                    assert evaluation_path.read_bytes() == evaluation_bytes, (
+                    evaluation_unchanged_after_filtered_export_and_details = (
+                        evaluation_path.read_bytes() == evaluation_bytes
+                    )
+                    assert evaluation_unchanged_after_filtered_export_and_details, (
                         "CSV export changed the saved evaluation JSON"
+                    )
+                    assert provider.request_count == model_requests_after_evaluation, (
+                        "Viewing, filtering, or exporting re-called the model"
                     )
                     assert not browser_errors, browser_errors
                 finally:
@@ -469,18 +499,45 @@ def main() -> None:
                         "sample_count": dimension["sample_count"],
                         "passed_samples": dimension["passed_samples"],
                         "failed_samples": dimension["failed_samples"],
+                        "pass_rate": dimension["pass_rate"],
+                        "judging_failure_samples": dimension["judging_failure_samples"],
+                        "execution_error_samples": dimension["execution_error_samples"],
                     }
                     for name, dimension in (
                         (dimension["name"], dimension) for dimension in scorecard["dimensions"]
                     )
                 },
                 "browser": "passed",
+                "provider_model_requests_during_evaluation": model_requests_after_evaluation,
+                "provider_model_requests_during_view_and_export": (
+                    provider.request_count - model_requests_after_evaluation
+                ),
+                "evaluation_record_unchanged": {
+                    "after_scorecard_view": evaluation_unchanged_after_view,
+                    "after_all_scenarios_csv_export": (
+                        evaluation_unchanged_after_all_scenarios_export
+                    ),
+                    "after_filtered_export_and_details": (
+                        evaluation_unchanged_after_filtered_export_and_details
+                    ),
+                },
+                "evaluation_sha256_before_view_and_export": evaluation_sha256,
+                "evaluation_sha256_after_view_and_export": hashlib.sha256(
+                    evaluation_path.read_bytes()
+                ).hexdigest(),
+                "legacy_case_without_tags": EXECUTION_ERROR,
+                "details_navigation": {
+                    EXPRESSION_TAG: EXPRESSION_FAILURE,
+                    FACT_TAG: FACT_FAILURE_ONE,
+                },
                 "all_scenarios_csv": all_csv_summary,
                 "csv": csv_summary,
                 "browser_errors": browser_errors,
                 "artifacts": {
                     "evaluation": str(evaluation_path),
                     "screenshot": str(screenshot_path) if screenshot_path.exists() else None,
+                    "overview_screenshot": str(overview_screenshot_path),
+                    "details_screenshot": str(details_screenshot_path),
                     "csv": str(csv_path) if csv_path.exists() else None,
                     "all_scenarios_csv": str(all_csv_path) if all_csv_path.exists() else None,
                     "service_log": str(redacted_log_path),

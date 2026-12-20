@@ -394,8 +394,6 @@ def export_experiment_new_regressions_jsonl(
         candidate_row = candidate_rows_by_id.get(case_id)
         if not isinstance(baseline_row, dict) or not isinstance(candidate_row, dict):
             continue
-        if not _has_completed_scoring_evidence(baseline_row):
-            continue
 
         is_new_scoring_failure = (
             not candidate.get("error")
@@ -405,6 +403,8 @@ def export_experiment_new_regressions_jsonl(
             and sample.get("score_comparable") is True
         )
         is_new_execution_error = bool(candidate.get("error"))
+        if is_new_scoring_failure and not _has_completed_scoring_evidence(baseline_row):
+            continue
         if is_new_scoring_failure or is_new_execution_error:
             selected_samples[case_id] = sample
 

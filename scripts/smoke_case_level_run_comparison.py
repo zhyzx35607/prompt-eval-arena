@@ -158,14 +158,20 @@ def main() -> None:
     parser.add_argument("--output", type=Path, help="保留生成评测、下载文件、截图和服务日志的目录")
     parser.add_argument("--timeout", type=int, default=30, help="等待本地网页启动的秒数")
     args = parser.parse_args()
+    output = args.output.resolve() if args.output else None
+    if output is not None and output.exists() and (
+        not output.is_dir() or any(output.iterdir())
+    ):
+        parser.error(f"--output 必须指向不存在或为空的目录，避免覆盖已有产物：{output}")
     try:
         from playwright.sync_api import expect, sync_playwright
     except ModuleNotFoundError:
         parser.error("缺少 Playwright；本 smoke 不会安装 Playwright 或 Chromium")
 
-    output = args.output.resolve() if args.output else Path(
-        tempfile.mkdtemp(prefix="case-level-run-comparison-smoke-", dir=os.environ.get("TMPDIR") or None)
-    )
+    if output is None:
+        output = Path(
+            tempfile.mkdtemp(prefix="case-level-run-comparison-smoke-", dir=os.environ.get("TMPDIR") or None)
+        )
     output.mkdir(parents=True, exist_ok=True)
     storage = output / "results"
     templates = output / "templates"
@@ -263,6 +269,16 @@ def main() -> None:
                     sample = page.locator(f'#comparison-cases .comparison-case[data-case-id="{case_id}"]')
                     expect(sample).to_have_count(1)
                     expect(sample.locator(".comparison-summary")).to_contain_text(status)
+
+                page.locator("#change-filter").select_option("new_pass")
+                expect(page.locator('#comparison-cases .comparison-case[data-case-id="total-due"]')).to_have_count(1)
+                expect(page.locator("#comparison-cases .comparison-case")).to_have_count(1)
+                page.locator("#change-filter").select_option("new_failure")
+                new_failure = page.locator('#comparison-cases .comparison-case[data-case-id="invoice-number"]')
+                expect(new_failure).to_have_count(1)
+                expect(new_failure.locator(".badge.new-failure")).to_have_text("新增失败")
+                expect(page.locator("#comparison-cases .comparison-case")).to_have_count(1)
+                page.locator("#change-filter").select_option("all")
 
                 export_control = page.locator(EXPORT_CONTROL)
                 export_href = export_control.get_attribute("href")

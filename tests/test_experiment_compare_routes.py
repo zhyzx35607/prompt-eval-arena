@@ -149,6 +149,15 @@ def test_experiment_compare_new_regressions_jsonl_export_route(tmp_path):
         row("baseline-duplicate", True, "expected again"),
         row("candidate-duplicate", True, "expected"),
     ]
+    no_score_case = {"id": "new-execution-error", "input": {"text": "new execution error"}, "checks": []}
+    baseline_rows.append({
+        "case_id": no_score_case["id"],
+        "case": no_score_case,
+        "input": no_score_case["input"],
+        "response": "previous response",
+        "passed": True,
+        "checks": [],
+    })
     candidate_rows = [
         row("new-regression", False, "wrong"),
         row("already-failing", False, "still wrong"),
@@ -161,6 +170,15 @@ def test_experiment_compare_new_regressions_jsonl_export_route(tmp_path):
         row(7, False, "non-string id"),
         row(["not", "a string"], False, "unhashable id"),
         {"response": "missing case id", "passed": False, "checks": [{"passed": False}]},
+        {
+            "case_id": no_score_case["id"],
+            "case": no_score_case,
+            "input": no_score_case["input"],
+            "response": "",
+            "passed": False,
+            "checks": [],
+            "error": "provider unavailable",
+        },
     ]
     baseline = {
         "id": baseline_id,
@@ -197,8 +215,8 @@ def test_experiment_compare_new_regressions_jsonl_export_route(tmp_path):
                 f'attachment; filename="experiment-new-regressions-{baseline_id}-{candidate_id}.jsonl"'
             )
         exported_cases = [json.loads(line) for line in body.splitlines() if line]
-        assert [case["id"] for case in exported_cases] == ["new-regression"]
-        assert exported_cases == [candidate_rows[0]["case"]]
+        assert [case["id"] for case in exported_cases] == ["new-regression", "new-execution-error"]
+        assert exported_cases == [candidate_rows[0]["case"], no_score_case]
     finally:
         server.shutdown()
         server.server_close()

@@ -122,7 +122,7 @@ uv run --with playwright python scripts/smoke_prompt_comparison.py
 
 下载的单个 HTML 文件内含页面样式和筛选脚本，可直接用浏览器打开，无需登录本应用、启动评测工作台、网络连接或第三方服务。重新打开已保存的评测，也可以再次选择模型 / 提示词版本并导出。需要纸质或 PDF 归档时，在报告页面使用浏览器的“打印”功能，并按需选择纸张和方向。
 
-可以用仓库中的已保存实验验证从结果页下载到离线打开的完整流程。烟测会启动工作台，在浏览器中下载报告并打开本地 HTML；未指定输出目录时，文件写入临时目录：
+可以用仓库中的已保存实验验证从结果页下载到离线打开的完整流程。烟测会启动工作台，在浏览器中下载报告，再通过禁用网络的独立浏览器上下文打开本地 HTML，并验证内容、筛选和定位交互；未指定输出目录时，文件写入临时目录：
 
 ```sh
 UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run --with playwright python scripts/smoke_shareable_report.py --evaluation examples/failure_workbench/saved-results/11111111-2222-4333-8444-555555555555.json

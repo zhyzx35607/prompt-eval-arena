@@ -1,0 +1,14 @@
+{
+  "result": "PASS",
+  "scope": "本地协议流程回放，不代表真实模型质量",
+  "source_evaluation": "c742890f-d295-47f7-9541-4c49efee49a5",
+  "exported_case_count": 1,
+  "included_execution_errors": 1,
+  "source_dataset_fallback_count": 1,
+  "empty_dataset_message": "没有符合条件的失败样例，已创建空 JSONL 文件",
+  "skipped_execution_errors": 1,
+  "replayed_case_id": "failure-dataset-smoke-failed",
+  "provider_requests": 5,
+  "source_dataset_unchanged": true,
+  "source_evaluation_unchanged": true
+}

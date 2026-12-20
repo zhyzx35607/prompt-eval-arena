@@ -1,0 +1,1 @@
+uv run python -m compileall -q src/prompt_eval_arena src/prompt_arena

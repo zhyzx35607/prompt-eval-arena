@@ -1,0 +1,1 @@
+uv run --with playwright python scripts/smoke_prompt_comparison.py

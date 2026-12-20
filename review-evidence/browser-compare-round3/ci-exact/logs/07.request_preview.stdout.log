@@ -1,0 +1,27 @@
+真实 CLI preview 输出：
+{
+  "message": "以下为渲染后的请求消息预览；未调用模型，也未创建或保存评测记录。",
+  "source": {
+    "config": "/data/factory-tmp/auto-20261219-prompteval-current-browser-recovery/rendered-request-preview-smoke-94bogs5l/prompt-arena.yaml",
+    "template": "/data/factory-tmp/auto-20261219-prompteval-current-browser-recovery/rendered-request-preview-smoke-94bogs5l/templates/request-preview.md",
+    "cases": "/data/factory-tmp/auto-20261219-prompteval-current-browser-recovery/rendered-request-preview-smoke-94bogs5l/cases.jsonl"
+  },
+  "template_name": "Request Preview",
+  "case_id": "preview-case-cn",
+  "messages": [
+    {
+      "order": 1,
+      "role": "user",
+      "content": "请核对发票编号 请确认发票 INV-2026-18 的总额。\n\n客户备注：\n第一行：金额为 520 元。\n第二行：请保留换行并检查。\n\n请只回复“收到”。\n"
+    }
+  ]
+}
+角色顺序断言通过：1:user
+缺失变量验证通过：退出码=2；用法： prompt-eval-arena [-h]
+                         {serve,cases,dataset,evaluation,run,preview,regression-suite,baseline,value-map,run-conversation}
+                         ...
+prompt-eval-arena: 错误：题目 'preview-case-cn' 缺少提示词模板变量 'absent_field'
+预览副作用断言通过：本地 HTTP 请求数=0；评测记录数=1→1；记录文件快照未变。
+脱敏检查通过：成功与失败预览的 stdout/stderr 均未包含 API key sentinel。
+真实 run 对照通过：本地 HTTP 请求数=1；评测记录数=1→2。
+渲染请求预览烟测通过。

@@ -1,0 +1,13 @@
+{
+  "export": {
+    "exported_count": 2,
+    "empty_dataset": false,
+    "output": "/data/factory-tmp/auto-20261219-prompteval-current-browser-recovery/prompt-arena-eval-case-export-5euulfay/exports/cases.jsonl"
+  },
+  "empty_export": {
+    "exported_count": 0,
+    "empty_dataset": true,
+    "output": "/data/factory-tmp/auto-20261219-prompteval-current-browser-recovery/prompt-arena-eval-case-export-5euulfay/exports/empty.jsonl",
+    "message": "评测集为空，已创建空 JSONL 文件"
+  }
+}

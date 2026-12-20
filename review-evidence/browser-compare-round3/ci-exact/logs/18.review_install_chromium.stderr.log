@@ -1,0 +1,14 @@
+Using CPython 3.12.16
+Creating virtual environment at: /tmp/prompt-arena-ci-venv-round3-job3
+Installed 7 packages in 163ms
+error: No solution found when resolving `--with` dependencies
+  cause: Because playwright<=1.65.2 needs to be downloaded from a registry and only the following versions of playwright are available:
+             playwright<=1.65.2
+             playwright>=1.65.3
+         we can conclude that playwright<1.65.3 cannot be used. (1)
+
+         Because greenlet>=3.1.1 needs to be downloaded from a registry and playwright>=1.65.3 depends on greenlet>=3.1.1, we can conclude that playwright>=1.65.3 cannot be used.
+         And because we know from (1) that playwright<1.65.3 cannot be used, we can conclude that all versions of playwright cannot be used.
+         And because you require playwright, we can conclude that your requirements are unsatisfiable.
+
+hint: Packages were unavailable because the network was disabled. When the network is disabled, registry packages may only be read from the cache.

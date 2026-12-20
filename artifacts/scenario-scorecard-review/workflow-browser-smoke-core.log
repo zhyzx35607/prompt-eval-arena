@@ -1,0 +1,502 @@
+=== job: browser-smoke-core ===
+python=/bin/bash: line 10: python3.11: command not found
+started_utc=2026-12-20T19:47:52Z
+Installing dependencies...
+Hit:1 http://archive.ubuntu.com/ubuntu noble InRelease
+Hit:2 https://dl.google.com/linux/chrome-stable/deb stable InRelease
+Hit:3 http://archive.ubuntu.com/ubuntu noble-updates InRelease
+Hit:4 http://security.ubuntu.com/ubuntu noble-security InRelease
+Hit:5 http://archive.ubuntu.com/ubuntu noble-backports InRelease
+Hit:6 https://deb.nodesource.com/node_22.x nodistro InRelease
+Reading package lists...
+Reading package lists...
+Building dependency tree...
+Reading state information...
+libasound2t64 is already the newest version (1.2.11-1ubuntu0.6).
+libatk-bridge2.0-0t64 is already the newest version (2.52.0-1build1).
+libatk1.0-0t64 is already the newest version (2.52.0-1build1).
+libatspi2.0-0t64 is already the newest version (2.52.0-1build1).
+libcairo2 is already the newest version (1.18.0-3build1).
+libcups2t64 is already the newest version (2.4.7-1.2ubuntu7.17).
+libdbus-1-3 is already the newest version (1.14.10-4ubuntu4.2).
+libdrm2 is already the newest version (2.4.125-1ubuntu0.1~24.04.2).
+libgbm1 is already the newest version (25.2.8-0ubuntu0.24.04.5).
+libglib2.0-0t64 is already the newest version (2.80.0-6ubuntu3.10).
+libnspr4 is already the newest version (2:4.35-1.1build1).
+libnss3 is already the newest version (2:3.98-1ubuntu0.3).
+libpango-1.0-0 is already the newest version (1.52.1+ds-1ubuntu0.24.04.1).
+libx11-6 is already the newest version (2:1.8.7-1ubuntu0.1).
+libxcb1 is already the newest version (1.15-1ubuntu2).
+libxcomposite1 is already the newest version (1:0.4.5-1build3).
+libxdamage1 is already the newest version (1:1.1.6-1build1).
+libxext6 is already the newest version (2:1.3.4-1build2).
+libxfixes3 is already the newest version (1:6.0.0-2build1).
+libxkbcommon0 is already the newest version (1.6.0-1build1).
+libxrandr2 is already the newest version (2:1.5.2-2build1).
+xvfb is already the newest version (2:21.1.12-1ubuntu1.9).
+fonts-noto-color-emoji is already the newest version (2.047-0ubuntu0.24.04.1).
+fonts-unifont is already the newest version (1:15.1.01-1build1).
+libfontconfig1 is already the newest version (2.15.0-1.1ubuntu2).
+libfreetype6 is already the newest version (2.13.2+dfsg-1ubuntu0.2).
+xfonts-cyrillic is already the newest version (1:1.0.5+nmu1).
+xfonts-scalable is already the newest version (1:1.0.3-1.3).
+fonts-liberation is already the newest version (1:2.1.5-3).
+fonts-ipafont-gothic is already the newest version (00303-21ubuntu1).
+fonts-wqy-zenhei is already the newest version (0.9.45-8).
+fonts-tlwg-loma-otf is already the newest version (1:0.7.3-1).
+fonts-freefont-ttf is already the newest version (20211204+svn4273-2).
+The following packages were automatically installed and are no longer required:
+  gyp handlebars libcares2 libjs-async libjs-events libjs-inherits
+  libjs-is-typedarray libjs-prettify libjs-regenerate libjs-source-map
+  libjs-sprintf-js libjs-typedarray-to-buffer libre2-10 libssl-dev libuv1-dev
+  node-abbrev node-ampproject-remapping node-ansi-escapes node-ansi-regex
+  node-ansi-styles node-aproba node-are-we-there-yet node-argparse node-arrify
+  node-async node-async-each node-auto-bind
+  node-babel-plugin-add-module-exports node-babel7-runtime node-balanced-match
+  node-base64-js node-binary-extensions node-brace-expansion node-busboy
+  node-camelcase node-caniuse-lite node-chownr node-chrome-trace-event
+  node-ci-info node-cjs-module-lexer node-cli-boxes node-cli-cursor node-clone
+  node-clone-deep node-collection-visit node-color-convert node-color-name
+  node-colors node-commander node-commondir node-concat-stream
+  node-console-control-strings node-convert-source-map node-core-js
+  node-core-js-pure node-core-util-is node-data-uri-to-buffer
+  node-decompress-response node-deep-is node-defaults node-define-property
+  node-delegates node-depd node-diff node-electron-to-chromium node-encoding
+  node-end-of-stream node-err-code node-error-ex node-es-module-lexer
+  node-escape-string-regexp node-eslint-utils node-eslint-visitor-keys
+  node-esquery node-estraverse node-esutils node-events node-fancy-log
+  node-fast-deep-equal node-fast-levenshtein node-fetch node-find-up
+  node-flatted node-for-in node-for-own node-foreground-child
+  node-fs-readdir-recursive node-fs-write-stream-atomic node-fs.realpath
+  node-function-bind node-functional-red-black-tree node-get-caller-file
+  node-get-stream node-get-value node-glob node-globals node-got
+  node-graceful-fs node-growl node-has-flag node-has-unicode node-has-value
+  node-has-values node-hosted-git-info node-iconv-lite node-ieee754 node-iferr
+  node-imurmurhash node-indent-string node-inflight node-inherits node-ini
+  node-interpret node-ip node-ip-regex node-is-arrayish node-is-binary-path
+  node-is-buffer node-is-descriptor node-is-extendable node-is-extglob
+  node-is-path-cwd node-is-plain-obj node-is-plain-object node-is-stream
+  node-is-typedarray node-is-windows node-isarray node-isexe node-isobject
+  node-js-tokens node-jsesc node-json-buffer node-json-parse-better-errors
+  node-json-schema node-json-schema-traverse node-json-stable-stringify
+  node-jsonify node-jsonparse node-kind-of node-levn node-loader-runner
+  node-locate-path node-lodash-packages node-log-driver node-lowercase-keys
+  node-lru-cache node-map-visit node-memfs node-merge-stream
+  node-mimic-response node-minimatch node-minimist node-minipass
+  node-mixin-deep node-mute-stream node-n3 node-negotiator node-neo-async
+  node-npm-run-path node-object-inspect node-object-visit node-once
+  node-optimist node-optionator node-osenv node-p-cancelable node-p-limit
+  node-p-locate node-p-map node-pascalcase node-path-dirname node-path-exists
+  node-path-is-absolute node-path-is-inside node-path-type node-pify
+  node-pkg-dir node-postcss-value-parser node-prelude-ls
+  node-process-nextick-args node-promise-inflight node-promise-retry
+  node-promzard node-prr node-pump node-punycode node-quick-lru
+  node-randombytes node-read node-readable-stream node-rechoir node-regenerate
+  node-regenerate-unicode-properties node-regenerator-runtime
+  node-regenerator-transform node-regexpp node-regjsgen node-repeat-string
+  node-require-directory node-require-from-string node-resolve
+  node-resolve-cwd node-resolve-from node-restore-cursor node-resumer
+  node-retry node-run-queue node-safe-buffer node-sellside-emitter
+  node-serialize-javascript node-set-blocking node-set-immediate-shim
+  node-shebang-command node-shebang-regex node-shell-quote node-signal-exit
+  node-slash node-slice-ansi node-source-list-map node-source-map
+  node-source-map-support node-spdx-correct node-spdx-exceptions
+  node-spdx-expression-parse node-spdx-license-ids node-sprintf-js node-ssri
+  node-stack-utils node-string-decoder node-strip-bom node-strip-json-comments
+  node-supports-color node-tapable node-terser node-text-table node-through
+  node-time-stamp node-to-fast-properties node-tslib node-type-check
+  node-typedarray node-typedarray-to-buffer node-undici
+  node-unicode-canonical-property-names-ecmascript
+  node-unicode-match-property-value-ecmascript
+  node-unicode-property-aliases-ecmascript node-unique-filename
+  node-unset-value node-uri-js node-util-deprecate node-uuid node-v8flags
+  node-validate-npm-package-license node-wcwidth.js node-webpack-sources
+  node-wordwrap node-wrappy node-write-file-atomic node-xtend node-y18n
+  node-yallist node-yaml
+Use 'apt autoremove' to remove them.
+0 upgraded, 0 newly installed, 0 to remove and 128 not upgraded.
+{
+  "evaluation_ids": [
+    "1e2ab214-71ab-4379-b9c1-4bc05c8f353d",
+    "4ba2c117-1dee-43f7-983c-e08c954f2310"
+  ],
+  "no_shared_evaluation_ids": [
+    "cfe67038-ec1a-45ee-bcad-22f5ee1a4137",
+    "5a16de91-735a-428c-8619-484fb7544ad2"
+  ],
+  "source_evaluations_unchanged": true,
+  "provider_requests": 10,
+  "comparison_provider_requests": 0,
+  "comparison": {
+    "total_cases": 5,
+    "matched_cases": 3,
+    "shared_cases": 3,
+    "added_cases": 1,
+    "removed_cases": 1,
+    "improved_cases": 1,
+    "regressed_cases": 1,
+    "unchanged_cases": 1,
+    "pass_to_fail_cases": 1,
+    "fail_to_pass_cases": 1,
+    "still_passing_cases": 0,
+    "still_failing_cases": 1,
+    "incomparable_cases": 0,
+    "new_failures": 1,
+    "score_changes": 2,
+    "failure_category_changes": 2,
+    "answer_changes": 4,
+    "input_changes": 0,
+    "baseline_run_score": 75.0,
+    "candidate_run_score": 62.5,
+    "run_score_delta": -12.5,
+    "run_score_status": "available",
+    "run_score_message": "按两次运行各自的全部有效样本计算，已应用人工评分覆盖。",
+    "comparable_score_cases": 3,
+    "shared_baseline_average_score": 66.7,
+    "shared_candidate_average_score": 50.0,
+    "average_score_delta": -16.7,
+    "average_score_delta_status": "available",
+    "average_score_delta_message": "按 3 个同评分口径样本计算。"
+  },
+  "cli_comparison": {
+    "total_cases": 5,
+    "matched_cases": 3,
+    "shared_cases": 3,
+    "added_cases": 1,
+    "removed_cases": 1,
+    "improved_cases": 1,
+    "regressed_cases": 1,
+    "unchanged_cases": 1,
+    "pass_to_fail_cases": 1,
+    "fail_to_pass_cases": 1,
+    "still_passing_cases": 0,
+    "still_failing_cases": 1,
+    "incomparable_cases": 0,
+    "new_failures": 1,
+    "score_changes": 2,
+    "failure_category_changes": 2,
+    "answer_changes": 4,
+    "input_changes": 0,
+    "baseline_run_score": 75.0,
+    "candidate_run_score": 62.5,
+    "run_score_delta": -12.5,
+    "run_score_status": "available",
+    "run_score_message": "按两次运行各自的全部有效样本计算，已应用人工评分覆盖。",
+    "comparable_score_cases": 3,
+    "shared_baseline_average_score": 66.7,
+    "shared_candidate_average_score": 50.0,
+    "average_score_delta": -16.7,
+    "average_score_delta_status": "available",
+    "average_score_delta_message": "按 3 个同评分口径样本计算。"
+  },
+  "cli_json_csv_and_markdown": "已验证",
+  "cli_no_shared_json_csv_and_markdown": "已验证",
+  "saved_evaluation_scorecards": "API 与页面总分均已验证",
+  "homepage_evaluation_picker_and_comparison": "未运行",
+  "comparison_metrics": "已验证",
+  "shared_sample_improved_regressed_unchanged_scores_and_checks": "已验证",
+  "one_sided_sample_states": "已验证",
+  "no_shared_samples_status_and_notice": "已验证",
+  "browser_errors_or_http_5xx": []
+}
+样本回归对比 smoke 通过：脱敏本地合成数据、通过/失败转变、单侧与不可比样本、评分依据不同时标记不可比较、Markdown 报告、原运行只读及零 provider 调用均已核验。
+{
+  "result": "PASS",
+  "artifacts": "/data/factory-tmp/auto-20261220-arena-scenario-scorecard/case-level-run-comparison-smoke-s2sphhoo",
+  "backend": "本地合成演示后端（仅验证运行链路）",
+  "model_quality_validated": false,
+  "baseline_evaluation_id": "aec31850-044c-461d-9858-1325afc8ba60",
+  "candidate_evaluation_id": "f6519d16-b19b-4a79-8fb8-4c93736d5acf",
+  "download_endpoint": "/api/experiment-compare/export-new-regressions.jsonl",
+  "downloaded_case_ids": [
+    "invoice-number"
+  ],
+  "rerun_evaluation_id": "2c7e7252-3d7e-4369-b366-a157f4498216",
+  "rerun_case_passed": true,
+  "provider_requests": [
+    {
+      "variant": "baseline",
+      "case_id": "invoice-number"
+    },
+    {
+      "variant": "baseline",
+      "case_id": "total-due"
+    },
+    {
+      "variant": "baseline",
+      "case_id": "currency"
+    },
+    {
+      "variant": "candidate",
+      "case_id": "invoice-number"
+    },
+    {
+      "variant": "candidate",
+      "case_id": "total-due"
+    },
+    {
+      "variant": "candidate",
+      "case_id": "currency"
+    },
+    {
+      "variant": "rerun",
+      "case_id": "invoice-number"
+    }
+  ],
+  "browser_screenshot": "/data/factory-tmp/auto-20261220-arena-scenario-scorecard/case-level-run-comparison-smoke-s2sphhoo/browser-success.png",
+  "page_errors": [],
+  "console_errors": [],
+  "http_5xx": []
+}
+{
+  "入口": "首页版本对比",
+  "基线评测": "11111111-1111-4111-8111-111111111111",
+  "候选评测": "22222222-2222-4222-8222-222222222222",
+  "对比样本数": 4,
+  "退步筛选样本数": 2,
+  "退步样本": [
+    "invoice-number",
+    "baseline-only"
+  ],
+  "CSV 导出行数": 2
+}
+{
+  "fixture_ids": [
+    "6f1f08ba-4158-4d1d-9fbf-ea3e2a032101",
+    "6f1f08ba-4158-4d1d-9fbf-ea3e2a032102"
+  ],
+  "experiment_results_imported": 2,
+  "experiment_results_reloaded_after_restart": true,
+  "dataset_import": {
+    "dataset_id": "8aba7aaf-f9f9-40d4-b9e0-c2802381239b",
+    "imported_count": 6,
+    "reloaded_after_restart": true
+  },
+  "server_restarted_with_same_storage": true,
+  "comparison_counts": {
+    "total": 6,
+    "regressions": 2,
+    "improvements": 1,
+    "unchanged": 1,
+    "incomparable": 2
+  },
+  "regression_sort_order": [
+    "合成样本-退步-大",
+    "合成样本-退步-小"
+  ],
+  "baseline_only_sample_shown_as_missing": "仅基线存在",
+  "regression_navigation": "已验证上一条与下一条退步定位",
+  "filter_counts": {
+    "全部": 6,
+    "退步": 2,
+    "改进": 1,
+    "持平": 1,
+    "无法比较": 2
+  },
+  "markdown_regression_samples_only": [
+    "合成样本-退步-大",
+    "合成样本-退步-小"
+  ],
+  "model_request_sentinel": {
+    "request_count": 0,
+    "requests": [],
+    "zero_model_requests": true
+  },
+  "browser_page_errors": [],
+  "artifacts": {
+    "summary": ".prompt-arena/regression-review-smoke/summary.json",
+    "screenshot": ".prompt-arena/regression-review-smoke/regression-review.png",
+    "markdown_export": ".prompt-arena/regression-review-smoke/regressions.md",
+    "config": ".prompt-arena/regression-review-smoke/config.json",
+    "import_server_log": ".prompt-arena/regression-review-smoke/server-import.log",
+    "restart_server_log": ".prompt-arena/regression-review-smoke/server-restart.log",
+    "stored_evaluations": [
+      ".prompt-arena/regression-review-smoke/results/6f1f08ba-4158-4d1d-9fbf-ea3e2a032101.json",
+      ".prompt-arena/regression-review-smoke/results/6f1f08ba-4158-4d1d-9fbf-ea3e2a032102.json"
+    ]
+  }
+}
+Traceback (most recent call last):
+  File "/data/factory-workspaces/auto-20261220-arena-scenario-scorecard/scripts/smoke_experiment_compare.py", line 245, in main
+    expect(detail_page.locator("#results-section")).to_be_visible()
+  File "/tmp/scenario-scorecard-runner-py311/venv/lib/python3.11/site-packages/playwright/sync_api/_generated.py", line 15028, in to_be_visible
+    self._sync(
+  File "/tmp/scenario-scorecard-runner-py311/venv/lib/python3.11/site-packages/playwright/_impl/_sync_base.py", line 125, in _sync
+    return task.result()
+           ^^^^^^^^^^^^^
+  File "/tmp/scenario-scorecard-runner-py311/venv/lib/python3.11/site-packages/playwright/_impl/assertions.py", line 869, in to_be_visible
+    await self._expect_impl(
+  File "/tmp/scenario-scorecard-runner-py311/venv/lib/python3.11/site-packages/playwright/_impl/assertions.py", line 122, in _expect_impl
+    _record_soft_or_raise(
+  File "/tmp/scenario-scorecard-runner-py311/venv/lib/python3.11/site-packages/playwright/_impl/_assertions.py", line 50, in _record_soft_or_raise
+    raise error
+AssertionError: Locator expected to be visible
+Actual value: hidden 
+Call log:
+  - Expect "to_be_visible" locator("#results-section") with timeout 5000ms
+  - waiting for locator("#results-section")
+    - locator resolved to <section hidden="" id="results-section" class="results-section">…</section>
+    - unexpected value "hidden"
+
+Aria snapshot:
+- banner:
+  - link "Prompt Arena 首页":
+    - /url: /
+    - text: P prompt arena
+  - text: openai-compatible · offline-experiment-compare-smoke
+  - navigation "评测模式":
+    - button "提示词评测"
+    - button "措辞组合"
+    - button "多轮对话"
+  - link "导入数据集":
+    - /url: "#dataset-import"
+  - link "回答变化":
+    - /url: /answer-variation.html
+  - link "模型选型":
+    - /url: /model-value-map.html
+  - link "并排审阅":
+    - /url: /review-board.html
+  - link "逐样本 A/B":
+    - /url: /side-by-side-review
+  - link "评分校准":
+    - /url: /judge-calibration.html
+  - link "版本对比":
+    - /url: /regression-report.html
+  - link "实验对比":
+    - /url: /experiment-compare.html
+  - link "回归审查":
+    - /url: /regression-review.html
+  - link "答案盲评":
+    - /url: /blind-review
+  - link "盲评偏好":
+    - /url: /blind-preference
+  - link "失败复盘":
+    - /url: /failure-workbench.html
+  - link "预算筛选":
+    - /url: "#budget-picker"
+- main:
+  - paragraph: 提示词评测工作台
+  - heading "找到经得起检验的提示词" [level=1]
+  - paragraph: 使用真实模型回答运行自己的案例。比较评分，并逐条检查通过或未通过的回答。
+  - text: ↗
+  - strong: "6"
+  - text: 个案例已加载
+  - paragraph: CSV / JSONL 导入评测样本
+  - heading "从现有问答数据开始" [level=2]
+  - paragraph: 上传 CSV 或一行一个 JSON 对象的 JSONL 文件，映射样本标识、问题/输入和期望答案字段。确认后命名并保存为数据集，再载入现有工作台启动评测。
+  - region "选择 CSV / JSONL 和字段":
+    - text: "01"
+    - heading "选择 CSV / JSONL 和字段" [level=3]
+    - paragraph: 保留原始样本标识；CSV 还可映射标签，结果中可按输入核对回答与评分。
+    - text: CSV 或 JSONL 文件
+    - button "CSV 或 JSONL 文件"
+    - text: 样本标识（可选）
+    - combobox "样本标识（可选）" [disabled]:
+      - option "自动生成（按行号）" [selected]
+    - text: 输入字段
+    - combobox "输入字段" [disabled]:
+      - option "先选择文件" [selected]
+    - text: 期望答案字段
+    - combobox "期望答案字段" [disabled]:
+      - option "先选择文件" [selected]
+    - button "预览字段映射" [disabled]
+    - status: 选择 CSV 或 JSONL 文件后，可在此处映射字段。
+  - region "命名并保存数据集":
+    - text: "02"
+    - heading "命名并保存数据集" [level=3]
+    - paragraph: 保存过程不会调用模型。载入后，所有样本会在现有工作台中预选，可直接开始评测。
+    - text: 数据集名称
+    - textbox "数据集名称":
+      - /placeholder: 例如：客服常见问题回归集
+    - button "确认并保存数据集" [disabled]
+    - text: 请先预览字段映射。
+  - region "已导入的数据集":
+    - heading "已导入的数据集" [level=3]
+    - status: 正在载入数据集…
+    - paragraph: 暂无导入数据集。
+  - paragraph: 01 / 设置
+  - heading "选择案例和提示词" [level=2]
+  - text: openai-compatible / offline-experiment-compare-smoke 已保存评测
+  - combobox "已保存评测":
+    - option "选择已保存的评测…"
+    - option "22222222-2222-4222-8222-222222222222 · 2026/12/3 10:05:00 · 3 个案例" [selected]
+    - option "11111111-1111-4111-8111-111111111111 · 2026/12/3 10:00:00 · 3 个案例"
+  - button "打开"
+  - text: 基准运行
+  - combobox "比较的基准运行":
+    - option "选择运行…"
+    - option "22222222-2222-4222-8222-222222222222 · 2026/12/3 10:05:00 · 3 个案例"
+    - option "11111111-1111-4111-8111-111111111111 · 2026/12/3 10:00:00 · 3 个案例" [selected]
+  - text: 候选运行
+  - combobox "比较的候选运行":
+    - option "选择运行…"
+    - option "22222222-2222-4222-8222-222222222222 · 2026/12/3 10:05:00 · 3 个案例" [selected]
+    - option "11111111-1111-4111-8111-111111111111 · 2026/12/3 10:00:00 · 3 个案例"
+  - button "比较所选运行"
+  - text: 评测案例
+  - button "＋ 新建案例"
+  - button "取消当前选择"
+  - text: 按标签筛选
+  - checkbox "date-variation"
+  - text: date-variation
+  - checkbox "international-currency"
+  - text: international-currency
+  - checkbox "invoice"
+  - text: invoice
+  - checkbox "missing-due-date"
+  - text: missing-due-date
+  - 'checkbox "invoice-2041 Northstar Office Supply INVOICE Invoice #: INV-2041 Issued: November 4, 2026 invoice date-variation" [checked]'
+  - strong: invoice-2041
+  - text: "Northstar Office Supply INVOICE Invoice #: INV-2041 Issued: November 4, 2026 invoice date-variation"
+  - button "编辑"
+  - 'checkbox "invoice-7780 Cedar & Finch Design Tax invoice 7780-A Date: 2026-10-17 Due: 2026-11-16 Bal invoice date-variation" [checked]'
+  - strong: invoice-7780
+  - text: "Cedar & Finch Design Tax invoice 7780-A Date: 2026-10-17 Due: 2026-11-16 Bal invoice date-variation"
+  - button "编辑"
+  - checkbox "invoice-99015 HARBOR LABS LLC Invoice No. 99015 Invoice date 2026/09/02 Due date 2026/10/0 invoice date-variation" [checked]
+  - strong: invoice-99015
+  - text: HARBOR LABS LLC Invoice No. 99015 Invoice date 2026/09/02 Due date 2026/10/0 invoice date-variation
+  - button "编辑"
+  - 'checkbox "invoice-51b From: Little Mountain Coffee Roasters INVOICE 51B Date issued: 1 August 2026 invoice date-variation" [checked]'
+  - strong: invoice-51b
+  - text: "From: Little Mountain Coffee Roasters INVOICE 51B Date issued: 1 August 2026 invoice date-variation"
+  - button "编辑"
+  - 'checkbox "invoice-4307 Alpine Field Services Statement / invoice: AFS-4307 Invoice date: 2026-07-29 invoice international-currency" [checked]'
+  - strong: invoice-4307
+  - text: "Alpine Field Services Statement / invoice: AFS-4307 Invoice date: 2026-07-29 invoice international-currency"
+  - button "编辑"
+  - 'checkbox "invoice-603 Bright Path Learning, Inc. Invoice #603 Created 2026-06-05 Total: $89.95 Lin invoice missing-due-date" [checked]'
+  - strong: invoice-603
+  - text: "Bright Path Learning, Inc. Invoice #603 Created 2026-06-05 Total: $89.95 Lin invoice missing-due-date"
+  - button "编辑"
+  - paragraph: 已选 6 个 · 当前显示 6 / 共 6 个案例
+  - text: 提示词版本
+  - button "＋ 添加版本"
+  - paragraph: 图片题支持以下视觉模型：gpt-4-turbo、gpt-4-vision-preview、gpt-4.1、gpt-4.1-mini、gpt-4.1-nano、gpt-4o、gpt-4o-mini、gpt-5、gpt-5-mini、gpt-5-nano、gpt-5.6-luna、gpt-5.6-sol、gpt-5.6-terra、gpt-6-astra、gpt-6-luna、gpt-6-sol、gpt-6.1-sol、gpt-6.1-terra、gpt-6.2-astra、gpt-6.2-sol、llama3.2-vision、llava、minicpm-v、moondream、phi-3.5-vision、qwen2-vl、qwen2.5-vl、qwen3-vl。可在各提示词版本中指定模型。
+  - text: 所有提示词版本都会使用相同的已选案例进行评测。
+  - button "▶ 开始对比评测"
+  - paragraph: 已保存结果 / 预算评估
+  - heading "找到符合目标的最低成本配置" [level=2]
+  - paragraph: 比较已保存评测中的案例评分、令牌用量和延迟。
+  - text: 最低案例通过率 (0–1)
+  - spinbutton "最低案例通过率 (0–1)": "0.8"
+  - text: 最高费用 （每 1,000 次请求的美元费用）
+  - spinbutton "最高费用 （每 1,000 次请求的美元费用）"
+  - text: 输入价格 （每百万个令牌的美元价格）
+  - spinbutton "输入价格 （每百万个令牌的美元价格）"
+  - text: 输出价格 （每百万个令牌的美元价格）
+  - spinbutton "输出价格 （每百万个令牌的美元价格）"
+  - text: 包含带有任一所选标签的案例 正在加载案例标签… 已保存的评测 选择一个或多个评测进行比较。 正在加载已保存的评测… 输入费用上限可按预算筛选；留空则比较费用但不筛选。预估值根据所选案例的平均实测用量计算，并按 1,000 次请求折算。未知的用量或价格会继续标记为未知。
+  - button "比较配置"
+  - text: ◉
+  - strong: 评测结果将在此显示
+  - text: 运行提示词对比或对话场景评测，即可检查模型的真实回答。 Prompt Arena 评测使用您配置的服务提供方和案例。
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/data/factory-workspaces/auto-20261220-arena-scenario-scorecard/scripts/smoke_experiment_compare.py", line 303, in <module>
+    main()
+  File "/data/factory-workspaces/auto-20261220-arena-scenario-scorecard/scripts/smoke_experiment_compare.py", line 253, in main
+    raise AssertionError(f"原始评测详情未能打开：{detail_state}") from error
+AssertionError: 原始评测详情未能打开：{'url': 'http://127.0.0.1:52905/#evaluation=22222222-2222-4222-8222-222222222222&variant_name=Release+candidate&case_id=invoice-number', 'setup_error': '', 'page_errors': []}

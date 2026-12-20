@@ -1,0 +1,2 @@
+Offline scenario scorecard fixture
+{{input.text}}

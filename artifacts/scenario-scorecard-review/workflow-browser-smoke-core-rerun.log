@@ -1,0 +1,674 @@
+Installing dependencies...
+Hit:1 https://dl.google.com/linux/chrome-stable/deb stable InRelease
+Hit:2 http://archive.ubuntu.com/ubuntu noble InRelease
+Hit:3 http://security.ubuntu.com/ubuntu noble-security InRelease
+Hit:4 http://archive.ubuntu.com/ubuntu noble-updates InRelease
+Hit:5 http://archive.ubuntu.com/ubuntu noble-backports InRelease
+Hit:6 https://deb.nodesource.com/node_22.x nodistro InRelease
+Reading package lists...
+Reading package lists...
+Building dependency tree...
+Reading state information...
+libasound2t64 is already the newest version (1.2.11-1ubuntu0.6).
+libatk-bridge2.0-0t64 is already the newest version (2.52.0-1build1).
+libatk1.0-0t64 is already the newest version (2.52.0-1build1).
+libatspi2.0-0t64 is already the newest version (2.52.0-1build1).
+libcairo2 is already the newest version (1.18.0-3build1).
+libcups2t64 is already the newest version (2.4.7-1.2ubuntu7.17).
+libdbus-1-3 is already the newest version (1.14.10-4ubuntu4.2).
+libdrm2 is already the newest version (2.4.125-1ubuntu0.1~24.04.2).
+libgbm1 is already the newest version (25.2.8-0ubuntu0.24.04.5).
+libglib2.0-0t64 is already the newest version (2.80.0-6ubuntu3.10).
+libnspr4 is already the newest version (2:4.35-1.1build1).
+libnss3 is already the newest version (2:3.98-1ubuntu0.3).
+libpango-1.0-0 is already the newest version (1.52.1+ds-1ubuntu0.24.04.1).
+libx11-6 is already the newest version (2:1.8.7-1ubuntu0.1).
+libxcb1 is already the newest version (1.15-1ubuntu2).
+libxcomposite1 is already the newest version (1:0.4.5-1build3).
+libxdamage1 is already the newest version (1:1.1.6-1build1).
+libxext6 is already the newest version (2:1.3.4-1build2).
+libxfixes3 is already the newest version (1:6.0.0-2build1).
+libxkbcommon0 is already the newest version (1.6.0-1build1).
+libxrandr2 is already the newest version (2:1.5.2-2build1).
+xvfb is already the newest version (2:21.1.12-1ubuntu1.9).
+fonts-noto-color-emoji is already the newest version (2.047-0ubuntu0.24.04.1).
+fonts-unifont is already the newest version (1:15.1.01-1build1).
+libfontconfig1 is already the newest version (2.15.0-1.1ubuntu2).
+libfreetype6 is already the newest version (2.13.2+dfsg-1ubuntu0.2).
+xfonts-cyrillic is already the newest version (1:1.0.5+nmu1).
+xfonts-scalable is already the newest version (1:1.0.3-1.3).
+fonts-liberation is already the newest version (1:2.1.5-3).
+fonts-ipafont-gothic is already the newest version (00303-21ubuntu1).
+fonts-wqy-zenhei is already the newest version (0.9.45-8).
+fonts-tlwg-loma-otf is already the newest version (1:0.7.3-1).
+fonts-freefont-ttf is already the newest version (20211204+svn4273-2).
+The following packages were automatically installed and are no longer required:
+  gyp handlebars libcares2 libjs-async libjs-events libjs-inherits
+  libjs-is-typedarray libjs-prettify libjs-regenerate libjs-source-map
+  libjs-sprintf-js libjs-typedarray-to-buffer libre2-10 libssl-dev libuv1-dev
+  node-abbrev node-ampproject-remapping node-ansi-escapes node-ansi-regex
+  node-ansi-styles node-aproba node-are-we-there-yet node-argparse node-arrify
+  node-async node-async-each node-auto-bind
+  node-babel-plugin-add-module-exports node-babel7-runtime node-balanced-match
+  node-base64-js node-binary-extensions node-brace-expansion node-busboy
+  node-camelcase node-caniuse-lite node-chownr node-chrome-trace-event
+  node-ci-info node-cjs-module-lexer node-cli-boxes node-cli-cursor node-clone
+  node-clone-deep node-collection-visit node-color-convert node-color-name
+  node-colors node-commander node-commondir node-concat-stream
+  node-console-control-strings node-convert-source-map node-core-js
+  node-core-js-pure node-core-util-is node-data-uri-to-buffer
+  node-decompress-response node-deep-is node-defaults node-define-property
+  node-delegates node-depd node-diff node-electron-to-chromium node-encoding
+  node-end-of-stream node-err-code node-error-ex node-es-module-lexer
+  node-escape-string-regexp node-eslint-utils node-eslint-visitor-keys
+  node-esquery node-estraverse node-esutils node-events node-fancy-log
+  node-fast-deep-equal node-fast-levenshtein node-fetch node-find-up
+  node-flatted node-for-in node-for-own node-foreground-child
+  node-fs-readdir-recursive node-fs-write-stream-atomic node-fs.realpath
+  node-function-bind node-functional-red-black-tree node-get-caller-file
+  node-get-stream node-get-value node-glob node-globals node-got
+  node-graceful-fs node-growl node-has-flag node-has-unicode node-has-value
+  node-has-values node-hosted-git-info node-iconv-lite node-ieee754 node-iferr
+  node-imurmurhash node-indent-string node-inflight node-inherits node-ini
+  node-interpret node-ip node-ip-regex node-is-arrayish node-is-binary-path
+  node-is-buffer node-is-descriptor node-is-extendable node-is-extglob
+  node-is-path-cwd node-is-plain-obj node-is-plain-object node-is-stream
+  node-is-typedarray node-is-windows node-isarray node-isexe node-isobject
+  node-js-tokens node-jsesc node-json-buffer node-json-parse-better-errors
+  node-json-schema node-json-schema-traverse node-json-stable-stringify
+  node-jsonify node-jsonparse node-kind-of node-levn node-loader-runner
+  node-locate-path node-lodash-packages node-log-driver node-lowercase-keys
+  node-lru-cache node-map-visit node-memfs node-merge-stream
+  node-mimic-response node-minimatch node-minimist node-minipass
+  node-mixin-deep node-mute-stream node-n3 node-negotiator node-neo-async
+  node-npm-run-path node-object-inspect node-object-visit node-once
+  node-optimist node-optionator node-osenv node-p-cancelable node-p-limit
+  node-p-locate node-p-map node-pascalcase node-path-dirname node-path-exists
+  node-path-is-absolute node-path-is-inside node-path-type node-pify
+  node-pkg-dir node-postcss-value-parser node-prelude-ls
+  node-process-nextick-args node-promise-inflight node-promise-retry
+  node-promzard node-prr node-pump node-punycode node-quick-lru
+  node-randombytes node-read node-readable-stream node-rechoir node-regenerate
+  node-regenerate-unicode-properties node-regenerator-runtime
+  node-regenerator-transform node-regexpp node-regjsgen node-repeat-string
+  node-require-directory node-require-from-string node-resolve
+  node-resolve-cwd node-resolve-from node-restore-cursor node-resumer
+  node-retry node-run-queue node-safe-buffer node-sellside-emitter
+  node-serialize-javascript node-set-blocking node-set-immediate-shim
+  node-shebang-command node-shebang-regex node-shell-quote node-signal-exit
+  node-slash node-slice-ansi node-source-list-map node-source-map
+  node-source-map-support node-spdx-correct node-spdx-exceptions
+  node-spdx-expression-parse node-spdx-license-ids node-sprintf-js node-ssri
+  node-stack-utils node-string-decoder node-strip-bom node-strip-json-comments
+  node-supports-color node-tapable node-terser node-text-table node-through
+  node-time-stamp node-to-fast-properties node-tslib node-type-check
+  node-typedarray node-typedarray-to-buffer node-undici
+  node-unicode-canonical-property-names-ecmascript
+  node-unicode-match-property-value-ecmascript
+  node-unicode-property-aliases-ecmascript node-unique-filename
+  node-unset-value node-uri-js node-util-deprecate node-uuid node-v8flags
+  node-validate-npm-package-license node-wcwidth.js node-webpack-sources
+  node-wordwrap node-wrappy node-write-file-atomic node-xtend node-y18n
+  node-yallist node-yaml
+Use 'apt autoremove' to remove them.
+0 upgraded, 0 newly installed, 0 to remove and 128 not upgraded.
+{
+  "evaluation_ids": [
+    "150c7b89-111c-4fdb-8503-02d86a0c8897",
+    "be953410-7fba-4b33-9961-4010176f98f6"
+  ],
+  "no_shared_evaluation_ids": [
+    "17441398-9a0e-4424-81da-ad9af6e7dbec",
+    "5e540052-6752-4b01-8d94-556e1cdec524"
+  ],
+  "source_evaluations_unchanged": true,
+  "provider_requests": 10,
+  "comparison_provider_requests": 0,
+  "comparison": {
+    "total_cases": 5,
+    "matched_cases": 3,
+    "shared_cases": 3,
+    "added_cases": 1,
+    "removed_cases": 1,
+    "improved_cases": 1,
+    "regressed_cases": 1,
+    "unchanged_cases": 1,
+    "pass_to_fail_cases": 1,
+    "fail_to_pass_cases": 1,
+    "still_passing_cases": 0,
+    "still_failing_cases": 1,
+    "incomparable_cases": 0,
+    "new_failures": 1,
+    "score_changes": 2,
+    "failure_category_changes": 2,
+    "answer_changes": 4,
+    "input_changes": 0,
+    "baseline_run_score": 75.0,
+    "candidate_run_score": 62.5,
+    "run_score_delta": -12.5,
+    "run_score_status": "available",
+    "run_score_message": "按两次运行各自的全部有效样本计算，已应用人工评分覆盖。",
+    "comparable_score_cases": 3,
+    "shared_baseline_average_score": 66.7,
+    "shared_candidate_average_score": 50.0,
+    "average_score_delta": -16.7,
+    "average_score_delta_status": "available",
+    "average_score_delta_message": "按 3 个同评分口径样本计算。"
+  },
+  "cli_comparison": {
+    "total_cases": 5,
+    "matched_cases": 3,
+    "shared_cases": 3,
+    "added_cases": 1,
+    "removed_cases": 1,
+    "improved_cases": 1,
+    "regressed_cases": 1,
+    "unchanged_cases": 1,
+    "pass_to_fail_cases": 1,
+    "fail_to_pass_cases": 1,
+    "still_passing_cases": 0,
+    "still_failing_cases": 1,
+    "incomparable_cases": 0,
+    "new_failures": 1,
+    "score_changes": 2,
+    "failure_category_changes": 2,
+    "answer_changes": 4,
+    "input_changes": 0,
+    "baseline_run_score": 75.0,
+    "candidate_run_score": 62.5,
+    "run_score_delta": -12.5,
+    "run_score_status": "available",
+    "run_score_message": "按两次运行各自的全部有效样本计算，已应用人工评分覆盖。",
+    "comparable_score_cases": 3,
+    "shared_baseline_average_score": 66.7,
+    "shared_candidate_average_score": 50.0,
+    "average_score_delta": -16.7,
+    "average_score_delta_status": "available",
+    "average_score_delta_message": "按 3 个同评分口径样本计算。"
+  },
+  "cli_json_csv_and_markdown": "已验证",
+  "cli_no_shared_json_csv_and_markdown": "已验证",
+  "saved_evaluation_scorecards": "API 与页面总分均已验证",
+  "homepage_evaluation_picker_and_comparison": "未运行",
+  "comparison_metrics": "已验证",
+  "shared_sample_improved_regressed_unchanged_scores_and_checks": "已验证",
+  "one_sided_sample_states": "已验证",
+  "no_shared_samples_status_and_notice": "已验证",
+  "browser_errors_or_http_5xx": []
+}
+样本回归对比 smoke 通过：脱敏本地合成数据、通过/失败转变、单侧与不可比样本、评分依据不同时标记不可比较、Markdown 报告、原运行只读及零 provider 调用均已核验。
+{
+  "result": "PASS",
+  "artifacts": "/data/factory-tmp/auto-20261220-arena-scenario-scorecard/case-level-run-comparison-smoke-9_ys42h3",
+  "backend": "本地合成演示后端（仅验证运行链路）",
+  "model_quality_validated": false,
+  "baseline_evaluation_id": "84e4bb36-20f5-4349-abb8-cdd32c01b4e4",
+  "candidate_evaluation_id": "823f8fa7-5147-4627-8233-ce8e9179ae1c",
+  "download_endpoint": "/api/experiment-compare/export-new-regressions.jsonl",
+  "downloaded_case_ids": [
+    "invoice-number"
+  ],
+  "rerun_evaluation_id": "c0588a66-292e-4029-bdf0-b935be57ed6e",
+  "rerun_case_passed": true,
+  "provider_requests": [
+    {
+      "variant": "baseline",
+      "case_id": "invoice-number"
+    },
+    {
+      "variant": "baseline",
+      "case_id": "total-due"
+    },
+    {
+      "variant": "baseline",
+      "case_id": "currency"
+    },
+    {
+      "variant": "candidate",
+      "case_id": "invoice-number"
+    },
+    {
+      "variant": "candidate",
+      "case_id": "total-due"
+    },
+    {
+      "variant": "candidate",
+      "case_id": "currency"
+    },
+    {
+      "variant": "rerun",
+      "case_id": "invoice-number"
+    }
+  ],
+  "browser_screenshot": "/data/factory-tmp/auto-20261220-arena-scenario-scorecard/case-level-run-comparison-smoke-9_ys42h3/browser-success.png",
+  "page_errors": [],
+  "console_errors": [],
+  "http_5xx": []
+}
+{
+  "入口": "首页版本对比",
+  "基线评测": "11111111-1111-4111-8111-111111111111",
+  "候选评测": "22222222-2222-4222-8222-222222222222",
+  "对比样本数": 4,
+  "退步筛选样本数": 2,
+  "退步样本": [
+    "invoice-number",
+    "baseline-only"
+  ],
+  "CSV 导出行数": 2
+}
+{
+  "fixture_ids": [
+    "6f1f08ba-4158-4d1d-9fbf-ea3e2a032101",
+    "6f1f08ba-4158-4d1d-9fbf-ea3e2a032102"
+  ],
+  "experiment_results_imported": 2,
+  "experiment_results_reloaded_after_restart": true,
+  "dataset_import": {
+    "dataset_id": "3f4da9a3-1ca6-4d92-a5b6-8b10f8707bae",
+    "imported_count": 6,
+    "reloaded_after_restart": true
+  },
+  "server_restarted_with_same_storage": true,
+  "comparison_counts": {
+    "total": 6,
+    "regressions": 2,
+    "improvements": 1,
+    "unchanged": 1,
+    "incomparable": 2
+  },
+  "regression_sort_order": [
+    "合成样本-退步-大",
+    "合成样本-退步-小"
+  ],
+  "baseline_only_sample_shown_as_missing": "仅基线存在",
+  "regression_navigation": "已验证上一条与下一条退步定位",
+  "filter_counts": {
+    "全部": 6,
+    "退步": 2,
+    "改进": 1,
+    "持平": 1,
+    "无法比较": 2
+  },
+  "markdown_regression_samples_only": [
+    "合成样本-退步-大",
+    "合成样本-退步-小"
+  ],
+  "model_request_sentinel": {
+    "request_count": 0,
+    "requests": [],
+    "zero_model_requests": true
+  },
+  "browser_page_errors": [],
+  "artifacts": {
+    "summary": ".prompt-arena/regression-review-smoke/summary.json",
+    "screenshot": ".prompt-arena/regression-review-smoke/regression-review.png",
+    "markdown_export": ".prompt-arena/regression-review-smoke/regressions.md",
+    "config": ".prompt-arena/regression-review-smoke/config.json",
+    "import_server_log": ".prompt-arena/regression-review-smoke/server-import.log",
+    "restart_server_log": ".prompt-arena/regression-review-smoke/server-restart.log",
+    "stored_evaluations": [
+      ".prompt-arena/regression-review-smoke/results/6f1f08ba-4158-4d1d-9fbf-ea3e2a032101.json",
+      ".prompt-arena/regression-review-smoke/results/6f1f08ba-4158-4d1d-9fbf-ea3e2a032102.json"
+    ]
+  }
+}
+{
+  "已保存评测来源": [
+    "examples/regression_baselines/base.json",
+    "examples/regression_baselines/candidate.json"
+  ],
+  "来源 SHA256": [
+    "7c2d645f7705b62f6364150a72edd2515c125e5a1192e1d4aea766248a087973",
+    "c9d0be72527018d9dd80be11bed37670a3b559a1ec73fe8e1af5d3cf93c1b6eb"
+  ],
+  "提示词版本": [
+    "Release baseline",
+    "Release candidate"
+  ],
+  "网页导入次数": 2,
+  "对齐样本数": 3,
+  "逐条样本数": 3,
+  "回答差异高亮": "已验证",
+  "评分变化": "已验证",
+  "变化筛选与 CSV 行数": {
+    "all": 3,
+    "score": 2,
+    "failure_category": 2,
+    "answer": 2
+  },
+  "实际对比摘要": {
+    "total_cases": 3,
+    "matched_cases": 3,
+    "shared_cases": 3,
+    "added_cases": 0,
+    "removed_cases": 0,
+    "improved_cases": 1,
+    "regressed_cases": 1,
+    "unchanged_cases": 1,
+    "pass_to_fail_cases": 1,
+    "fail_to_pass_cases": 1,
+    "still_passing_cases": 1,
+    "still_failing_cases": 0,
+    "incomparable_cases": 0,
+    "new_failures": 1,
+    "score_changes": 2,
+    "failure_category_changes": 2,
+    "answer_changes": 2,
+    "input_changes": 0,
+    "baseline_run_score": 66.7,
+    "candidate_run_score": 66.7,
+    "run_score_delta": 0.0,
+    "run_score_status": "available",
+    "run_score_message": "按两次运行各自的全部有效样本计算，已应用人工评分覆盖。",
+    "comparable_score_cases": 3,
+    "shared_baseline_average_score": 66.7,
+    "shared_candidate_average_score": 66.7,
+    "average_score_delta": 0.0,
+    "average_score_delta_status": "available",
+    "average_score_delta_message": "按 3 个同评分口径样本计算。"
+  },
+  "原始样本详情跳转": "已验证",
+  "原评分卡与报告": "已打开",
+  "得分卡维度切换、人工改判、跨窗口更新及返回": "已验证",
+  "浏览器脚本错误": []
+}
+{
+  "evaluation_ids": [
+    "5bf6ebdb-35b6-45b9-8b21-c022ec16a319",
+    "ad6b6c2e-3441-49de-b1a6-ed4928a3e58e"
+  ],
+  "no_shared_evaluation_ids": [
+    "7dd1150a-05b6-4943-b6dd-a26dc0e672d9",
+    "6202a396-fdd0-47b3-a2e9-f493c555fb12"
+  ],
+  "source_evaluations_unchanged": true,
+  "provider_requests": 10,
+  "comparison_provider_requests": 0,
+  "comparison": {
+    "total_cases": 5,
+    "matched_cases": 3,
+    "shared_cases": 3,
+    "added_cases": 1,
+    "removed_cases": 1,
+    "improved_cases": 1,
+    "regressed_cases": 1,
+    "unchanged_cases": 1,
+    "pass_to_fail_cases": 1,
+    "fail_to_pass_cases": 1,
+    "still_passing_cases": 0,
+    "still_failing_cases": 1,
+    "incomparable_cases": 0,
+    "new_failures": 1,
+    "score_changes": 2,
+    "failure_category_changes": 2,
+    "answer_changes": 4,
+    "input_changes": 0,
+    "baseline_run_score": 75.0,
+    "candidate_run_score": 62.5,
+    "run_score_delta": -12.5,
+    "run_score_status": "available",
+    "run_score_message": "按两次运行各自的全部有效样本计算，已应用人工评分覆盖。",
+    "comparable_score_cases": 3,
+    "shared_baseline_average_score": 66.7,
+    "shared_candidate_average_score": 50.0,
+    "average_score_delta": -16.7,
+    "average_score_delta_status": "available",
+    "average_score_delta_message": "按 3 个同评分口径样本计算。"
+  },
+  "cli_comparison": {
+    "total_cases": 5,
+    "matched_cases": 3,
+    "shared_cases": 3,
+    "added_cases": 1,
+    "removed_cases": 1,
+    "improved_cases": 1,
+    "regressed_cases": 1,
+    "unchanged_cases": 1,
+    "pass_to_fail_cases": 1,
+    "fail_to_pass_cases": 1,
+    "still_passing_cases": 0,
+    "still_failing_cases": 1,
+    "incomparable_cases": 0,
+    "new_failures": 1,
+    "score_changes": 2,
+    "failure_category_changes": 2,
+    "answer_changes": 4,
+    "input_changes": 0,
+    "baseline_run_score": 75.0,
+    "candidate_run_score": 62.5,
+    "run_score_delta": -12.5,
+    "run_score_status": "available",
+    "run_score_message": "按两次运行各自的全部有效样本计算，已应用人工评分覆盖。",
+    "comparable_score_cases": 3,
+    "shared_baseline_average_score": 66.7,
+    "shared_candidate_average_score": 50.0,
+    "average_score_delta": -16.7,
+    "average_score_delta_status": "available",
+    "average_score_delta_message": "按 3 个同评分口径样本计算。"
+  },
+  "cli_json_csv_and_markdown": "已验证",
+  "cli_no_shared_json_csv_and_markdown": "已验证",
+  "saved_evaluation_scorecards": "API 与页面总分均已验证",
+  "homepage_evaluation_picker_and_comparison": "已验证",
+  "comparison_metrics": "已验证",
+  "shared_sample_improved_regressed_unchanged_scores_and_checks": "已验证",
+  "one_sided_sample_states": "已验证",
+  "no_shared_samples_status_and_notice": "已验证",
+  "browser_errors_or_http_5xx": []
+}
+{
+  "evaluation_ids": [
+    "d19275cb-19a2-451c-adb2-8a46e20d6a43",
+    "14b65774-80c9-4b9e-b568-e18734e5c847"
+  ],
+  "no_shared_evaluation_ids": [
+    "4ee5a185-f206-48fd-853e-855d092bf7cd",
+    "c494d3c8-5b22-4e28-bc6f-359e1f9036aa"
+  ],
+  "source_evaluations_unchanged": true,
+  "provider_requests": 10,
+  "comparison_provider_requests": 0,
+  "comparison": {
+    "total_cases": 5,
+    "matched_cases": 3,
+    "shared_cases": 3,
+    "added_cases": 1,
+    "removed_cases": 1,
+    "improved_cases": 1,
+    "regressed_cases": 1,
+    "unchanged_cases": 1,
+    "pass_to_fail_cases": 1,
+    "fail_to_pass_cases": 1,
+    "still_passing_cases": 0,
+    "still_failing_cases": 1,
+    "incomparable_cases": 0,
+    "new_failures": 1,
+    "score_changes": 2,
+    "failure_category_changes": 2,
+    "answer_changes": 4,
+    "input_changes": 0,
+    "baseline_run_score": 75.0,
+    "candidate_run_score": 62.5,
+    "run_score_delta": -12.5,
+    "run_score_status": "available",
+    "run_score_message": "按两次运行各自的全部有效样本计算，已应用人工评分覆盖。",
+    "comparable_score_cases": 3,
+    "shared_baseline_average_score": 66.7,
+    "shared_candidate_average_score": 50.0,
+    "average_score_delta": -16.7,
+    "average_score_delta_status": "available",
+    "average_score_delta_message": "按 3 个同评分口径样本计算。"
+  },
+  "cli_comparison": {
+    "total_cases": 5,
+    "matched_cases": 3,
+    "shared_cases": 3,
+    "added_cases": 1,
+    "removed_cases": 1,
+    "improved_cases": 1,
+    "regressed_cases": 1,
+    "unchanged_cases": 1,
+    "pass_to_fail_cases": 1,
+    "fail_to_pass_cases": 1,
+    "still_passing_cases": 0,
+    "still_failing_cases": 1,
+    "incomparable_cases": 0,
+    "new_failures": 1,
+    "score_changes": 2,
+    "failure_category_changes": 2,
+    "answer_changes": 4,
+    "input_changes": 0,
+    "baseline_run_score": 75.0,
+    "candidate_run_score": 62.5,
+    "run_score_delta": -12.5,
+    "run_score_status": "available",
+    "run_score_message": "按两次运行各自的全部有效样本计算，已应用人工评分覆盖。",
+    "comparable_score_cases": 3,
+    "shared_baseline_average_score": 66.7,
+    "shared_candidate_average_score": 50.0,
+    "average_score_delta": -16.7,
+    "average_score_delta_status": "available",
+    "average_score_delta_message": "按 3 个同评分口径样本计算。"
+  },
+  "cli_json_csv_and_markdown": "已验证",
+  "cli_no_shared_json_csv_and_markdown": "已验证",
+  "saved_evaluation_scorecards": "API 与页面总分均已验证",
+  "homepage_evaluation_picker_and_comparison": "已验证",
+  "comparison_metrics": "已验证",
+  "shared_sample_improved_regressed_unchanged_scores_and_checks": "已验证",
+  "one_sided_sample_states": "已验证",
+  "no_shared_samples_status_and_notice": "已验证",
+  "browser_errors_or_http_5xx": []
+}
+Artifacts: /data/factory-tmp/auto-20261220-arena-scenario-scorecard/scenario-scorecard-smoke
+{
+  "evaluation_id": "cd402234-9218-4ccd-9ba1-00859ed640c9",
+  "selected_case_ids": [
+    "scorecard-pass",
+    "scorecard-expression-failure",
+    "scorecard-fact-failure-one",
+    "scorecard-fact-execution-error",
+    "scorecard-execution-error"
+  ],
+  "overall": {
+    "score": 20.0,
+    "score_rate": 0.2,
+    "pass_rate": 0.2,
+    "sample_count": 5,
+    "passed_samples": 1,
+    "failed_samples": 4,
+    "judging_failure_samples": 2,
+    "execution_error_samples": 2,
+    "reviewed_samples": 0
+  },
+  "dimensions": {
+    "中文表达": {
+      "sample_count": 2,
+      "passed_samples": 1,
+      "failed_samples": 1,
+      "pass_rate": 0.5,
+      "judging_failure_samples": 1,
+      "execution_error_samples": 0
+    },
+    "事实准确": {
+      "sample_count": 3,
+      "passed_samples": 1,
+      "failed_samples": 2,
+      "pass_rate": 0.3333,
+      "judging_failure_samples": 1,
+      "execution_error_samples": 1
+    },
+    "未分类": {
+      "sample_count": 1,
+      "passed_samples": 0,
+      "failed_samples": 1,
+      "pass_rate": 0.0,
+      "judging_failure_samples": 0,
+      "execution_error_samples": 1
+    }
+  },
+  "browser": "passed",
+  "provider_model_requests_during_evaluation": 5,
+  "provider_model_requests_during_view_and_export": 0,
+  "evaluation_record_unchanged": {
+    "after_scorecard_view": true,
+    "after_all_scenarios_csv_export": true,
+    "after_filtered_export_and_details": true
+  },
+  "evaluation_sha256_before_view_and_export": "567d7a94cbda67fb5c3101114a17cd0238b54684a2410b7c0f8e714387e25a38",
+  "evaluation_sha256_after_view_and_export": "567d7a94cbda67fb5c3101114a17cd0238b54684a2410b7c0f8e714387e25a38",
+  "legacy_case_without_tags": "scorecard-execution-error",
+  "details_navigation": {
+    "中文表达": "scorecard-expression-failure",
+    "事实准确": "scorecard-fact-failure-one"
+  },
+  "all_scenarios_csv": {
+    "headers": [
+      "模型",
+      "提示词版本",
+      "业务场景",
+      "当前样本数",
+      "当前评分",
+      "当前通过率",
+      "当前通过样本数",
+      "当前失败样本数",
+      "当前判分失败样本数",
+      "当前执行错误样本数",
+      "基线样本数",
+      "基线评分",
+      "基线通过率",
+      "基线通过样本数",
+      "基线失败样本数",
+      "基线判分失败样本数",
+      "基线执行错误样本数",
+      "评分变化",
+      "通过率变化（百分点）",
+      "失败样本变化"
+    ],
+    "rows": 3,
+    "scenarios": [
+      "中文表达",
+      "事实准确",
+      "未分类"
+    ]
+  },
+  "csv": {
+    "headers": [
+      "模型",
+      "提示词版本",
+      "业务场景",
+      "当前样本数",
+      "当前评分",
+      "当前通过率",
+      "当前通过样本数",
+      "当前失败样本数",
+      "当前判分失败样本数",
+      "当前执行错误样本数",
+      "基线样本数",
+      "基线评分",
+      "基线通过率",
+      "基线通过样本数",
+      "基线失败样本数",
+      "基线判分失败样本数",
+      "基线执行错误样本数",
+      "评分变化",
+      "通过率变化（百分点）",
+      "失败样本变化"
+    ],
+    "rows": 1,
+    "scenarios": [
+      "事实准确"
+    ]
+  },
+  "browser_errors": [],
+  "artifacts": {
+    "evaluation": "/data/factory-tmp/auto-20261220-arena-scenario-scorecard/scenario-scorecard-smoke/results/cd402234-9218-4ccd-9ba1-00859ed640c9.json",
+    "screenshot": "/data/factory-tmp/auto-20261220-arena-scenario-scorecard/scenario-scorecard-smoke/scenario-scorecard.png",
+    "overview_screenshot": "/data/factory-tmp/auto-20261220-arena-scenario-scorecard/scenario-scorecard-smoke/scenario-scorecard-all.png",
+    "details_screenshot": "/data/factory-tmp/auto-20261220-arena-scenario-scorecard/scenario-scorecard-smoke/scenario-scorecard-details.png",
+    "csv": "/data/factory-tmp/auto-20261220-arena-scenario-scorecard/scenario-scorecard-smoke/scenario-scorecard.csv",
+    "all_scenarios_csv": "/data/factory-tmp/auto-20261220-arena-scenario-scorecard/scenario-scorecard-smoke/scenario-scorecard-all.csv",
+    "service_log": "/data/factory-tmp/auto-20261220-arena-scenario-scorecard/scenario-scorecard-smoke/service.log.redacted"
+  }
+}

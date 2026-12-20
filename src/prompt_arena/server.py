@@ -50,6 +50,7 @@ from prompt_eval_arena.experiment_compare import filter_comparison as filter_exp
 from prompt_eval_arena.experiment_scorecard import (
     build_model_tag_aggregation,
     build_scorecard,
+    export_model_tag_aggregation_csv,
 )
 from prompt_eval_arena.model_value_map import export_csv, filter_candidates
 from prompt_eval_arena.multiturn_cases import (
@@ -1388,7 +1389,9 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     response["evaluation_id"] = evaluation_id
                     self._json(200, response)
             elif path.startswith("/api/tagged-summary/evaluations/"):
-                evaluation_id = path.removeprefix("/api/tagged-summary/evaluations/").strip("/")
+                route = path.removeprefix("/api/tagged-summary/evaluations/").strip("/")
+                is_export = route.endswith("/export.csv")
+                evaluation_id = route.removesuffix("/export.csv").strip("/") if is_export else route
                 if not evaluation_id or "/" in evaluation_id:
                     self._json(404, {"error": "找不到这份评测结果"})
                     return
@@ -1423,7 +1426,12 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                             if baseline_id and baseline is not None else {}
                         ),
                     )
-                    self._json(200, aggregation)
+                    if is_export:
+                        body = export_model_tag_aggregation_csv(aggregation).encode("utf-8-sig")
+                        self._send(200, body, "text/csv; charset=utf-8",
+                                   f"tagged-summary-{evaluation_id}.csv")
+                    else:
+                        self._json(200, aggregation)
                 except (ValueError, KeyError, TypeError) as error:
                     self._json(400, {"error": str(error)})
             elif path.startswith("/api/experiment-scorecards/evaluations/"):

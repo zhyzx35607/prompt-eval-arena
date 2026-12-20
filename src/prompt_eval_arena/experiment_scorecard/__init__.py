@@ -1,5 +1,7 @@
 """Summaries for saved prompt evaluations and their manually reviewed scores."""
 
+import csv
+import io
 from collections.abc import Mapping
 from typing import Any
 
@@ -143,6 +145,10 @@ def build_scorecard(
 def _summarize(samples: list[dict[str, Any]]) -> dict[str, Any]:
     sample_count = len(samples)
     passed_samples = sum(sample["passed"] for sample in samples)
+    execution_error_samples = sum(bool(sample.get("error")) for sample in samples)
+    judging_failure_samples = sum(
+        not sample["passed"] and not sample.get("error") for sample in samples
+    )
     reviewed_samples = sum(sample["reviewed_check_count"] > 0 for sample in samples)
     score_rate = sum(sample["score_rate"] for sample in samples) / sample_count if sample_count else 0.0
     pass_rate = passed_samples / sample_count if sample_count else 0.0
@@ -153,6 +159,8 @@ def _summarize(samples: list[dict[str, Any]]) -> dict[str, Any]:
         "sample_count": sample_count,
         "passed_samples": passed_samples,
         "failed_samples": sample_count - passed_samples,
+        "judging_failure_samples": judging_failure_samples,
+        "execution_error_samples": execution_error_samples,
         "reviewed_samples": reviewed_samples,
     }
 
@@ -277,11 +285,82 @@ def _group_summary(samples: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         **{
             key: summary[key]
-            for key in ("score", "pass_rate", "sample_count", "passed_samples", "failed_samples")
+            for key in (
+                "score", "pass_rate", "sample_count", "passed_samples", "failed_samples",
+                "judging_failure_samples", "execution_error_samples",
+            )
         },
         "case_ids": [sample["case_id"] for sample in samples],
         "cases": samples,
     }
+
+
+def export_model_tag_aggregation_csv(aggregation: dict[str, Any]) -> str:
+    """Export grouped model/tag summaries with simplified-Chinese headers."""
+    if not isinstance(aggregation, dict) or not isinstance(aggregation.get("groups"), list):
+        raise TypeError("标签汇总必须包含分组列表")
+
+    fieldnames = [
+        "模型",
+        "提示词版本",
+        "业务场景",
+        "当前样本数",
+        "当前评分",
+        "当前通过率",
+        "当前通过样本数",
+        "当前失败样本数",
+        "当前判分失败样本数",
+        "当前执行错误样本数",
+        "基线样本数",
+        "基线评分",
+        "基线通过率",
+        "基线通过样本数",
+        "基线失败样本数",
+        "基线判分失败样本数",
+        "基线执行错误样本数",
+        "评分变化",
+        "通过率变化（百分点）",
+        "失败样本变化",
+    ]
+    output = io.StringIO(newline="")
+    writer = csv.DictWriter(output, fieldnames=fieldnames, extrasaction="ignore")
+    writer.writeheader()
+
+    def number(value: Any) -> int | float:
+        return value if isinstance(value, (int, float)) and not isinstance(value, bool) else 0
+
+    for group in aggregation["groups"]:
+        if not isinstance(group, dict):
+            continue
+        current = group.get("current") if isinstance(group.get("current"), dict) else {}
+        baseline = group.get("baseline") if isinstance(group.get("baseline"), dict) else {}
+        change = group.get("change") if isinstance(group.get("change"), dict) else {}
+        writer.writerow({
+            "模型": group.get("model", ""),
+            "提示词版本": group.get("variant_name", ""),
+            "业务场景": group.get("tag", ""),
+            "当前样本数": number(current.get("sample_count")),
+            "当前评分": number(current.get("score")),
+            "当前通过率": f"{number(current.get('pass_rate')) * 100:.1f}%",
+            "当前通过样本数": number(current.get("passed_samples")),
+            "当前失败样本数": number(current.get("failed_samples")),
+            "当前判分失败样本数": number(current.get("judging_failure_samples")),
+            "当前执行错误样本数": number(current.get("execution_error_samples")),
+            "基线样本数": number(baseline.get("sample_count")),
+            "基线评分": number(baseline.get("score")),
+            "基线通过率": f"{number(baseline.get('pass_rate')) * 100:.1f}%",
+            "基线通过样本数": number(baseline.get("passed_samples")),
+            "基线失败样本数": number(baseline.get("failed_samples")),
+            "基线判分失败样本数": number(baseline.get("judging_failure_samples")),
+            "基线执行错误样本数": number(baseline.get("execution_error_samples")),
+            "评分变化": change.get("score_delta") if change.get("score_delta") is not None else "",
+            "通过率变化（百分点）": (
+                f"{number(change.get('pass_rate_delta')) * 100:.1f}"
+                if change.get("pass_rate_delta") is not None else ""
+            ),
+            "失败样本变化": change.get("failed_samples_delta") if change.get("failed_samples_delta") is not None else "",
+        })
+    return output.getvalue()
 
 
 def _scorecard_changes(current: dict[str, Any], baseline: dict[str, Any]) -> dict[str, Any]:
@@ -306,4 +385,8 @@ def _error_category(categories: Mapping[Any, Any] | None, variant_name: str, cas
     return category if isinstance(category, str) else None
 
 
-__all__ = ["build_model_tag_aggregation", "build_scorecard"]
+__all__ = [
+    "build_model_tag_aggregation",
+    "build_scorecard",
+    "export_model_tag_aggregation_csv",
+]

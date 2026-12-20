@@ -1,0 +1,16 @@
+{
+  "cases": "/data/factory-workspaces/auto-20261220-arena-scenario-scorecard/artifacts/scenario-scorecard-review/scenario-scorecard-smoke/cases.jsonl",
+  "templates_dir": "/data/factory-workspaces/auto-20261220-arena-scenario-scorecard/artifacts/scenario-scorecard-review/scenario-scorecard-smoke/templates",
+  "storage_dir": "/data/factory-workspaces/auto-20261220-arena-scenario-scorecard/artifacts/scenario-scorecard-review/scenario-scorecard-smoke/results",
+  "failure_workbench_dir": "/data/factory-workspaces/auto-20261220-arena-scenario-scorecard/artifacts/scenario-scorecard-review/scenario-scorecard-smoke/failure-workbench",
+  "provider": {
+    "type": "openai-compatible",
+    "base_url": "http://127.0.0.1:33925/v1",
+    "model": "offline-scenario-scorecard-smoke",
+    "timeout": 30
+  },
+  "server": {
+    "host": "127.0.0.1",
+    "port": 52607
+  }
+}

@@ -438,6 +438,35 @@ uv run prompt-arena evaluation tag-summary \
 
 `--baseline-id` 可省略，或使用别名 `--baseline`；`--model` 可选，用于限定模型。`--tag` 也可重复传入以筛选多个标签。`tag-summary` 同样只读取已保存评测，不会重新运行模型。
 
+## 按业务场景汇总已保存评测
+
+业务场景可以直接复用标准 JSONL 案例已有的 `tags`，不需要另建场景或标签系统。给案例添加一个或多个中文业务标签，例如“发票核验”“付款期限”或“费用合规”；未提供 `tags` 或标签数组为空的案例会归入“未分类”。下面的案例文件可保存为 `.prompt-arena/business-scenarios.jsonl`：
+
+```jsonl
+{"id":"invoice-payment-01","input":{"text":"发票号 INV-2041，付款截止日为 2026-12-04，总额 $1,248.50。"},"expected":{"invoice_number":"INV-2041","due_date":"2026-12-04","total_due":1248.5},"checks":[{"type":"json_parse"}],"tags":["发票核验","付款期限"]}
+{"id":"invoice-vendor-02","input":{"text":"Cedar & Finch Design，发票 7780-A，金额 USD 389.00。"},"expected":{"vendor":"Cedar & Finch Design","invoice_number":"7780-A","total_due":389.0},"checks":[{"type":"json_parse"}],"tags":["发票核验","供应商信息"]}
+{"id":"expense-policy-03","input":{"text":"报销申请附有发票，金额 $72.19，请核对费用记录。"},"expected":{"total_due":72.19},"checks":[{"type":"json_parse"}],"tags":["费用合规","付款期限"]}
+{"id":"unclassified-04","input":{"text":"发票号 51B，供应商 Little Mountain Coffee Roasters，总额 $1,020.00。"},"expected":{"invoice_number":"51B","vendor":"Little Mountain Coffee Roasters","total_due":1020.0},"checks":[{"type":"json_parse"}]}
+```
+
+使用现有的 `run --cases-file` 入口运行该文件；此例沿用发票抽取模板：
+
+```sh
+uv run prompt-arena run --config examples/ollama.yaml \
+  --cases-file .prompt-arena/business-scenarios.jsonl \
+  --template "Extract Concise"
+```
+
+完成并保存评测后，在结果页的“业务场景与模型汇总”中按模型、提示词版本和业务场景查看得分、通过率及样本计数，也可选择另一份已保存评测作为基线查看变化。同一案例带有多个标签时会分别计入对应场景组；组内通过率以全部案例数为分母，执行错误也计入分母并按未通过统计，同时单独显示判分失败数和执行错误数。展开案例列表并点击案例编号，可回到结果页检查该样本的真实回答；“下载 CSV”可导出当前筛选和基线对比下的汇总。
+
+可用仓库中的离线浏览器烟测验证多业务场景、未分类样本、案例导航和 CSV 导出：
+
+```sh
+python scripts/smoke_scenario_scorecard.py
+```
+
+该烟测使用本地模拟服务验证流程，不代表线上模型质量。
+
 ## 并排审阅评测结果
 
 启动网页工作台后，在顶部导航点击“并排审阅”，或直接打开 <http://127.0.0.1:8000/review-board.html>。选择一份已保存的评测，即可按样本并排查看输入、参考内容、不同提示词或模型版本的回答和评分。可按复核状态筛选，也可选择“仅看有分差”快速定位不同版本评分不一致的样本；列表会显示各版本的分差。审阅台复用现有实验结果，不会重新调用模型。

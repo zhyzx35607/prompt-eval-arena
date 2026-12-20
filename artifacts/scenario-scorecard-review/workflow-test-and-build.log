@@ -1,0 +1,86 @@
+=== job: test-and-build (Python 3.11; local uv cache) ===
+{
+  "export": {
+    "exported_count": 2,
+    "empty_dataset": false,
+    "output": "/data/factory-tmp/auto-20261220-arena-scenario-scorecard/prompt-arena-eval-case-export-2by8jvya/exports/cases.jsonl"
+  },
+  "empty_export": {
+    "exported_count": 0,
+    "empty_dataset": true,
+    "output": "/data/factory-tmp/auto-20261220-arena-scenario-scorecard/prompt-arena-eval-case-export-2by8jvya/exports/empty.jsonl",
+    "message": "评测集为空，已创建空 JSONL 文件"
+  }
+}
+{"status": "ok", "evaluation_id": "5a5bda6c-1dac-4ee7-bb41-e71e90c2464b", "exported_count": 4, "compatible_exported_count": 4, "provider_requests": 4, "source_unchanged": true}
+20/Dec/2026 20:15:17 "POST /api/dataset-sampling/preview HTTP/1.1" 200 -
+20/Dec/2026 20:15:17 "POST /api/dataset-sampling/preview HTTP/1.1" 200 -
+20/Dec/2026 20:15:17 "POST /api/dataset-sampling/datasets HTTP/1.1" 201 -
+20/Dec/2026 20:15:17 "GET /api/failure-workbench/datasets/regression-dataset-smoke-2207e408 HTTP/1.1" 200 -
+{
+  "evaluation_id": "22222222-3333-4444-8555-666666666666",
+  "dataset_id": "regression-dataset-smoke-2207e408",
+  "candidate_count": 3,
+  "eligible_count": 2,
+  "saved_case_count": 2,
+  "saved_case_ids": [
+    "failed-case",
+    "low-score-case"
+  ],
+  "successful_case_excluded": true,
+  "empty_filter_returned_no_cases": true,
+  "dataset_reloaded": true,
+  "source_evaluation_unchanged": true,
+  "source_cases_unchanged": true
+}
+{
+  "result": "PASS",
+  "scope": "本地协议流程回放，不代表真实模型质量",
+  "source_evaluation": "54c9d08b-4e95-4d70-bc9a-e6e92445b3b7",
+  "exported_case_count": 1,
+  "included_execution_errors": 1,
+  "source_dataset_fallback_count": 1,
+  "empty_dataset_message": "没有符合条件的失败样例，已创建空 JSONL 文件",
+  "skipped_execution_errors": 1,
+  "replayed_case_id": "dataset-smoke-failed",
+  "provider_requests": 5,
+  "source_dataset_unchanged": true,
+  "source_evaluation_unchanged": true
+}
+样本回归对比 smoke 通过：脱敏本地合成数据、通过/失败转变、单侧与不可比样本、评分依据不同时标记不可比较、Markdown 报告、原运行只读及零 provider 调用均已核验。
+真实 CLI preview 输出：
+{
+  "message": "以下为渲染后的请求消息预览；未调用模型，也未创建或保存评测记录。",
+  "source": {
+    "config": "/data/factory-tmp/auto-20261220-arena-scenario-scorecard/rendered-request-preview-smoke-eitm81cj/prompt-arena.yaml",
+    "template": "/data/factory-tmp/auto-20261220-arena-scenario-scorecard/rendered-request-preview-smoke-eitm81cj/templates/request-preview.md",
+    "cases": "/data/factory-tmp/auto-20261220-arena-scenario-scorecard/rendered-request-preview-smoke-eitm81cj/cases.jsonl"
+  },
+  "template_name": "Request Preview",
+  "case_id": "preview-case-cn",
+  "messages": [
+    {
+      "order": 1,
+      "role": "user",
+      "content": "请核对发票编号 请确认发票 INV-2026-18 的总额。\n\n客户备注：\n第一行：金额为 520 元。\n第二行：请保留换行并检查。\n\n请只回复“收到”。\n"
+    }
+  ]
+}
+角色顺序断言通过：1:user
+缺失变量验证通过：退出码=2；用法： prompt-eval-arena [-h]
+                         {serve,cases,dataset,evaluation,run,preview,regression-suite,baseline,value-map,run-conversation}
+                         ...
+prompt-eval-arena: 错误：题目 'preview-case-cn' 缺少提示词模板变量 'absent_field'
+预览副作用断言通过：本地 HTTP 请求数=0；评测记录数=1→1；记录文件快照未变。
+脱敏检查通过：成功与失败预览的 stdout/stderr 均未包含 API key sentinel。
+真实 run 对照通过：本地 HTTP 请求数=1；评测记录数=1→2。
+渲染请求预览烟测通过。
+........................................................................ [ 27%]
+........................................................................ [ 55%]
+........................................................................ [ 83%]
+..........................................                               [100%]
+258 passed in 97.43s (0:01:37)
+Building source distribution...
+Building wheel from source distribution...
+Successfully built dist/prompt_arena-1.0.0.tar.gz
+Successfully built dist/prompt_arena-1.0.0-py3-none-any.whl

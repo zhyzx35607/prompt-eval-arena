@@ -1,0 +1,469 @@
+Installing dependencies...
+Hit:1 http://security.ubuntu.com/ubuntu noble-security InRelease
+Hit:2 https://dl.google.com/linux/chrome-stable/deb stable InRelease
+Hit:3 http://archive.ubuntu.com/ubuntu noble InRelease
+Hit:4 http://archive.ubuntu.com/ubuntu noble-updates InRelease
+Hit:5 http://archive.ubuntu.com/ubuntu noble-backports InRelease
+Hit:6 https://deb.nodesource.com/node_22.x nodistro InRelease
+Reading package lists...
+Reading package lists...
+Building dependency tree...
+Reading state information...
+libasound2t64 is already the newest version (1.2.11-1ubuntu0.6).
+libatk-bridge2.0-0t64 is already the newest version (2.52.0-1build1).
+libatk1.0-0t64 is already the newest version (2.52.0-1build1).
+libatspi2.0-0t64 is already the newest version (2.52.0-1build1).
+libcairo2 is already the newest version (1.18.0-3build1).
+libcups2t64 is already the newest version (2.4.7-1.2ubuntu7.17).
+libdbus-1-3 is already the newest version (1.14.10-4ubuntu4.2).
+libdrm2 is already the newest version (2.4.125-1ubuntu0.1~24.04.2).
+libgbm1 is already the newest version (25.2.8-0ubuntu0.24.04.5).
+libglib2.0-0t64 is already the newest version (2.80.0-6ubuntu3.10).
+libnspr4 is already the newest version (2:4.35-1.1build1).
+libnss3 is already the newest version (2:3.98-1ubuntu0.3).
+libpango-1.0-0 is already the newest version (1.52.1+ds-1ubuntu0.24.04.1).
+libx11-6 is already the newest version (2:1.8.7-1ubuntu0.1).
+libxcb1 is already the newest version (1.15-1ubuntu2).
+libxcomposite1 is already the newest version (1:0.4.5-1build3).
+libxdamage1 is already the newest version (1:1.1.6-1build1).
+libxext6 is already the newest version (2:1.3.4-1build2).
+libxfixes3 is already the newest version (1:6.0.0-2build1).
+libxkbcommon0 is already the newest version (1.6.0-1build1).
+libxrandr2 is already the newest version (2:1.5.2-2build1).
+xvfb is already the newest version (2:21.1.12-1ubuntu1.9).
+fonts-noto-color-emoji is already the newest version (2.047-0ubuntu0.24.04.1).
+fonts-unifont is already the newest version (1:15.1.01-1build1).
+libfontconfig1 is already the newest version (2.15.0-1.1ubuntu2).
+libfreetype6 is already the newest version (2.13.2+dfsg-1ubuntu0.2).
+xfonts-cyrillic is already the newest version (1:1.0.5+nmu1).
+xfonts-scalable is already the newest version (1:1.0.3-1.3).
+fonts-liberation is already the newest version (1:2.1.5-3).
+fonts-ipafont-gothic is already the newest version (00303-21ubuntu1).
+fonts-wqy-zenhei is already the newest version (0.9.45-8).
+fonts-tlwg-loma-otf is already the newest version (1:0.7.3-1).
+fonts-freefont-ttf is already the newest version (20211204+svn4273-2).
+The following packages were automatically installed and are no longer required:
+  gyp handlebars libcares2 libjs-async libjs-events libjs-inherits
+  libjs-is-typedarray libjs-prettify libjs-regenerate libjs-source-map
+  libjs-sprintf-js libjs-typedarray-to-buffer libre2-10 libssl-dev libuv1-dev
+  node-abbrev node-ampproject-remapping node-ansi-escapes node-ansi-regex
+  node-ansi-styles node-aproba node-are-we-there-yet node-argparse node-arrify
+  node-async node-async-each node-auto-bind
+  node-babel-plugin-add-module-exports node-babel7-runtime node-balanced-match
+  node-base64-js node-binary-extensions node-brace-expansion node-busboy
+  node-camelcase node-caniuse-lite node-chownr node-chrome-trace-event
+  node-ci-info node-cjs-module-lexer node-cli-boxes node-cli-cursor node-clone
+  node-clone-deep node-collection-visit node-color-convert node-color-name
+  node-colors node-commander node-commondir node-concat-stream
+  node-console-control-strings node-convert-source-map node-core-js
+  node-core-js-pure node-core-util-is node-data-uri-to-buffer
+  node-decompress-response node-deep-is node-defaults node-define-property
+  node-delegates node-depd node-diff node-electron-to-chromium node-encoding
+  node-end-of-stream node-err-code node-error-ex node-es-module-lexer
+  node-escape-string-regexp node-eslint-utils node-eslint-visitor-keys
+  node-esquery node-estraverse node-esutils node-events node-fancy-log
+  node-fast-deep-equal node-fast-levenshtein node-fetch node-find-up
+  node-flatted node-for-in node-for-own node-foreground-child
+  node-fs-readdir-recursive node-fs-write-stream-atomic node-fs.realpath
+  node-function-bind node-functional-red-black-tree node-get-caller-file
+  node-get-stream node-get-value node-glob node-globals node-got
+  node-graceful-fs node-growl node-has-flag node-has-unicode node-has-value
+  node-has-values node-hosted-git-info node-iconv-lite node-ieee754 node-iferr
+  node-imurmurhash node-indent-string node-inflight node-inherits node-ini
+  node-interpret node-ip node-ip-regex node-is-arrayish node-is-binary-path
+  node-is-buffer node-is-descriptor node-is-extendable node-is-extglob
+  node-is-path-cwd node-is-plain-obj node-is-plain-object node-is-stream
+  node-is-typedarray node-is-windows node-isarray node-isexe node-isobject
+  node-js-tokens node-jsesc node-json-buffer node-json-parse-better-errors
+  node-json-schema node-json-schema-traverse node-json-stable-stringify
+  node-jsonify node-jsonparse node-kind-of node-levn node-loader-runner
+  node-locate-path node-lodash-packages node-log-driver node-lowercase-keys
+  node-lru-cache node-map-visit node-memfs node-merge-stream
+  node-mimic-response node-minimatch node-minimist node-minipass
+  node-mixin-deep node-mute-stream node-n3 node-negotiator node-neo-async
+  node-npm-run-path node-object-inspect node-object-visit node-once
+  node-optimist node-optionator node-osenv node-p-cancelable node-p-limit
+  node-p-locate node-p-map node-pascalcase node-path-dirname node-path-exists
+  node-path-is-absolute node-path-is-inside node-path-type node-pify
+  node-pkg-dir node-postcss-value-parser node-prelude-ls
+  node-process-nextick-args node-promise-inflight node-promise-retry
+  node-promzard node-prr node-pump node-punycode node-quick-lru
+  node-randombytes node-read node-readable-stream node-rechoir node-regenerate
+  node-regenerate-unicode-properties node-regenerator-runtime
+  node-regenerator-transform node-regexpp node-regjsgen node-repeat-string
+  node-require-directory node-require-from-string node-resolve
+  node-resolve-cwd node-resolve-from node-restore-cursor node-resumer
+  node-retry node-run-queue node-safe-buffer node-sellside-emitter
+  node-serialize-javascript node-set-blocking node-set-immediate-shim
+  node-shebang-command node-shebang-regex node-shell-quote node-signal-exit
+  node-slash node-slice-ansi node-source-list-map node-source-map
+  node-source-map-support node-spdx-correct node-spdx-exceptions
+  node-spdx-expression-parse node-spdx-license-ids node-sprintf-js node-ssri
+  node-stack-utils node-string-decoder node-strip-bom node-strip-json-comments
+  node-supports-color node-tapable node-terser node-text-table node-through
+  node-time-stamp node-to-fast-properties node-tslib node-type-check
+  node-typedarray node-typedarray-to-buffer node-undici
+  node-unicode-canonical-property-names-ecmascript
+  node-unicode-match-property-value-ecmascript
+  node-unicode-property-aliases-ecmascript node-unique-filename
+  node-unset-value node-uri-js node-util-deprecate node-uuid node-v8flags
+  node-validate-npm-package-license node-wcwidth.js node-webpack-sources
+  node-wordwrap node-wrappy node-write-file-atomic node-xtend node-y18n
+  node-yallist node-yaml
+Use 'apt autoremove' to remove them.
+0 upgraded, 0 newly installed, 0 to remove and 128 not upgraded.
+20/Dec/2026 20:02:57 "POST /api/experiment-compare/import HTTP/1.1" 201 -
+20/Dec/2026 20:02:57 "GET /api/evaluations HTTP/1.1" 200 -
+20/Dec/2026 20:02:57 "GET /api/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641/prompt-comparison?baseline=Exact+Field+Extractor&candidate=Contextual+Extractor HTTP/1.1" 200 -
+20/Dec/2026 20:02:57 "GET / HTTP/1.1" 200 -
+20/Dec/2026 20:02:58 "GET /styles.css HTTP/1.1" 200 -
+20/Dec/2026 20:02:58 "GET /dataset-import.css HTTP/1.1" 200 -
+20/Dec/2026 20:02:58 "GET /app.js HTTP/1.1" 200 -
+20/Dec/2026 20:02:58 "GET /multiturn-editor.js HTTP/1.1" 200 -
+20/Dec/2026 20:02:58 "GET /dataset-import.js HTTP/1.1" 200 -
+20/Dec/2026 20:02:59 "GET /api/config HTTP/1.1" 200 -
+20/Dec/2026 20:02:59 "GET /api/cases HTTP/1.1" 200 -
+20/Dec/2026 20:02:59 "GET /api/templates HTTP/1.1" 200 -
+20/Dec/2026 20:02:59 "GET /api/evaluations HTTP/1.1" 200 -
+20/Dec/2026 20:02:59 "GET /api/prompt-sweeps HTTP/1.1" 200 -
+20/Dec/2026 20:02:59 "GET /api/conversation-runs HTTP/1.1" 200 -
+20/Dec/2026 20:02:59 "GET /api/dataset-import/datasets HTTP/1.1" 200 -
+20/Dec/2026 20:02:59 "GET /api/budget-picker HTTP/1.1" 200 -
+20/Dec/2026 20:02:59 "GET /api/multiturn-cases HTTP/1.1" 200 -
+20/Dec/2026 20:02:59 "GET /api/multiturn-cases/examples HTTP/1.1" 200 -
+20/Dec/2026 20:03:00 "GET /api/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641/blind-judging HTTP/1.1" 200 -
+20/Dec/2026 20:03:00 "GET /api/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641 HTTP/1.1" 200 -
+20/Dec/2026 20:03:00 "GET /api/side-by-side-review/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641?variant_a=Exact+Field+Extractor&variant_b=Contextual+Extractor HTTP/1.1" 200 -
+20/Dec/2026 20:03:00 "GET /api/error-buckets/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641 HTTP/1.1" 200 -
+20/Dec/2026 20:03:00 "GET /api/tagged-summary/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641 HTTP/1.1" 200 -
+20/Dec/2026 20:03:00 "GET /api/review-notes/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641/cases/invoice-example-1 HTTP/1.1" 200 -
+20/Dec/2026 20:03:00 "GET /api/prompt-revisions/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641 HTTP/1.1" 200 -
+20/Dec/2026 20:03:00 "GET /api/review-notes/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641 HTTP/1.1" 200 -
+20/Dec/2026 20:03:00 "GET /api/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641/prompt-comparison?baseline=Exact+Field+Extractor&candidate=Contextual+Extractor HTTP/1.1" 200 -
+20/Dec/2026 20:03:00 "GET /api/experiment-scorecards/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641?variant_name=Exact%20Field%20Extractor HTTP/1.1" 200 -
+20/Dec/2026 20:03:00 "GET /api/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641/failure-clusters?variant_name=Exact+Field+Extractor HTTP/1.1" 200 -
+20/Dec/2026 20:03:00 "GET /api/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641/blind-judging HTTP/1.1" 200 -
+20/Dec/2026 20:03:01 "GET /api/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641/prompt-comparison?baseline=Exact+Field+Extractor&candidate=Contextual+Extractor HTTP/1.1" 200 -
+20/Dec/2026 20:03:02 "GET /api/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641/prompt-comparison?baseline=Exact+Field+Extractor&candidate=Contextual+Extractor HTTP/1.1" 200 -
+20/Dec/2026 20:03:04 "GET /api/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641/cases/invoice-example-3/prompt-trials HTTP/1.1" 200 -
+20/Dec/2026 20:03:04 "GET /api/review-notes/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641/cases/invoice-example-3 HTTP/1.1" 200 -
+20/Dec/2026 20:03:05 "GET / HTTP/1.1" 200 -
+20/Dec/2026 20:03:05 "GET /styles.css HTTP/1.1" 200 -
+20/Dec/2026 20:03:05 "GET /dataset-import.css HTTP/1.1" 200 -
+20/Dec/2026 20:03:05 "GET /app.js HTTP/1.1" 200 -
+20/Dec/2026 20:03:06 "GET /multiturn-editor.js HTTP/1.1" 200 -
+20/Dec/2026 20:03:06 "GET /dataset-import.js HTTP/1.1" 200 -
+20/Dec/2026 20:03:06 "GET /api/config HTTP/1.1" 200 -
+20/Dec/2026 20:03:06 "GET /api/cases HTTP/1.1" 200 -
+20/Dec/2026 20:03:06 "GET /api/templates HTTP/1.1" 200 -
+20/Dec/2026 20:03:06 "GET /api/prompt-sweeps HTTP/1.1" 200 -
+20/Dec/2026 20:03:06 "GET /api/evaluations HTTP/1.1" 200 -
+20/Dec/2026 20:03:06 "GET /api/conversation-runs HTTP/1.1" 200 -
+20/Dec/2026 20:03:06 "GET /api/dataset-import/datasets HTTP/1.1" 200 -
+20/Dec/2026 20:03:06 "GET /api/budget-picker HTTP/1.1" 200 -
+20/Dec/2026 20:03:06 "GET /api/multiturn-cases HTTP/1.1" 200 -
+20/Dec/2026 20:03:06 "GET /api/multiturn-cases/examples HTTP/1.1" 200 -
+20/Dec/2026 20:03:07 "GET /api/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641 HTTP/1.1" 200 -
+20/Dec/2026 20:03:07 "GET /api/error-buckets/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641 HTTP/1.1" 200 -
+20/Dec/2026 20:03:07 "GET /api/tagged-summary/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641 HTTP/1.1" 200 -
+20/Dec/2026 20:03:07 "GET /api/side-by-side-review/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641?variant_a=Exact+Field+Extractor&variant_b=Contextual+Extractor HTTP/1.1" 200 -
+20/Dec/2026 20:03:07 "GET /api/review-notes/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641/cases/invoice-example-1 HTTP/1.1" 200 -
+20/Dec/2026 20:03:07 "GET /api/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641/failure-clusters?variant_name=Contextual+Extractor HTTP/1.1" 200 -
+20/Dec/2026 20:03:07 "GET /api/experiment-scorecards/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641?variant_name=Contextual%20Extractor HTTP/1.1" 200 -
+20/Dec/2026 20:03:07 "GET /api/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641/prompt-comparison?baseline=Exact+Field+Extractor&candidate=Contextual+Extractor HTTP/1.1" 200 -
+20/Dec/2026 20:03:07 "GET /api/prompt-revisions/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641 HTTP/1.1" 200 -
+20/Dec/2026 20:03:07 "GET /api/review-notes/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641 HTTP/1.1" 200 -
+20/Dec/2026 20:03:07 "GET /api/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641/blind-judging HTTP/1.1" 200 -
+20/Dec/2026 20:03:07 "GET /api/review-notes/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641/cases/invoice-example-3 HTTP/1.1" 200 -
+20/Dec/2026 20:03:07 "GET /api/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641/cases/invoice-example-3/prompt-trials HTTP/1.1" 200 -
+20/Dec/2026 20:03:08 "GET /api/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641/blind-judging HTTP/1.1" 200 -
+20/Dec/2026 20:03:09 "GET /api/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641 HTTP/1.1" 200 -
+20/Dec/2026 20:03:09 "GET /api/side-by-side-review/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641?variant_a=Exact+Field+Extractor&variant_b=Contextual+Extractor HTTP/1.1" 200 -
+20/Dec/2026 20:03:09 "GET /api/error-buckets/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641 HTTP/1.1" 200 -
+20/Dec/2026 20:03:09 "GET /api/tagged-summary/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641 HTTP/1.1" 200 -
+20/Dec/2026 20:03:09 "GET /api/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641/prompt-comparison?baseline=Exact+Field+Extractor&candidate=Contextual+Extractor HTTP/1.1" 200 -
+20/Dec/2026 20:03:09 "GET /api/prompt-revisions/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641 HTTP/1.1" 200 -
+20/Dec/2026 20:03:09 "GET /api/review-notes/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641 HTTP/1.1" 200 -
+20/Dec/2026 20:03:09 "GET /api/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641/blind-judging HTTP/1.1" 200 -
+20/Dec/2026 20:03:09 "GET /api/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641/failure-clusters?variant_name=Contextual+Extractor HTTP/1.1" 200 -
+20/Dec/2026 20:03:09 "GET /api/experiment-scorecards/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641?variant_name=Contextual%20Extractor HTTP/1.1" 200 -
+20/Dec/2026 20:03:10 "GET /api/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641/prompt-comparison?baseline=Exact+Field+Extractor&candidate=Contextual+Extractor HTTP/1.1" 200 -
+20/Dec/2026 20:03:11 "GET /api/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641/prompt-comparison?baseline=Exact+Field+Extractor&candidate=Contextual+Extractor HTTP/1.1" 200 -
+20/Dec/2026 20:03:12 "GET /api/evaluations HTTP/1.1" 200 -
+20/Dec/2026 20:03:12 "GET /api/evaluations/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641 HTTP/1.1" 200 -
+{
+  "result": "通过",
+  "evaluation_id": "3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641",
+  "application_entry": "真实 Web 服务路由与 Chromium 页面",
+  "sample_file": "examples/blind_judging/3f91b27a-6d2f-47ce-82f8-1b8dbcc3a641.json",
+  "aligned_case_ids": [
+    "invoice-example-1",
+    "invoice-example-2",
+    "invoice-example-3"
+  ],
+  "variants": [
+    "Exact Field Extractor",
+    "Contextual Extractor"
+  ],
+  "score_changes": [
+    {
+      "case_id": "invoice-example-1",
+      "baseline_score": 100.0,
+      "candidate_score": 100.0,
+      "change": 0.0,
+      "status": "unchanged"
+    },
+    {
+      "case_id": "invoice-example-2",
+      "baseline_score": 100.0,
+      "candidate_score": 100.0,
+      "change": 0.0,
+      "status": "unchanged"
+    },
+    {
+      "case_id": "invoice-example-3",
+      "baseline_score": 100.0,
+      "candidate_score": 80.0,
+      "change": -20.0,
+      "status": "regression"
+    }
+  ],
+  "summary": {
+    "regression": 1,
+    "improvement": 0,
+    "unchanged": 2,
+    "unavailable": 0
+  },
+  "matched_cases": 3,
+  "regressions": [
+    "invoice-example-3"
+  ],
+  "regression_detail": "已打开并检查失败评分项",
+  "history_after_reload": "已保留且评测文件未变更",
+  "model_calls": 0,
+  "page_errors": [],
+  "console_errors": [],
+  "http_5xx": []
+}
+{
+  "source": "演示评测结果",
+  "session_id": "2c5ad198-c2a3-447e-9e45-fd26642cf48d",
+  "questions": 4,
+  "choices": [
+    "left",
+    "right",
+    "tie"
+  ],
+  "refresh_resumed": true,
+  "blind_names_hidden": true,
+  "revealed_records_match_answers": true,
+  "all_vote_choices_exported": true,
+  "csv_rows": 4,
+  "csv_downloaded": true
+}
+20/Dec/2026 20:03:59 "GET / HTTP/1.1" 200 -
+20/Dec/2026 20:03:59 "GET /dataset-import.css HTTP/1.1" 200 -
+20/Dec/2026 20:03:59 "GET /multiturn-editor.js HTTP/1.1" 200 -
+20/Dec/2026 20:03:59 "GET /dataset-import.js HTTP/1.1" 200 -
+20/Dec/2026 20:03:59 "GET /app.js HTTP/1.1" 200 -
+20/Dec/2026 20:03:59 "GET /styles.css HTTP/1.1" 200 -
+20/Dec/2026 20:04:00 "GET /api/cases HTTP/1.1" 200 -
+20/Dec/2026 20:04:00 "GET /api/templates HTTP/1.1" 200 -
+20/Dec/2026 20:04:00 "GET /api/config HTTP/1.1" 200 -
+20/Dec/2026 20:04:00 "GET /api/evaluations HTTP/1.1" 200 -
+20/Dec/2026 20:04:00 "GET /api/prompt-sweeps HTTP/1.1" 200 -
+20/Dec/2026 20:04:00 "GET /api/conversation-runs HTTP/1.1" 200 -
+20/Dec/2026 20:04:00 "GET /api/dataset-import/datasets HTTP/1.1" 200 -
+20/Dec/2026 20:04:01 "GET /api/budget-picker HTTP/1.1" 200 -
+20/Dec/2026 20:04:01 "GET /api/multiturn-cases HTTP/1.1" 200 -
+20/Dec/2026 20:04:01 "GET /api/multiturn-cases/examples HTTP/1.1" 200 -
+20/Dec/2026 20:04:02 "GET /api/evaluations/11111111-2222-4333-8444-555555555555 HTTP/1.1" 200 -
+20/Dec/2026 20:04:02 "GET /api/error-buckets/evaluations/11111111-2222-4333-8444-555555555555 HTTP/1.1" 200 -
+20/Dec/2026 20:04:02 "GET /api/tagged-summary/evaluations/11111111-2222-4333-8444-555555555555 HTTP/1.1" 200 -
+20/Dec/2026 20:04:02 "GET /api/evaluations/11111111-2222-4333-8444-555555555555/cases/capital-answer/prompt-trials HTTP/1.1" 200 -
+20/Dec/2026 20:04:02 "GET /api/review-notes/evaluations/11111111-2222-4333-8444-555555555555/cases/capital-answer HTTP/1.1" 200 -
+20/Dec/2026 20:04:02 "GET /api/prompt-revisions/11111111-2222-4333-8444-555555555555 HTTP/1.1" 200 -
+20/Dec/2026 20:04:02 "GET /api/review-notes/evaluations/11111111-2222-4333-8444-555555555555 HTTP/1.1" 200 -
+20/Dec/2026 20:04:02 "GET /api/evaluations/11111111-2222-4333-8444-555555555555/blind-judging HTTP/1.1" 200 -
+20/Dec/2026 20:04:02 "GET /api/evaluations/11111111-2222-4333-8444-555555555555/failure-clusters?variant_name=Support+prompt HTTP/1.1" 200 -
+20/Dec/2026 20:04:03 "GET /api/experiment-scorecards/evaluations/11111111-2222-4333-8444-555555555555?variant_name=Support%20prompt HTTP/1.1" 200 -
+20/Dec/2026 20:04:04 "GET /failure-workbench.html?evaluation=11111111-2222-4333-8444-555555555555&category=%E6%9C%AA%E5%88%86%E7%B1%BB HTTP/1.1" 200 -
+20/Dec/2026 20:04:04 "GET /failure-workbench.css HTTP/1.1" 200 -
+20/Dec/2026 20:04:04 "GET /styles.css HTTP/1.1" 200 -
+20/Dec/2026 20:04:04 "GET /failure-workbench.js HTTP/1.1" 200 -
+20/Dec/2026 20:04:04 "GET /api/config HTTP/1.1" 200 -
+20/Dec/2026 20:04:04 "GET /api/evaluations HTTP/1.1" 200 -
+20/Dec/2026 20:04:05 "GET /api/evaluations/11111111-2222-4333-8444-555555555555 HTTP/1.1" 200 -
+20/Dec/2026 20:04:05 "GET /api/error-buckets/evaluations/11111111-2222-4333-8444-555555555555 HTTP/1.1" 200 -
+20/Dec/2026 20:04:05 "GET /api/evaluations/11111111-2222-4333-8444-555555555555 HTTP/1.1" 200 -
+20/Dec/2026 20:04:05 "GET /api/error-buckets/evaluations/11111111-2222-4333-8444-555555555555 HTTP/1.1" 200 -
+20/Dec/2026 20:04:05 "GET /api/failure-workbench/datasets HTTP/1.1" 200 -
+20/Dec/2026 20:04:09 "POST /api/failure-workbench/datasets HTTP/1.1" 201 -
+20/Dec/2026 20:04:09 "GET /api/failure-workbench/datasets HTTP/1.1" 200 -
+20/Dec/2026 20:04:10 "GET /api/failure-workbench/datasets/repair-dataset-8f5ad65c HTTP/1.1" 200 -
+20/Dec/2026 20:04:10 "GET /?dataset=repair-dataset-8f5ad65c HTTP/1.1" 200 -
+20/Dec/2026 20:04:10 "GET /dataset-import.css HTTP/1.1" 200 -
+20/Dec/2026 20:04:10 "GET /styles.css HTTP/1.1" 200 -
+20/Dec/2026 20:04:10 "GET /app.js HTTP/1.1" 200 -
+20/Dec/2026 20:04:11 "GET /multiturn-editor.js HTTP/1.1" 200 -
+20/Dec/2026 20:04:11 "GET /dataset-import.js HTTP/1.1" 200 -
+20/Dec/2026 20:04:11 "GET /api/config HTTP/1.1" 200 -
+20/Dec/2026 20:04:11 "GET /api/cases HTTP/1.1" 200 -
+20/Dec/2026 20:04:11 "GET /api/templates HTTP/1.1" 200 -
+20/Dec/2026 20:04:11 "GET /api/evaluations HTTP/1.1" 200 -
+20/Dec/2026 20:04:11 "GET /api/prompt-sweeps HTTP/1.1" 200 -
+20/Dec/2026 20:04:11 "GET /api/conversation-runs HTTP/1.1" 200 -
+20/Dec/2026 20:04:11 "GET /api/dataset-import/datasets HTTP/1.1" 200 -
+20/Dec/2026 20:04:11 "GET /api/failure-workbench/datasets/repair-dataset-8f5ad65c HTTP/1.1" 200 -
+20/Dec/2026 20:04:11 "GET /api/budget-picker HTTP/1.1" 200 -
+20/Dec/2026 20:04:11 "GET /api/multiturn-cases HTTP/1.1" 200 -
+20/Dec/2026 20:04:11 "GET /api/multiturn-cases/examples HTTP/1.1" 200 -
+20/Dec/2026 20:04:13 "POST /api/evaluations HTTP/1.1" 201 -
+20/Dec/2026 20:04:13 "GET /api/side-by-side-review/dfeeabb2-c9d7-4bd7-9817-fb3fe55acbd9?variant_a=%E4%BF%AE%E5%A4%8D%E7%89%88%E6%9C%AC+1&variant_b=%E4%BF%AE%E5%A4%8D%E7%89%88%E6%9C%AC+2 HTTP/1.1" 200 -
+20/Dec/2026 20:04:13 "GET /api/error-buckets/evaluations/dfeeabb2-c9d7-4bd7-9817-fb3fe55acbd9 HTTP/1.1" 200 -
+20/Dec/2026 20:04:13 "GET /api/tagged-summary/evaluations/dfeeabb2-c9d7-4bd7-9817-fb3fe55acbd9 HTTP/1.1" 200 -
+20/Dec/2026 20:04:13 "GET /api/evaluations/dfeeabb2-c9d7-4bd7-9817-fb3fe55acbd9 HTTP/1.1" 200 -
+20/Dec/2026 20:04:13 "GET /api/review-notes/evaluations/dfeeabb2-c9d7-4bd7-9817-fb3fe55acbd9 HTTP/1.1" 200 -
+20/Dec/2026 20:04:13 "GET /api/evaluations/dfeeabb2-c9d7-4bd7-9817-fb3fe55acbd9/prompt-comparison?baseline=%E4%BF%AE%E5%A4%8D%E7%89%88%E6%9C%AC+1&candidate=%E4%BF%AE%E5%A4%8D%E7%89%88%E6%9C%AC+2 HTTP/1.1" 200 -
+20/Dec/2026 20:04:13 "GET /api/prompt-revisions/dfeeabb2-c9d7-4bd7-9817-fb3fe55acbd9 HTTP/1.1" 200 -
+20/Dec/2026 20:04:13 "GET /api/evaluations/dfeeabb2-c9d7-4bd7-9817-fb3fe55acbd9/failure-clusters?variant_name=%E4%BF%AE%E5%A4%8D%E7%89%88%E6%9C%AC+1 HTTP/1.1" 200 -
+20/Dec/2026 20:04:13 "GET /api/evaluations/dfeeabb2-c9d7-4bd7-9817-fb3fe55acbd9/blind-judging HTTP/1.1" 200 -
+20/Dec/2026 20:04:13 "GET /api/review-notes/evaluations/dfeeabb2-c9d7-4bd7-9817-fb3fe55acbd9/cases/repair-3b7d23b64b1c HTTP/1.1" 200 -
+20/Dec/2026 20:04:13 "GET /api/experiment-scorecards/evaluations/dfeeabb2-c9d7-4bd7-9817-fb3fe55acbd9?variant_name=%E4%BF%AE%E5%A4%8D%E7%89%88%E6%9C%AC%201 HTTP/1.1" 200 -
+{
+  "source_evaluation_opened": "11111111-2222-4333-8444-555555555555",
+  "dataset_id": "repair-dataset-8f5ad65c",
+  "dataset_cases": 2,
+  "edited_inputs_and_answers": true,
+  "edited_tags": true,
+  "source_and_notes_preserved": true,
+  "processed_status_visible": true,
+  "dataset_opened_from_list": true,
+  "next_evaluation_id": "dfeeabb2-c9d7-4bd7-9817-fb3fe55acbd9",
+  "next_evaluation_passed": true,
+  "source_experiment_unchanged": true
+}
+20/Dec/2026 20:04:28 "GET / HTTP/1.1" 200 -
+20/Dec/2026 20:04:28 "GET /styles.css HTTP/1.1" 200 -
+20/Dec/2026 20:04:28 "GET /dataset-import.css HTTP/1.1" 200 -
+20/Dec/2026 20:04:28 "GET /multiturn-editor.js HTTP/1.1" 200 -
+20/Dec/2026 20:04:28 "GET /app.js HTTP/1.1" 200 -
+20/Dec/2026 20:04:28 "GET /dataset-import.js HTTP/1.1" 200 -
+20/Dec/2026 20:04:29 "GET /api/cases HTTP/1.1" 200 -
+20/Dec/2026 20:04:29 "GET /api/config HTTP/1.1" 200 -
+20/Dec/2026 20:04:29 "GET /api/templates HTTP/1.1" 200 -
+20/Dec/2026 20:04:29 "GET /api/prompt-sweeps HTTP/1.1" 200 -
+20/Dec/2026 20:04:29 "GET /api/evaluations HTTP/1.1" 200 -
+20/Dec/2026 20:04:29 "GET /api/conversation-runs HTTP/1.1" 200 -
+20/Dec/2026 20:04:29 "GET /api/dataset-import/datasets HTTP/1.1" 200 -
+20/Dec/2026 20:04:29 "GET /api/budget-picker HTTP/1.1" 200 -
+20/Dec/2026 20:04:29 "GET /api/multiturn-cases HTTP/1.1" 200 -
+20/Dec/2026 20:04:29 "GET /api/multiturn-cases/examples HTTP/1.1" 200 -
+20/Dec/2026 20:04:29 "GET /api/evaluations/11111111-2222-4333-8444-555555555555 HTTP/1.1" 200 -
+20/Dec/2026 20:04:29 "GET /api/review-notes/evaluations/11111111-2222-4333-8444-555555555555/cases/capital-answer HTTP/1.1" 200 -
+20/Dec/2026 20:04:29 "GET /api/evaluations/11111111-2222-4333-8444-555555555555/cases/capital-answer/prompt-trials HTTP/1.1" 200 -
+20/Dec/2026 20:04:29 "GET /api/tagged-summary/evaluations/11111111-2222-4333-8444-555555555555 HTTP/1.1" 200 -
+20/Dec/2026 20:04:29 "GET /api/review-notes/evaluations/11111111-2222-4333-8444-555555555555 HTTP/1.1" 200 -
+20/Dec/2026 20:04:29 "GET /api/error-buckets/evaluations/11111111-2222-4333-8444-555555555555 HTTP/1.1" 200 -
+20/Dec/2026 20:04:29 "GET /api/prompt-revisions/11111111-2222-4333-8444-555555555555 HTTP/1.1" 200 -
+20/Dec/2026 20:04:29 "GET /api/evaluations/11111111-2222-4333-8444-555555555555/failure-clusters?variant_name=Support+prompt HTTP/1.1" 200 -
+20/Dec/2026 20:04:29 "GET /api/experiment-scorecards/evaluations/11111111-2222-4333-8444-555555555555?variant_name=Support%20prompt HTTP/1.1" 200 -
+20/Dec/2026 20:04:29 "GET /api/evaluations/11111111-2222-4333-8444-555555555555/blind-judging HTTP/1.1" 200 -
+20/Dec/2026 20:04:32 "POST /api/evaluations/11111111-2222-4333-8444-555555555555/cases/capital-answer/prompt-trials HTTP/1.1" 502 -
+20/Dec/2026 20:04:32 "POST /api/evaluations/11111111-2222-4333-8444-555555555555/cases/capital-answer/prompt-trials HTTP/1.1" 201 -
+20/Dec/2026 20:04:33 "GET / HTTP/1.1" 200 -
+20/Dec/2026 20:04:33 "GET /styles.css HTTP/1.1" 200 -
+20/Dec/2026 20:04:33 "GET /dataset-import.css HTTP/1.1" 200 -
+20/Dec/2026 20:04:33 "GET /app.js HTTP/1.1" 200 -
+20/Dec/2026 20:04:33 "GET /multiturn-editor.js HTTP/1.1" 200 -
+20/Dec/2026 20:04:33 "GET /dataset-import.js HTTP/1.1" 200 -
+20/Dec/2026 20:04:33 "GET /api/config HTTP/1.1" 200 -
+20/Dec/2026 20:04:33 "GET /api/cases HTTP/1.1" 200 -
+20/Dec/2026 20:04:33 "GET /api/templates HTTP/1.1" 200 -
+20/Dec/2026 20:04:33 "GET /api/evaluations HTTP/1.1" 200 -
+20/Dec/2026 20:04:33 "GET /api/prompt-sweeps HTTP/1.1" 200 -
+20/Dec/2026 20:04:33 "GET /api/conversation-runs HTTP/1.1" 200 -
+20/Dec/2026 20:04:33 "GET /api/dataset-import/datasets HTTP/1.1" 200 -
+20/Dec/2026 20:04:33 "GET /api/budget-picker HTTP/1.1" 200 -
+20/Dec/2026 20:04:33 "GET /api/multiturn-cases HTTP/1.1" 200 -
+20/Dec/2026 20:04:33 "GET /api/multiturn-cases/examples HTTP/1.1" 200 -
+20/Dec/2026 20:04:33 "GET /api/evaluations/11111111-2222-4333-8444-555555555555 HTTP/1.1" 200 -
+20/Dec/2026 20:04:33 "GET /api/error-buckets/evaluations/11111111-2222-4333-8444-555555555555 HTTP/1.1" 200 -
+20/Dec/2026 20:04:33 "GET /api/prompt-revisions/11111111-2222-4333-8444-555555555555 HTTP/1.1" 200 -
+20/Dec/2026 20:04:33 "GET /api/review-notes/evaluations/11111111-2222-4333-8444-555555555555 HTTP/1.1" 200 -
+20/Dec/2026 20:04:34 "GET /api/tagged-summary/evaluations/11111111-2222-4333-8444-555555555555 HTTP/1.1" 200 -
+20/Dec/2026 20:04:34 "GET /api/evaluations/11111111-2222-4333-8444-555555555555/cases/capital-answer/prompt-trials HTTP/1.1" 200 -
+20/Dec/2026 20:04:34 "GET /api/review-notes/evaluations/11111111-2222-4333-8444-555555555555/cases/capital-answer HTTP/1.1" 200 -
+20/Dec/2026 20:04:34 "GET /api/evaluations/11111111-2222-4333-8444-555555555555/blind-judging HTTP/1.1" 200 -
+20/Dec/2026 20:04:34 "GET /api/experiment-scorecards/evaluations/11111111-2222-4333-8444-555555555555?variant_name=Support%20prompt HTTP/1.1" 200 -
+20/Dec/2026 20:04:34 "GET /api/evaluations/11111111-2222-4333-8444-555555555555/failure-clusters?variant_name=Support+prompt HTTP/1.1" 200 -
+{
+  "result": "PASS",
+  "browser": "Chromium",
+  "evaluation_id": "11111111-2222-4333-8444-555555555555",
+  "selected_case_id": "capital-answer",
+  "unselected_case_id": "status-json",
+  "provider_attempts": 2,
+  "failure_preserved_prompt_and_enabled_retry": true,
+  "source_input_model_temperature_and_exact_check_reused": true,
+  "side_by_side_scores": {
+    "original": 0.0,
+    "trial": 1.0
+  },
+  "history_visible_after_refresh": true,
+  "saved_record_count": 1,
+  "original_evaluation_sha256_unchanged": "6f31d5eaa32afbfbf83983181c8b82791ca9e3ef87447212a8928e4cf41f59c8",
+  "screenshot": "artifacts/case-prompt-trial-smoke/case-prompt-trial.png"
+}
+Artifacts: /data/factory-tmp/auto-20261220-arena-scenario-scorecard/failed-case-rerun-smoke-8p354924
+{
+  "result": "PASS",
+  "artifacts": "/data/factory-tmp/auto-20261220-arena-scenario-scorecard/failed-case-rerun-smoke-8p354924",
+  "source_evaluation_id": "5cfd65e6-d3d6-43f8-9d42-72c2a5b981bf",
+  "source_cases": [
+    "pass",
+    "score-fail",
+    "execution-error"
+  ],
+  "cli_errors_rerun_case_ids": [
+    "execution-error"
+  ],
+  "zero_match_created_no_record": true,
+  "api_rerun_evaluation_ids": [
+    "ba18d5ed-9eba-4bd7-8522-6746a2a1908a",
+    "90831ea0-fc39-4b6b-a5c7-c4d9519dce18"
+  ],
+  "browser_downloads": [
+    {
+      "file": "/data/factory-tmp/auto-20261220-arena-scenario-scorecard/failed-case-rerun-smoke-8p354924/scoring-failures.jsonl",
+      "suggested_filename": "failed-cases.jsonl",
+      "case_ids": [
+        "score-fail"
+      ],
+      "rerun_evaluation_id": "1d5564ed-6eda-47ac-ab39-2ad358af4d12"
+    },
+    {
+      "file": "/data/factory-tmp/auto-20261220-arena-scenario-scorecard/failed-case-rerun-smoke-8p354924/execution-errors.jsonl",
+      "suggested_filename": "failed-execution-errors.jsonl",
+      "case_ids": [
+        "execution-error"
+      ],
+      "rerun_evaluation_id": "9c4f3f70-935c-4d6a-9a16-d5e3294f6d5e"
+    },
+    {
+      "file": "/data/factory-tmp/auto-20261220-arena-scenario-scorecard/failed-case-rerun-smoke-8p354924/failures-with-errors.jsonl",
+      "suggested_filename": "failed-cases-with-errors.jsonl",
+      "case_ids": [
+        "score-fail",
+        "execution-error"
+      ],
+      "rerun_evaluation_id": "4d2b1ea7-b2bb-4b5e-9177-5da3be4d9288"
+    }
+  ],
+  "all_passing_export_has_no_download": true,
+  "all_passing_export_status": 204,
+  "browser_errors": [],
+  "chinese_multiline_input_preserved": true,
+  "source_evaluation_unchanged": true,
+  "provider_request_count": 10
+}

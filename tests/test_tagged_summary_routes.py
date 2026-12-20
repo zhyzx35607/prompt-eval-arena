@@ -1,3 +1,5 @@
+import csv
+import io
 import json
 from http.server import ThreadingHTTPServer
 from threading import Thread
@@ -142,6 +144,80 @@ def test_tagged_summary_joins_current_baseline_and_review_evidence(tmp_path):
                     _get(url)
                 assert error.value.code == status
                 assert json.load(error.value)["error"]
+        finally:
+            server.shutdown()
+            thread.join(timeout=2)
+
+
+def test_tagged_summary_grouped_csv_export_preserves_chinese_tags_and_evaluation_bytes(tmp_path):
+    storage = tmp_path / "results"
+    storage.mkdir()
+    evaluation_id = "33333333-3333-4333-8333-333333333333"
+    evaluation = {
+        "id": evaluation_id,
+        "created_at": "2026-12-18T00:00:00Z",
+        "variants": [
+            {
+                "name": "提示词甲",
+                "model": "model-a",
+                "rows": [
+                    {"case_id": "judge-failed", "tags": ["推理", "中文表达"],
+                     "checks": [{"passed": False}]},
+                    {"case_id": "execution-error", "tags": ["推理", "中文表达"],
+                     "error": "请求超时"},
+                ],
+            },
+            {
+                "name": "提示词乙",
+                "model": "model-b",
+                "rows": [
+                    {"case_id": "passed", "tags": ["推理"], "checks": [{"passed": True}]},
+                ],
+            },
+        ],
+    }
+    evaluation_path = storage / f"{evaluation_id}.json"
+    original_bytes = json.dumps(evaluation, ensure_ascii=False).encode("utf-8")
+    evaluation_path.write_bytes(original_bytes)
+    config = {
+        "provider": {"type": "openai-compatible", "model": "unused"},
+        "storage_path": storage,
+        "conversation_scenarios_path": tmp_path / "scenarios",
+        "templates_path": tmp_path / "templates",
+        "failure_workbench_path": tmp_path / "failure-workbench",
+    }
+    runner = EvaluationRunner(config, [], storage)
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), create_handler(config, runner)) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        endpoint = f"http://127.0.0.1:{server.server_port}/api/tagged-summary/evaluations/{evaluation_id}"
+        try:
+            summary = _get(endpoint)
+            reasoning = next(
+                group for group in summary["groups"]
+                if (group["model"], group["variant_name"], group["tag"])
+                == ("model-a", "提示词甲", "推理")
+            )
+            assert reasoning["current"]["sample_count"] == 2
+            assert reasoning["current"]["failed_samples"] == 2
+            assert reasoning["current"]["judging_failure_samples"] == 1
+            assert reasoning["current"]["execution_error_samples"] == 1
+
+            with urlopen(endpoint + "/export.csv", timeout=5) as response:
+                assert response.status == 200
+                assert response.headers.get_content_type() == "text/csv"
+                assert response.headers["Content-Disposition"] == (
+                    f'attachment; filename="tagged-summary-{evaluation_id}.csv"'
+                )
+                exported = response.read().decode("utf-8-sig")
+            rows = list(csv.reader(io.StringIO(exported, newline="")))
+            assert len(rows) == 4
+            group_rows = rows[1:]
+            assert any("提示词甲" in row and "推理" in row for row in group_rows)
+            assert any("提示词甲" in row and "中文表达" in row for row in group_rows)
+            assert any("提示词乙" in row and "推理" in row for row in group_rows)
+            assert evaluation_path.read_bytes() == original_bytes
         finally:
             server.shutdown()
             thread.join(timeout=2)

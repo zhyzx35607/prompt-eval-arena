@@ -1,0 +1,7 @@
+Traceback (most recent call last):
+  File "/data/factory-workspaces/auto-20261219-prompteval-current-browser-recovery/scripts/smoke_eval_run_diff.py", line 692, in <module>
+    main()
+  File "/data/factory-workspaces/auto-20261219-prompteval-current-browser-recovery/scripts/smoke_eval_run_diff.py", line 648, in main
+    assert not page_errors, page_errors
+           ^^^^^^^^^^^^^^^
+AssertionError: ['Failed to load resource: net::ERR_NETWORK_CHANGED', 'Failed to load resource: net::ERR_NETWORK_CHANGED']

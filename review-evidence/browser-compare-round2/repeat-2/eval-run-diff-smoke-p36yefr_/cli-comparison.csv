@@ -1,0 +1,6 @@
+﻿样本编号,标签,变化,基线评分,候选评分,评分变化,基线通过,候选通过,基线失败类别,候选失败类别,回答是否变化,基线回答,候选回答
+regressed-score,,退化,100.0,0.0,-100.0,通过,失败,,未分类,是,"{""result"": ""good approved""}","{""result"": ""wrong""}"
+improved-score,,改进,50.0,100.0,50.0,失败,通过,未分类,,是,"{""result"": ""good""}","{""result"": ""good approved""}"
+unchanged-score,,无变化,50.0,50.0,0.0,失败,失败,未分类,未分类,否,"{""result"": ""steady""}","{""result"": ""steady""}"
+baseline-only,,移除样本,100.0,,,通过,,,,是,"{""result"": ""baseline-only""}",
+candidate-only,,新增样本,,100.0,,,通过,,,是,,"{""result"": ""candidate-only""}"

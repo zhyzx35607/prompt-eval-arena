@@ -1,0 +1,26 @@
+01_compileall	2	uv run python -m compileall -q src/prompt_eval_arena src/prompt_arena
+02_case_export	2	uv run python scripts/smoke_eval_case_export.py
+03_run_csv	2	uv run python scripts/smoke_eval_run_csv.py
+04_regression_dataset	2	uv run python scripts/smoke_eval_regression_dataset.py
+05_failure_case_export	2	uv run python scripts/smoke_eval_failure_case_export.py
+06_sample_regression	2	uv run python scripts/smoke_sample_regression_compare.py
+07_request_preview	2	uv run python scripts/smoke_rendered_request_preview.py
+08_pytest	2	uv run --with pytest pytest -q
+09_build	2	uv build
+10_core_install_chromium	2	uv run --with playwright python -m playwright install --with-deps chromium
+11_run_diff	2	uv run --with playwright python scripts/smoke_eval_run_diff.py
+12_run_compare	2	uv run --with playwright python scripts/smoke_eval_run_compare.py
+13_regression_report	2	uv run --with playwright python scripts/smoke_regression_report.py
+14_example_regression_review	2	uv run --with playwright python examples/regression_review/smoke.py
+15_experiment_compare	2	uv run --with playwright python scripts/smoke_experiment_compare.py
+16_prompt_side_by_side	2	uv run --with playwright python scripts/smoke_prompt_side_by_side.py
+17_baseline_compare	2	uv run --with playwright python scripts/smoke_eval_baseline_compare.py
+18_review_install_chromium	2	uv run --with playwright python -m playwright install --with-deps chromium
+19_prompt_comparison	2	uv run --with playwright python scripts/smoke_prompt_comparison.py
+20_blind_voting	2	uv run --with playwright python scripts/smoke_blind_voting.py
+21_failure_dataset_ui	2	uv run --with playwright python scripts/smoke_failure_dataset_ui.py
+22_case_prompt_trial	2	uv run --with playwright python scripts/smoke_case_prompt_trial.py
+23_reports_install_chromium	2	uv run --with playwright python -m playwright install --with-deps chromium
+24_shareable_report	2	uv run --with playwright python scripts/smoke_shareable_report.py --evaluation examples/failure_workbench/saved-results/11111111-2222-4333-8444-555555555555.json
+25_blind_judging_smoke	2	uv run --with playwright python -m prompt_eval_arena.blind_judging.smoke --output .prompt-arena/blind-judging-smoke
+26_tagged_eval_summary	2	uv run --with playwright python scripts/smoke_tagged_eval_summary.py

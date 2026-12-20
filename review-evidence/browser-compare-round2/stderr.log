@@ -1,0 +1,14 @@
+Using CPython 3.12.16
+Creating virtual environment at: /data/factory-tmp/auto-20261219-prompteval-current-browser-recovery/prompteval-browser-recovery-venv
+   Building prompt-arena @ file:///data/factory-workspaces/auto-20261219-prompteval-current-browser-recovery
+Downloading pygments (1.2MiB)
+ Downloaded pygments
+error: Failed to build `prompt-arena @ file:///data/factory-workspaces/auto-20261219-prompteval-current-browser-recovery`
+  cause: Failed to resolve requirements from `build-system.requires`
+  cause: No solution found when resolving: `hatchling>=1.24`
+  cause: Request failed after 3 retries in 6.7s
+  cause: Failed to fetch: https://pypi.org/simple/hatchling/
+  cause: error sending request for url (https://pypi.org/simple/hatchling/)
+  cause: client error (Connect)
+  cause: tcp connect error
+  cause: Connection refused (os error 111)

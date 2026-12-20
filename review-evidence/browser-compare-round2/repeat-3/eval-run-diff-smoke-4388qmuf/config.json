@@ -1,0 +1,15 @@
+{
+  "cases": "/data/factory-workspaces/auto-20261219-prompteval-current-browser-recovery/review-evidence/browser-compare-round2/repeat-3/eval-run-diff-smoke-4388qmuf/cases.jsonl",
+  "templates_dir": "/data/factory-workspaces/auto-20261219-prompteval-current-browser-recovery/review-evidence/browser-compare-round2/repeat-3/eval-run-diff-smoke-4388qmuf/templates",
+  "storage_dir": "/data/factory-workspaces/auto-20261219-prompteval-current-browser-recovery/review-evidence/browser-compare-round2/repeat-3/eval-run-diff-smoke-4388qmuf/results",
+  "failure_workbench_dir": "/data/factory-workspaces/auto-20261219-prompteval-current-browser-recovery/review-evidence/browser-compare-round2/repeat-3/eval-run-diff-smoke-4388qmuf/failure-workbench",
+  "provider": {
+    "type": "openai-compatible",
+    "base_url": "http://127.0.0.1:39229/v1",
+    "model": "offline-eval-run-diff-smoke"
+  },
+  "server": {
+    "host": "127.0.0.1",
+    "port": 53621
+  }
+}

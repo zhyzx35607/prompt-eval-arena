@@ -493,6 +493,9 @@ def main(homepage_entry: bool = False) -> None:
                     page.on("console", lambda message: page_errors.append(message.text)
                             if message.type == "error" else None)
                     page.on("pageerror", lambda error: page_errors.append(str(error)))
+                    page.on("requestfailed", lambda request: page_errors.append(
+                        f"Request failed ({request.failure}): {request.url}"
+                    ))
                     page.on("response", lambda response: page_errors.append(
                         f"HTTP {response.status}: {response.url}"
                     ) if response.status >= 500 else None)

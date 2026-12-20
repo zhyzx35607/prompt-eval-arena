@@ -1,0 +1,192 @@
+{
+  "baseline": {
+    "id": "9990dbec-bee4-4945-9450-c313bcfea4b4",
+    "created_at": "2026-12-20T03:01:06.172037+00:00",
+    "model": "offline-eval-run-diff-smoke",
+    "variant": "Baseline"
+  },
+  "candidate": {
+    "id": "4a7d4ed0-ead7-41bb-8183-0d958085a64d",
+    "created_at": "2026-12-20T03:01:06.996588+00:00",
+    "model": "offline-eval-run-diff-smoke",
+    "variant": "Candidate"
+  },
+  "dataset_id": null,
+  "comparison_status": "no_shared_samples",
+  "message": "两次实验没有共同样本，无法进行逐样本评分比较。",
+  "scoring_configuration": {
+    "baseline": {
+      "score_metric": "case_pass_rate",
+      "score_scale": "0_to_1"
+    },
+    "candidate": {
+      "score_metric": "case_pass_rate",
+      "score_scale": "0_to_1"
+    },
+    "comparable": true,
+    "reason": "matching_score_configuration",
+    "message": "全局评分指标和尺度一致"
+  },
+  "total_cases": 2,
+  "summary": {
+    "total_cases": 2,
+    "matched_cases": 0,
+    "shared_cases": 0,
+    "added_cases": 1,
+    "removed_cases": 1,
+    "improved_cases": 0,
+    "regressed_cases": 0,
+    "unchanged_cases": 0,
+    "pass_to_fail_cases": 0,
+    "fail_to_pass_cases": 0,
+    "still_passing_cases": 0,
+    "still_failing_cases": 0,
+    "incomparable_cases": 0,
+    "new_failures": 0,
+    "score_changes": 0,
+    "failure_category_changes": 0,
+    "answer_changes": 2,
+    "input_changes": 0,
+    "baseline_run_score": 100.0,
+    "candidate_run_score": 100.0,
+    "run_score_delta": 0.0,
+    "run_score_status": "available",
+    "run_score_message": "按两次运行各自的全部有效样本计算，已应用人工评分覆盖。",
+    "comparable_score_cases": 0,
+    "shared_baseline_average_score": null,
+    "shared_candidate_average_score": null,
+    "average_score_delta": null,
+    "average_score_delta_status": "no_comparable_scores",
+    "average_score_delta_message": "没有可比较的评分，平均分与变化暂不可用。"
+  },
+  "samples": [
+    {
+      "case_id": "baseline-only",
+      "tags": [],
+      "status": "移除样本",
+      "pass_transition": "仅基线",
+      "sample_presence": "候选缺失",
+      "baseline": {
+        "evaluation_id": "9990dbec-bee4-4945-9450-c313bcfea4b4",
+        "variant_name": "Baseline",
+        "tags": [],
+        "input": {
+          "text": "CASE: baseline-only"
+        },
+        "case": {
+          "id": "baseline-only",
+          "input": {
+            "text": "CASE: baseline-only"
+          },
+          "checks": [
+            {
+              "type": "contains",
+              "expected": "baseline-only"
+            }
+          ]
+        },
+        "expected": null,
+        "response": "{\"result\": \"baseline-only\"}",
+        "score": 100.0,
+        "passed": true,
+        "error": "",
+        "checks": [
+          {
+            "type": "contains",
+            "passed": true,
+            "detail": "expected response to contain 'baseline-only'"
+          }
+        ],
+        "scoring_basis": [
+          {
+            "type": "contains",
+            "expected": "baseline-only"
+          }
+        ],
+        "scoring_results_complete": true,
+        "failure_categories": []
+      },
+      "candidate": null,
+      "comparison_reason": "missing_candidate",
+      "comparability_reason": "候选未运行该样本",
+      "score_comparable": false,
+      "score_delta": null,
+      "score_changed": false,
+      "failure_category_changed": false,
+      "answer_changed": true,
+      "input_changed": false,
+      "new_failure": false,
+      "diff": [
+        {
+          "kind": "removed",
+          "text": "{\"result\": \"baseline-only\"}"
+        }
+      ]
+    },
+    {
+      "case_id": "candidate-only",
+      "tags": [],
+      "status": "新增样本",
+      "pass_transition": "仅候选",
+      "sample_presence": "基线缺失",
+      "baseline": null,
+      "candidate": {
+        "evaluation_id": "4a7d4ed0-ead7-41bb-8183-0d958085a64d",
+        "variant_name": "Candidate",
+        "tags": [],
+        "input": {
+          "text": "CASE: candidate-only"
+        },
+        "case": {
+          "id": "candidate-only",
+          "input": {
+            "text": "CASE: candidate-only"
+          },
+          "checks": [
+            {
+              "type": "contains",
+              "expected": "candidate-only"
+            }
+          ]
+        },
+        "expected": null,
+        "response": "{\"result\": \"candidate-only\"}",
+        "score": 100.0,
+        "passed": true,
+        "error": "",
+        "checks": [
+          {
+            "type": "contains",
+            "passed": true,
+            "detail": "expected response to contain 'candidate-only'"
+          }
+        ],
+        "scoring_basis": [
+          {
+            "type": "contains",
+            "expected": "candidate-only"
+          }
+        ],
+        "scoring_results_complete": true,
+        "failure_categories": []
+      },
+      "comparison_reason": "missing_baseline",
+      "comparability_reason": "基线未运行该样本",
+      "score_comparable": false,
+      "score_delta": null,
+      "score_changed": false,
+      "failure_category_changed": false,
+      "answer_changed": true,
+      "input_changed": false,
+      "new_failure": false,
+      "diff": [
+        {
+          "kind": "added",
+          "text": "{\"result\": \"candidate-only\"}"
+        }
+      ]
+    }
+  ],
+  "status": "no_shared_samples",
+  "reason": null
+}

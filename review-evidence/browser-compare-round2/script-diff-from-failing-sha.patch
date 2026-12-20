@@ -1,0 +1,45 @@
+diff --git a/scripts/smoke_eval_run_diff.py b/scripts/smoke_eval_run_diff.py
+index e8d8568..9b36fb1 100644
+--- a/scripts/smoke_eval_run_diff.py
++++ b/scripts/smoke_eval_run_diff.py
+@@ -491,10 +491,13 @@ def main(homepage_entry: bool = False) -> None:
+                     page = browser.new_page()
+                     page_errors = []
+                     page.on("console", lambda message: page_errors.append(message.text)
+                             if message.type == "error" else None)
+                     page.on("pageerror", lambda error: page_errors.append(str(error)))
++                    page.on("requestfailed", lambda request: page_errors.append(
++                        f"Request failed ({request.failure}): {request.url}"
++                    ))
+                     page.on("response", lambda response: page_errors.append(
+                         f"HTTP {response.status}: {response.url}"
+                     ) if response.status >= 500 else None)
+                     page.goto(base_url + "/", wait_until="networkidle")
+                     evaluation_picker = page.locator("#saved-evaluation")
+@@ -598,10 +601,14 @@ def main(homepage_entry: bool = False) -> None:
+                     expect(added.locator(".comparison-summary")).to_contain_text("新增样本")
+                     expect(added.locator(".badge.coverage")).to_have_text("基线缺失")
+                     expect(added.locator(".answer-column").nth(0).locator(".answer-text")).to_have_text("此实验未运行该样本")
+                     expect(added.locator(".answer-column").nth(0).locator(".score-value")).to_have_text("未评分")
+ 
++                    screenshot_path = output / "comparison.png"
++                    if args.output:
++                        page.screenshot(path=str(screenshot_path), full_page=True)
++
+                     page.locator("#baseline-evaluation").select_option(isolated_evaluations[0]["id"])
+                     page.locator("#candidate-evaluation").select_option(isolated_evaluations[1]["id"])
+                     page.locator("#baseline-variant").select_option("Baseline")
+                     page.locator("#candidate-variant").select_option("Candidate")
+                     page.locator("#compare-button").click()
+@@ -666,10 +673,11 @@ def main(homepage_entry: bool = False) -> None:
+                         "no_shared_samples_status_and_notice": "已验证",
+                         "browser_errors_or_http_5xx": page_errors,
+                     }
+                     if args.output:
+                         summary["output_directory"] = str(output)
++                        summary["comparison_screenshot"] = str(screenshot_path)
+                     (output / "summary.json").write_text(
+                         json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+                     )
+                 finally:
+                     browser.close()

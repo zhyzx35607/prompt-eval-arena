@@ -1,0 +1,10 @@
+Building source distribution...
+error: Failed to build `/data/factory-workspaces/auto-20261219-prompteval-current-browser-recovery`
+  cause: Failed to resolve requirements from `build-system.requires`
+  cause: No solution found when resolving: `hatchling>=1.24`
+  cause: Request failed after 3 retries in 10.0s
+  cause: Failed to fetch: https://pypi.org/simple/hatchling/
+  cause: error sending request for url (https://pypi.org/simple/hatchling/)
+  cause: client error (Connect)
+  cause: tcp connect error
+  cause: Connection refused (os error 111)

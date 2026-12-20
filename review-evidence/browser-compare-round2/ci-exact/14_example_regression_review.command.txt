@@ -1,0 +1,1 @@
+uv run --with playwright python examples/regression_review/smoke.py

@@ -1,0 +1,1 @@
+PYTHONPATH=src python scripts/smoke_eval_run_diff.py --output review-evidence/browser-compare-round2/repeat-2

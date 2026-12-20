@@ -1,0 +1,5 @@
+{"id": "improved-score", "input": {"text": "CASE: improved-score"}, "checks": [{"type": "contains", "expected": "good"}, {"type": "contains", "expected": "approved"}]}
+{"id": "regressed-score", "input": {"text": "CASE: regressed-score"}, "checks": [{"type": "contains", "expected": "good"}, {"type": "contains", "expected": "approved"}]}
+{"id": "unchanged-score", "input": {"text": "CASE: unchanged-score"}, "checks": [{"type": "contains", "expected": "steady"}, {"type": "contains", "expected": "bonus"}]}
+{"id": "baseline-only", "input": {"text": "CASE: baseline-only"}, "checks": [{"type": "contains", "expected": "baseline-only"}]}
+{"id": "candidate-only", "input": {"text": "CASE: candidate-only"}, "checks": [{"type": "contains", "expected": "candidate-only"}]}

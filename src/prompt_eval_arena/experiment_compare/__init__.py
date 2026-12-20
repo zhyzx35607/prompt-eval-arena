@@ -30,6 +30,13 @@ def build_comparison(
     Category maps are optional case-id to category mappings from the existing
     error-bucket store. Evaluation rows remain useful without manual labels and
     failed, unlabelled samples are reported as ``未分类``.
+
+    Rows without a usable case ID, rows with duplicate IDs, and rows whose ID
+    conflicts with a duplicate on the other side are returned in the root-level
+    ``unmatched_records`` list. Each record contains ``side``, zero-based
+    ``row_index``, ``case_id``, ``reason``, and the original ``row``. These rows
+    are never paired by position and are excluded from ``samples`` and summary
+    counts.
     """
     if not isinstance(baseline_eval, dict) or not isinstance(candidate_eval, dict):
         raise ValueError("请选择有效的两次实验")
@@ -44,8 +51,35 @@ def build_comparison(
     baseline = _apply_ratings(baseline, baseline_ratings or [])
     candidate = _apply_ratings(candidate, candidate_ratings or [])
 
-    baseline_rows = _rows_by_id(baseline)
-    candidate_rows = _rows_by_id(candidate)
+    baseline_rows, baseline_row_indexes, baseline_unmatched, baseline_duplicates = _rows_by_id_with_unmatched(
+        baseline, "baseline",
+    )
+    candidate_rows, candidate_row_indexes, candidate_unmatched, candidate_duplicates = _rows_by_id_with_unmatched(
+        candidate, "candidate",
+    )
+    unmatched_records = baseline_unmatched + candidate_unmatched
+    duplicate_ids = baseline_duplicates | candidate_duplicates
+    for case_id in duplicate_ids:
+        if case_id in baseline_rows:
+            unmatched_records.append({
+                "side": "baseline",
+                "row_index": baseline_row_indexes[case_id],
+                "case_id": case_id,
+                "reason": "duplicate_case_id",
+                "row": baseline_rows.pop(case_id),
+            })
+        if case_id in candidate_rows:
+            unmatched_records.append({
+                "side": "candidate",
+                "row_index": candidate_row_indexes[case_id],
+                "case_id": case_id,
+                "reason": "duplicate_case_id",
+                "row": candidate_rows.pop(case_id),
+            })
+    unmatched_records.sort(key=lambda record: (
+        0 if record["side"] == "baseline" else 1,
+        record["row_index"],
+    ))
     case_ids = list(baseline_rows)
     case_ids.extend(case_id for case_id in candidate_rows if case_id not in baseline_rows)
     samples = [
@@ -162,6 +196,7 @@ def build_comparison(
         "total_cases": total,
         "summary": summary,
         "samples": samples,
+        "unmatched_records": unmatched_records,
     }
 
 
@@ -794,6 +829,64 @@ def _rows_by_id(variant: dict[str, Any]) -> dict[str, dict[str, Any]]:
             raise ValueError(f"样本编号重复：{row['case_id']}")
         result[row["case_id"]] = row
     return result
+
+
+def _rows_by_id_with_unmatched(
+    variant: dict[str, Any], side: str,
+) -> tuple[dict[str, dict[str, Any]], dict[str, int], list[dict[str, Any]], set[str]]:
+    rows = variant.get("rows")
+    if not isinstance(rows, list):
+        raise ValueError("实验结果缺少样本数据")
+    grouped: dict[str, list[tuple[int, dict[str, Any]]]] = {}
+    unmatched: list[dict[str, Any]] = []
+    for row_index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            unmatched.append({
+                "side": side,
+                "row_index": row_index,
+                "case_id": None,
+                "reason": "invalid_row",
+                "row": row,
+            })
+            continue
+        case_id = row.get("case_id")
+        if not isinstance(case_id, str):
+            reason = "missing_case_id" if case_id is None else "invalid_case_id"
+            unmatched.append({
+                "side": side,
+                "row_index": row_index,
+                "case_id": case_id,
+                "reason": reason,
+                "row": row,
+            })
+            continue
+        if not case_id.strip():
+            unmatched.append({
+                "side": side,
+                "row_index": row_index,
+                "case_id": case_id,
+                "reason": "missing_case_id",
+                "row": row,
+            })
+            continue
+        grouped.setdefault(case_id, []).append((row_index, row))
+
+    result: dict[str, dict[str, Any]] = {}
+    row_indexes: dict[str, int] = {}
+    duplicate_ids = set()
+    for case_id, entries in grouped.items():
+        if len(entries) > 1:
+            duplicate_ids.add(case_id)
+            unmatched.extend({
+                "side": side,
+                "row_index": row_index,
+                "case_id": case_id,
+                "reason": "duplicate_case_id",
+                "row": row,
+            } for row_index, row in entries)
+            continue
+        row_indexes[case_id], result[case_id] = entries[0]
+    return result, row_indexes, unmatched, duplicate_ids
 
 
 def _experiment_info(evaluation: dict[str, Any], variant: dict[str, Any]) -> dict[str, Any]:

@@ -361,6 +361,163 @@ def test_added_and_removed_cases_keep_presence_statuses_without_score_comparison
     assert [sample["case_id"] for sample in comparison["samples"]] == ["added", "shared", "removed"]
 
 
+def test_comparison_pairs_rows_by_case_id_and_preserves_responses_in_exports():
+    basis = [{"type": "exact", "value": "expected"}]
+
+    def row(case_id, response, passed):
+        return {
+            "case_id": case_id,
+            "case": {"id": case_id, "input": f"input {case_id}", "checks": basis},
+            "response": response,
+            "passed": passed,
+            "checks": [{"passed": passed}],
+        }
+
+    baseline = {"id": "before", "variants": [{"name": "before", "rows": [
+        row("alpha", "baseline alpha", True),
+        row("beta", "baseline beta", False),
+    ]}]}
+    candidate = {"id": "after", "variants": [{"name": "after", "rows": [
+        row("beta", "candidate beta", True),
+        row("alpha", "candidate alpha", False),
+    ]}]}
+
+    comparison = build_comparison(baseline, candidate)
+    samples = {sample["case_id"]: sample for sample in comparison["samples"]}
+
+    assert samples["alpha"]["baseline"]["response"] == "baseline alpha"
+    assert samples["alpha"]["candidate"]["response"] == "candidate alpha"
+    assert samples["alpha"]["pass_transition"] == "通过转失败"
+    assert samples["beta"]["baseline"]["response"] == "baseline beta"
+    assert samples["beta"]["candidate"]["response"] == "candidate beta"
+    assert samples["beta"]["pass_transition"] == "失败转通过"
+
+    csv_rows = list(csv.DictReader(StringIO(export_csv(comparison))))
+    csv_by_id = {row["样本编号"]: row for row in csv_rows}
+    assert csv_by_id["alpha"]["基线回答"] == "baseline alpha"
+    assert csv_by_id["alpha"]["候选回答"] == "candidate alpha"
+    assert csv_by_id["beta"]["基线回答"] == "baseline beta"
+    assert csv_by_id["beta"]["候选回答"] == "candidate beta"
+    markdown = export_markdown(comparison)
+    assert "| alpha | input alpha | input alpha | baseline alpha | candidate alpha |" in markdown
+    assert "| beta | input beta | input beta | baseline beta | candidate beta |" in markdown
+
+
+def test_comparison_keeps_invalid_and_duplicate_case_ids_unmatched():
+    basis = [{"type": "exact", "value": "expected"}]
+
+    def row(case_id, response, passed):
+        return {
+            "case_id": case_id,
+            "case": {"id": case_id, "input": f"input {case_id}", "checks": basis},
+            "response": response,
+            "passed": passed,
+            "checks": [{"passed": passed}],
+        }
+
+    baseline_rows = [
+        row("shared", "baseline shared", True),
+        row("removed", "baseline removed", True),
+        {"input": "missing id"},
+        {"case_id": ""},
+        {"case_id": None},
+        {"case_id": 7},
+        row("duplicate", "first duplicate", True),
+        row("duplicate", "second duplicate", False),
+    ]
+    candidate_rows = [
+        row("shared", "candidate shared", False),
+        row("added", "candidate added", True),
+        row("duplicate", "candidate duplicate", True),
+        {"input": "candidate missing id"},
+    ]
+
+    def experiment(identifier, rows):
+        return {"id": identifier, "variants": [{"name": identifier, "rows": rows}]}
+
+    comparison = build_comparison(
+        experiment("before", baseline_rows),
+        experiment("after", candidate_rows),
+    )
+
+    samples = {sample["case_id"]: sample for sample in comparison["samples"]}
+    assert set(samples) == {"shared", "added", "removed"}
+    assert samples["shared"]["baseline"]["response"] == "baseline shared"
+    assert samples["shared"]["candidate"]["response"] == "candidate shared"
+    assert samples["shared"]["pass_transition"] == "通过转失败"
+    assert samples["added"]["status"] == "新增样本"
+    assert samples["removed"]["status"] == "移除样本"
+    assert comparison["summary"]["shared_cases"] == 1
+    assert comparison["summary"]["added_cases"] == 1
+    assert comparison["summary"]["removed_cases"] == 1
+    assert comparison["summary"]["total_cases"] == 3
+
+    assert [
+        (record["side"], record["row_index"], record["case_id"], record["reason"])
+        for record in comparison["unmatched_records"]
+    ] == [
+        ("baseline", 2, None, "missing_case_id"),
+        ("baseline", 3, "", "missing_case_id"),
+        ("baseline", 4, None, "missing_case_id"),
+        ("baseline", 5, 7, "invalid_case_id"),
+        ("baseline", 6, "duplicate", "duplicate_case_id"),
+        ("baseline", 7, "duplicate", "duplicate_case_id"),
+        ("candidate", 2, "duplicate", "duplicate_case_id"),
+        ("candidate", 3, None, "missing_case_id"),
+    ]
+
+
+def test_comparison_distinguishes_pass_fail_transitions_from_execution_errors():
+    basis = [{"type": "exact", "value": "expected"}]
+
+    def row(case_id, passed=None, error=None):
+        row_result = {
+            "case_id": case_id,
+            "case": {"id": case_id, "input": f"input {case_id}", "checks": basis},
+            "response": f"partial response {case_id}" if error else f"response {case_id}",
+            "passed": passed is True,
+            "checks": [{"passed": passed is True}],
+        }
+        if error:
+            row_result["error"] = error
+        return row_result
+
+    baseline = {"id": "before", "variants": [{"name": "before", "rows": [
+        row("regression", True),
+        row("recovery", False),
+        row("error-cleared", error="baseline execution failed"),
+        row("error-added", True),
+    ]}]}
+    candidate = {"id": "after", "variants": [{"name": "after", "rows": [
+        row("regression", False),
+        row("recovery", True),
+        row("error-cleared", True),
+        row("error-added", error="candidate execution failed"),
+    ]}]}
+
+    comparison = build_comparison(baseline, candidate)
+    samples = {sample["case_id"]: sample for sample in comparison["samples"]}
+
+    assert samples["regression"]["status"] == "退化"
+    assert samples["regression"]["pass_transition"] == "通过转失败"
+    assert samples["regression"]["new_failure"]
+    assert samples["recovery"]["status"] == "改进"
+    assert samples["recovery"]["pass_transition"] == "失败转通过"
+    assert not samples["recovery"]["new_failure"]
+    for case_id in ("error-cleared", "error-added"):
+        sample = samples[case_id]
+        assert sample["status"] == "不可比较"
+        assert sample["pass_transition"] == "不可比较"
+        assert sample["comparison_reason"] == "execution_error"
+        assert not sample["new_failure"]
+    assert samples["error-cleared"]["baseline"]["error"] == "baseline execution failed"
+    assert samples["error-added"]["candidate"]["error"] == "candidate execution failed"
+    assert comparison["summary"]["pass_to_fail_cases"] == 1
+    assert comparison["summary"]["fail_to_pass_cases"] == 1
+    assert comparison["summary"]["incomparable_cases"] == 2
+    assert comparison["summary"]["new_failures"] == 1
+
+
 def test_markdown_export_summarizes_presence_scores_and_applies_filter():
     basis = [{"type": "exact", "value": "expected"}]
 

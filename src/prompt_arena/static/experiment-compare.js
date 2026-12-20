@@ -73,7 +73,7 @@ function updateVariants(side, desired = "") {
 function clearComparison() {
   state.comparison = null;
   $("#comparison-result").hidden = true;
-  for (const format of ["csv", "markdown"]) {
+  for (const format of ["csv", "markdown", "new-regressions"]) {
     const link = $(`#export-${format}`);
     link.removeAttribute("href");
     link.setAttribute("aria-disabled", "true");
@@ -208,6 +208,34 @@ function renderTagFilter() {
   $("#comparison-tag-filter-clear").hidden = state.selectedTags.size === 0;
 }
 
+function renderUnmatchedRecords(records = []) {
+  const panel = $("#unmatched-records-panel");
+  const host = $("#unmatched-records-list");
+  $("#unmatched-records-count").textContent = records.length ? `${records.length} 条未匹配记录` : "";
+  panel.hidden = records.length === 0;
+  host.replaceChildren();
+  const reasons = {
+    duplicate_case_id: "样本编号重复，无法安全配对",
+    invalid_case_id: "样本编号格式无效",
+    invalid_row: "样本记录格式无效",
+    missing_case_id: "缺少样本编号",
+  };
+  for (const record of records) {
+    const item = node("article", "unmatched-record");
+    const sideLabel = record.side === "candidate" ? "候选" : "基线";
+    const heading = node("div", "unmatched-record-heading");
+    heading.append(
+      node("strong", "", `${sideLabel} · 原始第 ${Number(record.row_index) + 1} 条`),
+      node("span", "unmatched-record-id", `样本编号：${display(record.case_id)}`),
+    );
+    item.append(heading, node("p", "unmatched-record-reason", reasons[record.reason] || display(record.reason)));
+    const details = node("details", "unmatched-record-details");
+    details.append(node("summary", "", "查看原始记录"), node("pre", "", display(record.row)));
+    item.append(details);
+    host.append(item);
+  }
+}
+
 function renderSample(sample) {
   const isNotComparable = incomparable(sample);
   const status = isNotComparable ? "不可比较" : ({ 退化: "退步", 无变化: "持平" }[sample.status] || sample.status);
@@ -246,12 +274,20 @@ function renderSample(sample) {
 function renderCases() {
   if (!state.comparison) return;
   renderTagFilter();
+  renderUnmatchedRecords(state.comparison.unmatched_records || []);
   const filter = $("#change-filter").value;
-  const key = { score: "score_changed", failure_category: "failure_category_changed", answer: "answer_changed" }[filter];
   const selectedTags = [...state.selectedTags];
   const tagMatch = $("#tag-match").value;
   const samples = state.comparison.samples.filter((sample) => {
-    const matchesChange = !key || (filter !== "score" || !incomparable(sample)) && sample[key];
+    const hasBothSides = Boolean(sample.baseline && sample.candidate);
+    const matchesChange = filter === "all"
+      || filter === "score" && !incomparable(sample) && sample.score_changed
+      || filter === "failure_category" && sample.failure_category_changed
+      || filter === "answer" && sample.answer_changed
+      || filter === "new_pass" && sample.pass_transition === "失败转通过"
+      || filter === "new_failure" && sample.pass_transition === "通过转失败"
+      || filter === "execution_error" && hasBothSides
+        && Boolean(sample.baseline.error) !== Boolean(sample.candidate.error);
     const tags = sampleTags(sample);
     const matchesTags = !selectedTags.length || (tagMatch === "all"
       ? selectedTags.every((tag) => tags.includes(tag))
@@ -269,6 +305,12 @@ function renderCases() {
   markdownLink.href = `/api/experiment-compare/export.md?${query()}`;
   markdownLink.removeAttribute("aria-disabled");
   markdownLink.removeAttribute("tabindex");
+  const regressionParams = query({ includeTagFilters: false });
+  regressionParams.delete("filter");
+  const regressionLink = $("#export-new-regressions");
+  regressionLink.href = `/api/experiment-compare/export-new-regressions.jsonl?${regressionParams}`;
+  regressionLink.removeAttribute("aria-disabled");
+  regressionLink.removeAttribute("tabindex");
   history.replaceState(null, "", `${location.pathname}?${query()}`);
 }
 
@@ -355,6 +397,6 @@ $("#comparison-tag-filter-clear").addEventListener("click", () => {
   state.selectedTags.clear();
   renderCases();
 });
-if (["all", "score", "failure_category", "answer"].includes(initialQuery.get("filter"))) $("#change-filter").value = initialQuery.get("filter");
+if (["all", "score", "failure_category", "answer", "new_pass", "new_failure", "execution_error"].includes(initialQuery.get("filter"))) $("#change-filter").value = initialQuery.get("filter");
 if (["any", "all"].includes(initialQuery.get("tag_match"))) $("#tag-match").value = initialQuery.get("tag_match");
 loadEvaluations().then(() => { if (initialQuery.get("baseline_id") && initialQuery.get("candidate_id")) compare(); }).catch(showError);

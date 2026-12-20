@@ -60,6 +60,8 @@ jobs:
       - run: uv run --with playwright python scripts/smoke_eval_run_diff.py
       - name: 已保存评测逐样本对比冒烟验证
         run: uv run --with playwright python scripts/smoke_eval_run_compare.py
+      - name: 两次评测逐用例对比与回归复跑冒烟验证
+        run: uv run --with playwright python scripts/smoke_case_level_run_comparison.py
       - run: uv run --with playwright python scripts/smoke_regression_report.py
       - run: uv run --with playwright python examples/regression_review/smoke.py
       - run: uv run --with playwright python scripts/smoke_experiment_compare.py

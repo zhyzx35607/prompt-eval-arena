@@ -39,16 +39,20 @@
       </div>
       <div class="selection-actions"><p id="page-status" class="status" role="status" aria-live="polite">正在读取已保存实验…</p><button id="compare-button" class="primary" type="button" disabled>开始对比</button></div>
       <div id="page-error" class="error" role="alert" hidden></div>
-      <details class="comparison-help"><summary>如何读取对比结果</summary><p>使用原始样本编号对齐两次实验。没有数据集标识的旧评测需包含共同样本；仅一侧运行的样本会单独标记。只有两侧评分依据一致时才比较评分与通过状态；评分依据缺失或不同的样本会标记为“不可比较”，但仍可检查答案、输入、检查项和两侧各自的评分。失败类别优先使用失败复盘中的分类。</p><p>左侧红色删除线表示移除内容，右侧绿色背景表示新增内容。筛选只保留所选类型有变化的样本；评分筛选不会包含不可比较的样本；导出 CSV 与 Markdown 均与当前筛选一致。每侧的“原始样本详情”可查看完整评分卡和原始报告。</p></details>
+      <details class="comparison-help"><summary>如何读取对比结果</summary><p>使用原始样本编号对齐两次实验。没有数据集标识的旧评测需包含共同样本；仅一侧运行的样本会单独标记。没有有效编号或编号重复的记录会列在未匹配记录中，不会按行号配对。只有两侧评分依据一致时才比较评分与通过状态；评分依据缺失或不同的样本会标记为“不可比较”，但仍可检查答案、输入、检查项和两侧各自的评分。失败类别优先使用失败复盘中的分类。</p><p>左侧红色删除线表示移除内容，右侧绿色背景表示新增内容。筛选只保留所选类型有变化的已对齐样本；评分及通过状态筛选不会包含不可比较的样本。导出 CSV 与 Markdown 均与当前筛选一致；新增回归 JSONL 则用于导出可复跑的候选回归样本。每侧的“原始样本详情”可查看完整评分卡和原始报告。</p></details>
     </section>
 
     <section id="comparison-result" hidden>
       <div class="section-title result-heading"><div><p class="eyebrow">02 / 对比结果</p><h2>变化概览</h2><p id="comparison-meta" class="subtle"></p></div></div>
       <div id="comparison-notices" class="comparison-notices" role="status" aria-live="polite"></div>
       <div id="comparison-summary" class="metrics" aria-live="polite"></div>
+      <section id="unmatched-records-panel" class="panel unmatched-panel" aria-labelledby="unmatched-records-title" hidden>
+        <div class="section-title"><div><p class="eyebrow">未参与配对</p><h2 id="unmatched-records-title">未匹配记录</h2><p class="subtle">这些记录未计入对齐样本及摘要，也不会按行号与另一侧配对。</p></div><span id="unmatched-records-count" class="subtle"></span></div>
+        <div id="unmatched-records-list" class="unmatched-records"></div>
+      </section>
       <section class="panel cases-panel" aria-labelledby="cases-title">
         <div class="cases-heading"><div><p class="eyebrow">03 / 样本明细</p><h2 id="cases-title">逐条回答与评分</h2><p id="case-count-label" class="subtle" role="status" aria-live="polite"></p></div>
-          <div class="case-actions"><label for="change-filter">查看范围<select id="change-filter"><option value="all">全部样本</option><option value="score">仅评分变化</option><option value="failure_category">仅失败类别变化</option><option value="answer">仅回答文本变化</option></select></label><a id="export-csv" class="secondary" href="#" download>导出当前差异清单</a><a id="export-markdown" class="secondary" download aria-disabled="true" tabindex="-1">导出 Markdown</a></div>
+          <div class="case-actions"><label for="change-filter">查看范围<select id="change-filter"><option value="all">全部样本</option><option value="score">仅评分变化</option><option value="failure_category">仅失败类别变化</option><option value="answer">仅回答文本变化</option><option value="new_pass">仅失败转通过（新增通过）</option><option value="new_failure">仅通过转失败（新增失败）</option><option value="execution_error">仅执行错误状态变化</option></select></label><a id="export-csv" class="secondary" href="#" download>导出当前差异清单</a><a id="export-markdown" class="secondary" download aria-disabled="true" tabindex="-1">导出 Markdown</a><a id="export-new-regressions" class="secondary" download aria-disabled="true" tabindex="-1">下载新增回归 JSONL</a></div>
         </div>
         <div class="comparison-tag-filter">
           <div class="tag-filter-heading"><strong>按案例标签筛选</strong><span id="comparison-tag-filter-status" class="subtle"></span><button id="comparison-tag-filter-clear" class="secondary" type="button" hidden>清除标签</button></div>

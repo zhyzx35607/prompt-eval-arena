@@ -1,4 +1,4 @@
-"""Verify browser-downloaded failed cases can be rerun through the real CLI."""
+"""验证浏览器下载的失败案例能通过正式命令行入口重跑。"""
 
 import argparse
 import json
@@ -156,8 +156,8 @@ def wait_for_server(base_url: str, process: subprocess.Popen, log_path: Path, ti
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, help="Directory retaining logs, downloads, and screenshots")
-    parser.add_argument("--timeout", type=int, default=30, help="Server and browser startup timeout in seconds")
+    parser.add_argument("--output", type=Path, help="保存日志、下载文件和截图的目录")
+    parser.add_argument("--timeout", type=int, default=30, help="服务和浏览器的启动超时秒数")
     args = parser.parse_args()
     root = args.output.resolve() if args.output else Path(tempfile.mkdtemp(
         prefix="failed-case-rerun-smoke-", dir=os.environ.get("TMPDIR") or None,
@@ -291,6 +291,10 @@ def main() -> None:
                 page = browser.new_page(accept_downloads=True, viewport={"width": 1440, "height": 1100})
                 page.set_default_timeout(args.timeout * 1000)
                 page.on("pageerror", lambda error: browser_errors.append(str(error)))
+                page.on("console", lambda message: browser_errors.append(message.text)
+                        if message.type == "error" else None)
+                page.on("response", lambda response: browser_errors.append(f"HTTP {response.status}: {response.url}")
+                        if response.status >= 500 else None)
                 try:
                     page.goto(f"{base_url}/#evaluation={initial['evaluation_id']}")
                     expect(page.locator("#results-section")).to_be_visible()
@@ -301,10 +305,13 @@ def main() -> None:
                     page.locator(".failed-case-export").scroll_into_view_if_needed()
                     page.screenshot(path=str(root / "source-evaluation.png"), full_page=True)
 
-                    for label, selector, include_errors, expected_ids in [
-                        ("scoring-failures", "#download-scoring-failures", False, ["score-fail"]),
-                        ("failures-with-errors", "#download-failures-with-errors", True,
-                         ["score-fail", "execution-error"]),
+                    for label, selector, export_query, expected_filename, expected_ids in [
+                        ("scoring-failures", "#download-scoring-failures", "include_errors=0",
+                         "failed-cases.jsonl", ["score-fail"]),
+                        ("execution-errors", "#download-execution-errors", "failure_mode=execution_errors",
+                         "failed-execution-errors.jsonl", ["execution-error"]),
+                        ("failures-with-errors", "#download-failures-with-errors", "include_errors=1",
+                         "failed-cases-with-errors.jsonl", ["score-fail", "execution-error"]),
                     ]:
                         with page.expect_download() as download_event:
                             page.locator(selector).click()
@@ -312,7 +319,7 @@ def main() -> None:
                         download_path = root / f"{label}.jsonl"
                         download.save_as(download_path)
                         assert download.failure() is None
-                        assert download.suggested_filename.endswith(".jsonl"), download.suggested_filename
+                        assert download.suggested_filename == expected_filename, download.suggested_filename
                         exported_cases = [
                             json.loads(line)
                             for line in download_path.read_text(encoding="utf-8").splitlines()
@@ -326,11 +333,11 @@ def main() -> None:
                             assert exported_case["provenance"] == {
                                 "source": "smoke_failed_case_rerun", "case_id": case_id,
                             }, exported_case
-                        assert exported_cases[0]["input"]["text"] == CHINESE_INPUT
+                            if case_id == "score-fail":
+                                assert exported_case["input"]["text"] == CHINESE_INPUT
                         export_status, export_body = api_request(
                             base_url,
-                            f"/api/evaluations/{initial['evaluation_id']}/failed-cases.jsonl"
-                            f"?include_errors={int(include_errors)}",
+                            f"/api/evaluations/{initial['evaluation_id']}/failed-cases.jsonl?{export_query}",
                         )
                         assert export_status == 200, export_body
                         assert [json.loads(line) for line in export_body.splitlines()] == exported_cases
@@ -371,8 +378,10 @@ def main() -> None:
                     with requests_lock:
                         before_empty_requests = list(provider_requests)
                     records_before_empty = set(storage_path.glob("*.json"))
-                    for selector, include_errors in [
-                        ("#download-scoring-failures", False), ("#download-failures-with-errors", True),
+                    for selector, export_query in [
+                        ("#download-scoring-failures", "include_errors=0"),
+                        ("#download-execution-errors", "failure_mode=execution_errors"),
+                        ("#download-failures-with-errors", "include_errors=1"),
                     ]:
                         with page.expect_response(lambda response: "failed-cases.jsonl" in response.url) as empty_response:
                             page.locator(selector).click()
@@ -382,7 +391,7 @@ def main() -> None:
                         empty_status, empty_body = api_request(
                             base_url,
                             f"/api/evaluations/{downloaded_reruns[-1]}/failed-cases.jsonl"
-                            f"?include_errors={int(include_errors)}",
+                            f"?{export_query}",
                         )
                         assert empty_status == 204 and empty_body == b"", (empty_status, empty_body)
                     page.wait_for_timeout(300)

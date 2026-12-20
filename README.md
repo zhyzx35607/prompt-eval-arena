@@ -258,9 +258,9 @@ python scripts/smoke_eval_run_csv.py
 
 脚本核验四条结果记录、字段与源评测一致、UTF-8 BOM、中文及含逗号/引号/换行的文本、缺失字段留空，并确认导出不会新增模型请求或改动源评测。成功时输出包含 `status: "ok"` 的 JSON 摘要；此本地协议服务只验证评测与导出流程，不代表真实模型质量。
 
-## 将已保存评测中的失败样例导出为数据集
+## 将已保存评测中的失败样例导出为 JSONL 案例文件
 
-要将评分未通过的样例导出为 JSONL 数据集，可使用 `evaluation export-failed-cases`。默认扫描所有提示词版本；使用 `--variant` 可只导出指定版本。请求执行错误默认不纳入；若需一并导出这些案例，添加 `--include-errors`。导出结果会保留案例内容，并记录来源评测、提示词版本、案例编号及已保存的模型回答。
+要将评分未通过的样例导出为可复测的 JSONL 案例文件，可使用 `evaluation export-failed-cases`。默认扫描所有提示词版本；使用 `--variant` 可只导出指定版本。请求执行错误默认不纳入；若需一并导出这些案例，添加 `--include-errors`。导出结果会保留案例内容，并记录来源评测、提示词版本、案例编号及已保存的模型回答。该文件可直接交给 `run --cases-file`，不必先导入为命名数据集。
 
 ### 通过网页工作台导出失败样例
 
@@ -271,6 +271,7 @@ python scripts/smoke_eval_run_csv.py
    ```
 
    打开 `http://127.0.0.1:8000`，在“提示词评测”中使用内置发票案例（`examples/cases/extraction.jsonl`）和 `Extract Concise` 模板（`examples/templates/extract_concise.txt`）开始评测。
+   失败数量取决于当前模型的实际回答，不保证一定有失败案例；继续前请确认结果页中所选版本至少有一条判分失败记录或执行错误。若两类都为零，页面没有可下载的案例；可在页面顶部“已保存评测”选择器切换到有失败记录的评测。
 2. 打开结果页，在“导出失败案例 JSONL”区域选择要导出的提示词版本，或保留“全部版本”，然后按需选择下载入口：
    - “仅下载判分失败”：只下载模型请求已完成、但评分检查未通过的案例，不包含执行错误。
    - “仅下载执行错误”：只下载模型请求或评测执行阶段出错的案例，不包含只有判分失败的案例。
@@ -279,9 +280,9 @@ python scripts/smoke_eval_run_csv.py
    页面分别统计两类案例；同一案例在不同提示词版本中可能分别判分失败或执行出错，因此可同时计入两类，但合并下载只保留一份原始案例。
 3. 如果当前所选版本没有判分失败或执行错误，页面会显示“当前选择没有失败案例”；如果所选下载类型没有可导出的记录，下载状态会显示“没有符合条件的案例可下载。”
 
-三个下载入口下方始终显示复测说明，无论是否存在失败案例：导出的 JSONL 可直接使用 `run --cases-file` 复测，也可以导入 JSONL 数据集并重新评测。网页下载的 JSONL 是原始案例快照，只包含案例字段，不包含 API key、其他凭据、服务配置、服务器日志或模型请求日志。
+三个下载入口下方始终显示复测说明，无论是否存在失败案例：导出的 JSONL 案例文件可直接使用 `run --cases-file` 复测，也可以导入 JSONL 数据集并重新评测。网页下载的 JSONL 是原始案例快照，只包含案例字段，不包含 API key、其他凭据、服务配置、服务器日志或模型请求日志。
 
-将浏览器下载的文件保存或移动到 `.prompt-arena/failures.jsonl`（也可以将下面的路径替换为实际下载位置）。修改 `examples/templates/extract_concise.txt` 后，通过原有 `run` 入口指定 `--cases-file` 重跑，以保留导出的案例字段和判分规则：
+将浏览器下载的 JSONL 案例文件保存或移动到 `.prompt-arena/failures.jsonl`（也可以将下面的路径替换为实际下载位置）。修改 `examples/templates/extract_concise.txt` 后，通过原有 `run` 入口指定 `--cases-file` 重跑，以保留导出的案例字段和判分规则：
 
 ```sh
 uv run prompt-arena run --config examples/ollama.yaml \
@@ -295,50 +296,25 @@ uv run prompt-arena evaluation export-failed-cases \
   --output .prompt-arena/failures.jsonl
 ```
 
+网页下载与 CLI 导出是两种替代方式；下面的 CLI 命令不要与前面的网页下载步骤共用同一路径，否则后一次导出会覆盖前一份 JSONL。若要同时保留两份文件，请为 `--output` 指定不同路径。
+
 将 `EVALUATION_UUID` 替换为已保存评测的编号即可运行。需要纳入请求执行错误时，在命令中加入 `--include-errors`。如果评测结果来自较早版本、未保存完整案例内容，可用 `--source-dataset` 指定当时使用的 JSONL 数据集；命令会按案例编号精确匹配，补全原始案例内容。例如在上面的命令中添加 `--source-dataset examples/cases/extraction.jsonl`。该命令只读取已保存评测和可选的源数据集，不会调用模型或修改它们。
 
 导出的 JSONL 可直接交给 `run --cases-file` 复测，保留每个样例原有的 `checks` 判分规则和来源信息；此选项与 `--dataset-id` 互斥，不必先通过 `dataset import` 重建数据集。
 
-```sh
-uv run prompt-arena run --config examples/ollama.yaml \
-  --cases-file .prompt-arena/failures.jsonl --template "Extract Concise"
-```
+这里的流程是“导出失败案例 JSONL、修改模板、再用原有 `run` 入口复测”。如果只想从原评测中筛选错误或低分样本并立即重跑，可改用下一节的 `evaluation rerun-failed`；它直接读取已保存评测，不需要先导出 JSONL，且可用 `--prompt-file` 指定新模板。
 
 如果希望把失败用例另存为可复用的命名数据集，也可以先用 CLI 导入，再通过 `--dataset-id` 运行。注意这不是无损替代：导入只映射 `input`、`expected` 和 `id`，会为每个样例重建一个 `exact` 检查项，并丢弃导出记录中的原有 `checks`、`provenance` 和标签。若要保留导出的判分规则与来源信息，请使用上面的 `--cases-file` 方式。
-
-先预览映射结果和失败行：
-
-```sh
-uv run prompt-arena dataset import .prompt-arena/failures.jsonl \
-  --config examples/ollama.yaml \
-  --input-field input --expected-field expected --id-field id \
-  --name "失败样例复测" --dry-run \
-  --failures-output .prompt-arena/import-failures.jsonl
-```
-
-确认预览后，去掉 `--dry-run` 再导入；从 JSON 摘要中复制 `dataset_id`，然后运行：
-
-```sh
-uv run prompt-arena dataset import .prompt-arena/failures.jsonl \
-  --config examples/ollama.yaml \
-  --input-field input --expected-field expected --id-field id \
-  --name "失败样例复测" \
-  --failures-output .prompt-arena/import-failures.jsonl
-
-DATASET_ID='替换为正式导入输出中的 dataset_id'
-uv run prompt-arena run --config examples/ollama.yaml \
-  --dataset-id "$DATASET_ID" --template "Extract Concise"
-```
 
 如果没有符合条件的失败样例，命令仍会创建空 JSONL 文件；终端结果会显示 `exported_count` 为 `0`、`empty_dataset` 为 `true`，并提示“没有符合条件的失败样例，已创建空 JSONL 文件”。
 
 ## 按错误或低分重跑已保存评测样本
 
-如果一次已保存评测中只有少数样本调用出错或得分偏低，可用 `evaluation rerun-failed` 按提示词版本筛选并重跑，不必重新运行全量案例。必须指定已保存评测编号和版本名称，并至少提供 `--errors` 或 `--below-score SCORE`。两个筛选条件同时提供时按 **OR** 合并：有调用错误，或得分低于阈值，任一成立即命中。得分范围为 0–1，`0.8` 表示 80%；阈值采用严格小于，恰好 `0.8` 不会命中。没有样本命中时，命令报告 0 条并结束，不调用模型，也不会创建重跑评测。默认沿用源评测保存的提示词；调试修改后的版本时可用 `--prompt-file` 指向新的 UTF-8 提示词模板文件。新模板仍以所选版本名称保存，因此可直接与原运行逐样例比较。
+如果一次已保存评测中只有少数样本调用出错或得分偏低，可用 `evaluation rerun-failed` 按提示词版本筛选并重跑，不必重新运行全量案例。必须指定已保存评测编号和版本名称，并至少提供 `--errors` 或 `--below-score SCORE`。两个筛选条件同时提供时按 **OR** 合并：有调用错误，或得分低于阈值，任一成立即命中。`--below-score` 比较单个样例的评分项通过比例（0–1），不是整份评测的通过率；`0.8` 表示 80%，阈值采用严格小于，恰好 `0.8` 不会命中。执行错误没有可用分数，需用 `--errors` 选择；仅指定 `--below-score` 不会命中它们。命中的记录必须保存完整原始案例快照和至少一个评分项，否则 CLI 无法安全重跑；该命令不支持通过 `--source-dataset` 补全旧记录。没有样本命中时，命令报告 0 条并结束，不调用模型，也不会创建重跑评测。默认沿用源评测保存的提示词；调试修改后的版本时可用 `--prompt-file` 指向新的 UTF-8 提示词模板文件。重跑沿用源评测中的服务类型、模型和温度；服务地址、凭据、超时等仍由当前 `--config` 提供。新模板仍以所选版本名称保存，因此可直接与原运行逐样例比较。
 
 ### 使用仓库自带样例
 
-以下流程从仓库自带的脱敏失败评测开始，将其复制到临时结果目录，避免改动示例文件。重跑会沿用已保存评测的模型设置，因此先把临时副本改为 Ollama；然后在仓库根目录同步依赖，确保 Ollama 服务正在运行，并下载本地模型：
+以下流程从仓库自带的脱敏失败评测开始，将其复制到临时结果目录，避免改动示例文件。为使用本地 Ollama，下例只修改副本中的服务类型和模型名，服务地址则由临时配置提供；保存的温度仍为 `0`。先在仓库根目录同步依赖，确保 Ollama 服务正在运行，并下载本地模型：
 
 ```sh
 uv sync
@@ -418,11 +394,17 @@ uv sync
 uv run python scripts/smoke_retry_failed_samples.py
 ```
 
-工作台 API 的既有重跑路径另有独立烟测：
+浏览器下载与重跑另有端到端烟测：它会下载判分失败、执行错误及合并后的 JSONL，经真实 `run --cases-file` 入口复测，并检查无失败案例时不会产生下载，同时覆盖 CLI 和工作台 API 的重跑路径。不需要外部模型服务，但需要项目依赖、Playwright Python 包及与其版本匹配的 Chromium。在仓库根目录将它们安装到同一个 Python 环境并激活后，即可直接运行脚本：
 
 ```sh
-uv run python scripts/smoke_failed_case_rerun.py
+uv sync
+. "${UV_PROJECT_ENVIRONMENT:-.venv}/bin/activate"
+uv pip install --python "$VIRTUAL_ENV/bin/python" playwright
+python -m playwright install chromium
+python scripts/smoke_failed_case_rerun.py
 ```
+
+若已安装与当前 Playwright 版本匹配的 Chromium，可跳过浏览器安装；若安装时指定了自定义缓存目录，运行脚本前也需将 `PLAYWRIGHT_BROWSERS_PATH` 导出为同一路径。Linux 若缺少浏览器所需系统库，可改用 `python -m playwright install --with-deps chromium` 安装（可能需要管理员权限）。
 
 ## 按标签筛选已保存评测结果
 

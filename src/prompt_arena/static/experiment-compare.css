@@ -10,8 +10,18 @@
 .comparison-notices { display: grid; gap: 7px; margin: 0 0 13px; }
 .comparison-notice { margin: 0; padding: 9px 12px; border-left: 3px solid #a98238; border-radius: 4px; color: #6c572c; background: #fbf6e8; font-size: 11px; line-height: 1.6; }
 .comparison-notice.is-info { border-color: #63866a; color: #4a644e; background: #f0f6f0; }
+.unmatched-panel { margin-top: 15px; padding: 15px; border-color: #ead9b5; background: #fffdf8; }
+.unmatched-panel .section-title { margin-bottom: 12px; }
+.unmatched-records { display: grid; gap: 8px; }
+.unmatched-record { min-width: 0; padding: 10px 12px; border: 1px solid #eee2c8; border-radius: 6px; background: #fff; }
+.unmatched-record-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; color: #66552f; font-size: 11px; }
+.unmatched-record-id { overflow-wrap: anywhere; color: #6d776e; }
+.unmatched-record-reason { margin: 5px 0 0; color: #847148; font-size: 10px; }
+.unmatched-record-details { margin-top: 7px; color: #59665c; font-size: 10px; }
+.unmatched-record-details summary { cursor: pointer; color: #416a49; }
+.unmatched-record-details pre { max-height: 240px; overflow: auto; margin: 6px 0 0; padding: 8px; border: 1px solid #eceee8; border-radius: 4px; background: #fafbf9; white-space: pre-wrap; overflow-wrap: anywhere; }
 .case-actions label { display: flex; align-items: center; gap: 9px; color: #637164; font-size: 11px; }
-.case-actions select { width: 160px; }
+.case-actions select { width: 220px; }
 .comparison-tag-filter { display: grid; gap: 8px; margin-top: 16px; padding: 11px 12px; border: 1px solid #edf0eb; border-radius: 7px; background: #fbfcfa; }
 .tag-filter-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; color: #637164; font-size: 11px; }
 .tag-filter-heading .subtle { margin-right: auto; }

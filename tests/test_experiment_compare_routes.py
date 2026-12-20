@@ -111,6 +111,100 @@ def test_experiment_compare_markdown_export_route(tmp_path):
         thread.join(timeout=2)
 
 
+def test_experiment_compare_new_regressions_jsonl_export_route(tmp_path):
+    storage = tmp_path / "results"
+    storage.mkdir()
+    config = {
+        "provider": {"type": "openai-compatible", "model": "无需模型服务"},
+        "storage_path": storage,
+        "conversation_scenarios_path": tmp_path / "scenarios",
+        "templates_path": tmp_path / "templates",
+        "failure_workbench_path": tmp_path / "failure-workbench",
+    }
+
+    def row(case_id, passed, response):
+        case = {
+            "id": case_id,
+            "input": {"text": f"input for {case_id}"},
+            "expected": "expected",
+            "checks": [{"type": "exact", "value": "expected"}],
+        }
+        return {
+            "case_id": case_id,
+            "case": case,
+            "input": case["input"],
+            "expected": case["expected"],
+            "response": response,
+            "passed": passed,
+            "checks": [{"type": "exact", "passed": passed}],
+        }
+
+    baseline_id = "11111111-1111-4111-8111-111111111111"
+    candidate_id = "22222222-2222-4222-8222-222222222222"
+    baseline_rows = [
+        row("new-regression", True, "expected"),
+        row("already-failing", False, "wrong"),
+        row("improved", False, "wrong"),
+        row("baseline-duplicate", True, "expected"),
+        row("baseline-duplicate", True, "expected again"),
+        row("candidate-duplicate", True, "expected"),
+    ]
+    candidate_rows = [
+        row("new-regression", False, "wrong"),
+        row("already-failing", False, "still wrong"),
+        row("improved", True, "expected"),
+        row("baseline-duplicate", False, "wrong"),
+        row("candidate-duplicate", False, "wrong"),
+        row("candidate-duplicate", True, "expected"),
+        row("", False, "malformed id"),
+        row(None, False, "missing id"),
+        row(7, False, "non-string id"),
+        row(["not", "a string"], False, "unhashable id"),
+        {"response": "missing case id", "passed": False, "checks": [{"passed": False}]},
+    ]
+    baseline = {
+        "id": baseline_id,
+        "dataset_id": "same-dataset",
+        "variants": [{"name": "Baseline release", "rows": baseline_rows}],
+    }
+    candidate = {
+        "id": candidate_id,
+        "dataset_id": "same-dataset",
+        "variants": [{"name": "Candidate release", "rows": candidate_rows}],
+    }
+    for evaluation in (baseline, candidate):
+        (storage / f"{evaluation['id']}.json").write_text(
+            json.dumps(evaluation, ensure_ascii=False), encoding="utf-8",
+        )
+
+    runner = EvaluationRunner(config, [], storage)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), create_handler(config, runner))
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    query = urlencode({
+        "baseline_id": baseline_id,
+        "candidate_id": candidate_id,
+        "baseline_variant": "Baseline release",
+        "candidate_variant": "Candidate release",
+    })
+    url = f"http://127.0.0.1:{server.server_port}/api/experiment-compare/export-new-regressions.jsonl?{query}"
+    try:
+        with urlopen(url) as response:
+            body = response.read().decode("utf-8")
+            assert response.status == 200
+            assert response.headers["Content-Type"] == "application/x-ndjson; charset=utf-8"
+            assert response.headers["Content-Disposition"] == (
+                f'attachment; filename="experiment-new-regressions-{baseline_id}-{candidate_id}.jsonl"'
+            )
+        exported_cases = [json.loads(line) for line in body.splitlines() if line]
+        assert [case["id"] for case in exported_cases] == ["new-regression"]
+        assert exported_cases == [candidate_rows[0]["case"]]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
 def test_experiment_compare_filters_saved_tag_snapshots_and_exports(tmp_path):
     storage = tmp_path / "results"
     storage.mkdir()

@@ -474,6 +474,32 @@ uv run prompt-arena evaluation tag-summary \
 
 页面只读取已保存的评测，不会重新调用模型。实验对比可以帮助快速定位需要复核的样本，但逐字差异和自动评分仍应结合原始输入及评分标准一起判断。
 
+### 导出候选新增回归并复跑
+
+要比较真实模型质量，请在相同配置、数据集和样本范围上分别运行基线与候选提示词，并保留两条命令输出的评测编号。以下示例使用配置中的默认数据集；如果使用导入的数据集，两次命令都应指定同一个 `--dataset-id`：
+
+```sh
+uv run prompt-arena run --config examples/ollama.yaml \
+  --template "Extract Concise" \
+  --case-id invoice-2041 --case-id invoice-7780 --case-id invoice-99015
+uv run prompt-arena run --config examples/ollama.yaml \
+  --template "Extract Careful" \
+  --case-id invoice-2041 --case-id invoice-7780 --case-id invoice-99015
+```
+
+在“实验对比”页选择较早的评测作为基线、较新的评测作为候选，并选择各自对应的提示词版本后点击“开始对比”。同一 `case_id` 上，基线通过而候选评分失败是“通过转失败”（新增评分失败）；基线失败而候选通过是“失败转通过”，不属于新增回归。仅候选存在的记录是“新增样本”，仅基线存在的是“移除样本”，两者都不构成评分状态转变。候选执行错误会与评分失败分开显示。
+
+对齐后，页面的“下载新增回归 JSONL”控件（`#export-new-regressions`）通过 `GET /api/experiment-compare/export-new-regressions.jsonl` 下载可复跑的原始案例。文件包含基线有完整评分证据且通过、而候选发生可比较评分失败或执行错误的共同样本；失败转通过、单侧样本和评分依据缺失或不一致的“不可比较”样本不会作为评分回归导出。无效或缺失的 `case_id`、重复 `case_id` 会列为未匹配记录，不按行号配对，也不计入对比摘要。
+
+将下载文件传给正式 `run --cases-file` 入口即可复跑。它保留导出案例中的判分规则；将 `new-regressions.jsonl` 替换成浏览器实际下载路径，并按需要使用更新后的提示词版本：
+
+```sh
+uv run prompt-arena run --config examples/ollama.yaml \
+  --cases-file new-regressions.jsonl --template "Extract Careful"
+```
+
+复跑会保存为一条新评测，不会覆盖候选评测；可在实验对比页把新评测选作候选，再检查修复结果。使用本地演示后端或 smoke fixture 时，这个流程只验证运行、比较、下载和复跑链路，不代表线上模型质量；真实质量判断应使用目标模型服务运行正式评测。
+
 也可以从命令行比较当前配置结果目录中的两次已保存评测。使用评测编号指定基线和候选；以下示例适用于每次评测只有一个提示词版本的情况，多版本评测需分别用 `--baseline-variant` 和 `--candidate-variant` 指定：
 
 ```sh
@@ -497,6 +523,14 @@ uv run prompt-arena evaluation compare \
 将示例中的评测编号和版本名称替换为本机记录中的值。`--format` 可选 `json`、`csv` 或 `markdown`（也可写作 `md`），默认输出 JSON 到终端；指定 `--output` 可保存到文件。命令读取本机已保存的评测，不会重新运行模型。若评测编号无效或记录缺失，CLI 会明确指出基线或候选评测无法找到；若两次运行的数据集标识不一致，比较结果和 Markdown 报告会显示无法比较的原因。
 
 要端到端验证两次已保存评测的网页对比，可运行 `scripts/smoke_eval_run_comparison.py`。它会在临时目录写入 JSONL 案例、提示词模板和配置，启动本地 OpenAI 兼容 fixture，再通过正式 `python -m prompt_arena.cli run` CLI 生成并保存四次评测。随后它使用正式 `python -m prompt_arena.cli evaluation compare` CLI 读取保存的评测，分别核对 JSON、CSV 和 Markdown 输出，并检查无效编号与缺失记录的中文错误。最后启动真实网页读取这些已保存评测，核验总体分数、逐样本改进 / 退步 / 持平、新增 / 移除样本、无共同样本提示、导出结果及原始记录完整性。整个流程使用临时输入和本地模拟服务，不依赖外部模型服务。默认结束后清理临时目录，可通过 `--output DIR` 保留生成评测、网页日志和摘要。
+
+新增的逐用例对比链路冒烟会运行两组正式评测，再启动真实结果页面比较、下载新增回归 JSONL，并通过正式 `run --cases-file` 入口复跑下载结果：
+
+```sh
+python scripts/smoke_case_level_run_comparison.py
+```
+
+该冒烟使用脚本内明确标记的“本地合成演示后端（仅验证运行链路）”，不依赖外部模型；它只验证 CLI、结果保存、网页比较、下载和复跑流程，不验证线上模型质量。默认将样例、评测结果、命令输出、下载文件和浏览器截图保存在 `$TMPDIR`。
 
 运行前安装 Playwright 并准备 Chromium：
 

@@ -342,6 +342,94 @@ def export_failed_cases_jsonl(
     return "".join(json.dumps(case, ensure_ascii=False) + "\n" for case in cases.values())
 
 
+def export_experiment_new_regressions_jsonl(
+    comparison: dict[str, Any],
+    baseline_evaluation: dict[str, Any],
+    candidate_evaluation: dict[str, Any],
+) -> str:
+    baseline_name = comparison.get("baseline", {}).get("variant")
+    candidate_name = comparison.get("candidate", {}).get("variant")
+    baseline_variants = baseline_evaluation.get("variants", [])
+    candidate_variants = candidate_evaluation.get("variants", [])
+    baseline_variant = next(
+        (item for item in baseline_variants
+         if isinstance(item, dict) and item.get("name") == baseline_name),
+        None,
+    )
+    candidate_variant = next(
+        (item for item in candidate_variants
+         if isinstance(item, dict) and item.get("name") == candidate_name),
+        None,
+    )
+    if baseline_variant is None or candidate_variant is None:
+        raise ValueError("找不到对比所选的提示词版本")
+
+    baseline_rows = baseline_variant.get("rows", [])
+    candidate_rows = candidate_variant.get("rows", [])
+    if not isinstance(baseline_rows, list) or not isinstance(candidate_rows, list):
+        raise ValueError("评测结果的样例列表格式无效")
+    baseline_rows_by_id = {
+        row.get("case_id"): row
+        for row in baseline_rows
+        if isinstance(row, dict) and isinstance(row.get("case_id"), str)
+    }
+    candidate_rows_by_id = {
+        row.get("case_id"): row
+        for row in candidate_rows
+        if isinstance(row, dict) and isinstance(row.get("case_id"), str)
+    }
+
+    selected_samples: dict[str, dict[str, Any]] = {}
+    for sample in comparison.get("samples", []):
+        if not isinstance(sample, dict):
+            continue
+        case_id = sample.get("case_id")
+        baseline = sample.get("baseline")
+        candidate = sample.get("candidate")
+        if not isinstance(case_id, str) or not isinstance(baseline, dict) or not isinstance(candidate, dict):
+            continue
+        if baseline.get("error") or baseline.get("passed") is not True:
+            continue
+        baseline_row = baseline_rows_by_id.get(case_id)
+        candidate_row = candidate_rows_by_id.get(case_id)
+        if not isinstance(baseline_row, dict) or not isinstance(candidate_row, dict):
+            continue
+        if not _has_completed_scoring_evidence(baseline_row):
+            continue
+
+        is_new_scoring_failure = (
+            not candidate.get("error")
+            and candidate.get("passed") is False
+            and sample.get("status") == "退化"
+            and sample.get("pass_transition") == "通过转失败"
+            and sample.get("score_comparable") is True
+        )
+        is_new_execution_error = bool(candidate.get("error"))
+        if is_new_scoring_failure or is_new_execution_error:
+            selected_samples[case_id] = sample
+
+    selected_rows = []
+    for row in candidate_rows:
+        if not isinstance(row, dict):
+            continue
+        case_id = row.get("case_id")
+        sample = selected_samples.get(case_id) if isinstance(case_id, str) else None
+        if sample is None:
+            continue
+        candidate = sample["candidate"]
+        selected_rows.append({
+            **row,
+            "passed": candidate.get("passed") is True,
+            "checks": candidate.get("checks", []),
+        })
+
+    candidate_for_export = {
+        **candidate_evaluation,
+        "variants": [{**candidate_variant, "rows": selected_rows}],
+    }
+    return export_failed_cases_jsonl(candidate_for_export, failure_mode="all")
+
+
 def export_evaluation_csv(evaluation: dict[str, Any]) -> str:
     output = io.StringIO(newline="")
     fieldnames = (
@@ -1436,6 +1524,8 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                 "/api/experiment-compare",
                 "/api/experiment-compare/export.csv",
                 "/api/experiment-compare/export.md",
+                "/api/experiment-compare/new-regressions.jsonl",
+                "/api/experiment-compare/export-new-regressions.jsonl",
             }:
                 query = parse_qs(parsed.query, keep_blank_values=True)
                 baseline_id = query.get("baseline_id", [""])[-1]
@@ -1461,7 +1551,15 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                         baseline_ratings=judge_calibration.list_ratings(baseline_id),
                         candidate_ratings=judge_calibration.list_ratings(candidate_id),
                     )
-                    if path.endswith(".csv"):
+                    if path.endswith(".jsonl"):
+                        body = export_experiment_new_regressions_jsonl(
+                            comparison, baseline, candidate,
+                        ).encode("utf-8")
+                        self._send(
+                            200, body, "application/x-ndjson; charset=utf-8",
+                            f"experiment-new-regressions-{baseline_id}-{candidate_id}.jsonl",
+                        )
+                    elif path.endswith(".csv"):
                         body = export_experiment_comparison_csv(
                             comparison, filter_by, tags, tag_match,
                         ).encode("utf-8-sig")

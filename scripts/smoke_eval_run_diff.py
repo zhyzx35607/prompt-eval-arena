@@ -600,6 +600,10 @@ def main(homepage_entry: bool = False) -> None:
                     expect(added.locator(".answer-column").nth(0).locator(".answer-text")).to_have_text("此实验未运行该样本")
                     expect(added.locator(".answer-column").nth(0).locator(".score-value")).to_have_text("未评分")
 
+                    screenshot_path = output / "comparison.png"
+                    if args.output:
+                        page.screenshot(path=str(screenshot_path), full_page=True)
+
                     page.locator("#baseline-evaluation").select_option(isolated_evaluations[0]["id"])
                     page.locator("#candidate-evaluation").select_option(isolated_evaluations[1]["id"])
                     page.locator("#baseline-variant").select_option("Baseline")
@@ -668,6 +672,7 @@ def main(homepage_entry: bool = False) -> None:
                     }
                     if args.output:
                         summary["output_directory"] = str(output)
+                        summary["comparison_screenshot"] = str(screenshot_path)
                     (output / "summary.json").write_text(
                         json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
                     )

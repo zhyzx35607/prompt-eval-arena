@@ -521,6 +521,8 @@ uv run --with playwright python scripts/smoke_offline_comparison_review.py \
 - `prompt-arena-comparison-report.html`：浏览器实际下载的单文件报告；`browser-success.png` 为网页对比截图。
 - `summary.json`：检查结果、基线与候选评测编号及产物路径；`config.json` 为重新打开工作台使用的配置。
 
+如果烟测失败，请保留输出目录，先查看 `summary.json` 中的 `error` 字段和终端完整输出，再检查已生成的 `baseline-run.stdout.txt`、`baseline-run.stderr.txt`、`candidate-run.stdout.txt`、`candidate-run.stderr.txt` 与 `server.log`。浏览器阶段失败时脚本会尝试保存 `browser-failure.png`。若 GitHub Actions 后续的产物上传步骤提示没有文件，同时此前烟测步骤已经失败，应以烟测日志中的首个异常为起点排查；上传步骤保存的是烟测生成的文件。
+
 演示结束会停止临时工作台和合成后端。下面只读取已保存的评测，不需要重新启动合成后端；不要使用此演示配置再次运行评测。若要亲自操作比较和下载，启动一个新的工作台进程：
 
 ```sh

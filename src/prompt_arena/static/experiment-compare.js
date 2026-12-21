@@ -2,6 +2,12 @@ const $ = (selector) => document.querySelector(selector);
 const sides = ["baseline", "candidate"];
 const initialQuery = new URLSearchParams(location.search);
 const state = { evaluations: [], comparison: null, busy: false, selectedTags: new Set(initialQuery.getAll("tags")) };
+const unmatchedReasonLabels = {
+  duplicate_case_id: "样本编号重复，无法安全配对",
+  invalid_case_id: "样本编号格式无效",
+  invalid_row: "样本记录格式无效",
+  missing_case_id: "缺少样本编号",
+};
 
 function node(tag, className, text) {
   const element = document.createElement(tag);
@@ -73,6 +79,7 @@ function updateVariants(side, desired = "") {
 function clearComparison() {
   state.comparison = null;
   $("#comparison-result").hidden = true;
+  $("#export-offline-report").disabled = true;
   for (const format of ["csv", "markdown", "new-regressions"]) {
     const link = $(`#export-${format}`);
     link.removeAttribute("href");
@@ -214,12 +221,6 @@ function renderUnmatchedRecords(records = []) {
   $("#unmatched-records-count").textContent = records.length ? `${records.length} 条未匹配记录` : "";
   panel.hidden = records.length === 0;
   host.replaceChildren();
-  const reasons = {
-    duplicate_case_id: "样本编号重复，无法安全配对",
-    invalid_case_id: "样本编号格式无效",
-    invalid_row: "样本记录格式无效",
-    missing_case_id: "缺少样本编号",
-  };
   for (const record of records) {
     const item = node("article", "unmatched-record");
     const sideLabel = record.side === "candidate" ? "候选" : "基线";
@@ -228,12 +229,49 @@ function renderUnmatchedRecords(records = []) {
       node("strong", "", `${sideLabel} · 原始第 ${Number(record.row_index) + 1} 条`),
       node("span", "unmatched-record-id", `样本编号：${display(record.case_id)}`),
     );
-    item.append(heading, node("p", "unmatched-record-reason", reasons[record.reason] || display(record.reason)));
+    item.append(heading, node("p", "unmatched-record-reason", unmatchedReasonLabels[record.reason] || display(record.reason)));
     const details = node("details", "unmatched-record-details");
     details.append(node("summary", "", "查看原始记录"), node("pre", "", display(record.row)));
     item.append(details);
     host.append(item);
   }
+}
+
+function matchesChangeFilter(sample, filter) {
+  const hasBothSides = Boolean(sample.baseline && sample.candidate);
+  return filter === "all"
+    || filter === "score" && !incomparable(sample) && sample.score_changed
+    || filter === "failure_category" && sample.failure_category_changed
+    || filter === "answer" && sample.answer_changed
+    || filter === "new_pass" && sample.pass_transition === "失败转通过"
+    || filter === "new_failure" && sample.pass_transition === "通过转失败"
+    || filter === "execution_error" && hasBothSides
+      && Boolean(sample.baseline.error) !== Boolean(sample.candidate.error);
+}
+
+function matchesSelectedTags(tags) {
+  const selectedTags = [...state.selectedTags];
+  const tagMatch = $("#tag-match").value;
+  return !selectedTags.length || (tagMatch === "all"
+    ? selectedTags.every((tag) => tags.includes(tag))
+    : selectedTags.some((tag) => tags.includes(tag)));
+}
+
+function filteredSamples() {
+  if (!state.comparison) return [];
+  const filter = $("#change-filter").value;
+  return state.comparison.samples.filter((sample) =>
+    matchesChangeFilter(sample, filter) && matchesSelectedTags(sampleTags(sample)),
+  );
+}
+
+function filteredUnmatchedRecords() {
+  if (!state.comparison || $("#change-filter").value !== "all") return [];
+  return (state.comparison.unmatched_records || []).filter((record) => {
+    const row = record.row;
+    const tags = row?.case && Object.prototype.hasOwnProperty.call(row.case, "tags") ? row.case.tags : row?.tags;
+    return matchesSelectedTags(Array.isArray(tags) ? tags : []);
+  });
 }
 
 function renderSample(sample) {
@@ -275,25 +313,9 @@ function renderCases() {
   if (!state.comparison) return;
   renderTagFilter();
   renderUnmatchedRecords(state.comparison.unmatched_records || []);
-  const filter = $("#change-filter").value;
   const selectedTags = [...state.selectedTags];
   const tagMatch = $("#tag-match").value;
-  const samples = state.comparison.samples.filter((sample) => {
-    const hasBothSides = Boolean(sample.baseline && sample.candidate);
-    const matchesChange = filter === "all"
-      || filter === "score" && !incomparable(sample) && sample.score_changed
-      || filter === "failure_category" && sample.failure_category_changed
-      || filter === "answer" && sample.answer_changed
-      || filter === "new_pass" && sample.pass_transition === "失败转通过"
-      || filter === "new_failure" && sample.pass_transition === "通过转失败"
-      || filter === "execution_error" && hasBothSides
-        && Boolean(sample.baseline.error) !== Boolean(sample.candidate.error);
-    const tags = sampleTags(sample);
-    const matchesTags = !selectedTags.length || (tagMatch === "all"
-      ? selectedTags.every((tag) => tags.includes(tag))
-      : selectedTags.some((tag) => tags.includes(tag)));
-    return matchesChange && matchesTags;
-  });
+  const samples = filteredSamples();
   $("#comparison-cases").replaceChildren(...samples.map(renderSample));
   if (!samples.length) $("#comparison-cases").append(node("p", "empty", "没有符合当前筛选条件的样本。"));
   $("#case-count-label").textContent = `当前显示 ${samples.length} / ${state.comparison.total_cases} 条样本${selectedTags.length ? ` · 标签${tagMatch === "all" ? "全部匹配" : "任一匹配"}` : ""}`;
@@ -311,7 +333,158 @@ function renderCases() {
   regressionLink.href = `/api/experiment-compare/export-new-regressions.jsonl?${regressionParams}`;
   regressionLink.removeAttribute("aria-disabled");
   regressionLink.removeAttribute("tabindex");
+  $("#export-offline-report").disabled = false;
   history.replaceState(null, "", `${location.pathname}?${query()}`);
+}
+
+function reportCategory(sample) {
+  if (!sample.baseline || !sample.candidate) return "unmatched";
+  if (incomparable(sample)) return "incomparable";
+  return ({
+    改进: "improvement", 提升: "improvement", improvement: "improvement",
+    退步: "regression", 退化: "regression", regression: "regression",
+    无变化: "unchanged", 持平: "unchanged", unchanged: "unchanged",
+  })[sample.status] || "incomparable";
+}
+
+function selectedUnmatchedFields(row) {
+  if (!row || typeof row !== "object" || Array.isArray(row)) return {};
+  const fields = ["input", "expected", "response", "model_response", "answer", "output", "score", "passed", "error", "checks", "scoring_basis", "failure_categories", "tags"];
+  const selected = Object.fromEntries(fields
+    .filter((field) => Object.prototype.hasOwnProperty.call(row, field))
+    .map((field) => [field, row[field]]));
+  const caseData = row.case && typeof row.case === "object" && !Array.isArray(row.case) ? row.case : {};
+  for (const field of ["input", "expected", "tags"]) {
+    if (!Object.prototype.hasOwnProperty.call(selected, field) && Object.prototype.hasOwnProperty.call(caseData, field)) selected[field] = caseData[field];
+  }
+  if (!Object.prototype.hasOwnProperty.call(selected, "scoring_basis") && Object.prototype.hasOwnProperty.call(caseData, "checks")) selected.scoring_basis = caseData.checks;
+  return selected;
+}
+
+function reportSample(sample) {
+  return {
+    case_id: sample.case_id,
+    category: reportCategory(sample),
+    status: sample.status,
+    score_delta: sample.score_delta,
+    pass_transition: sample.pass_transition,
+    sample_presence: sample.sample_presence,
+    tags: sampleTags(sample),
+    comparison_reason: sample.comparison_reason,
+    comparability_reason: sample.comparability_reason,
+    score_comparable: sample.score_comparable,
+    baseline: sample.baseline ? {
+      evaluation_id: sample.baseline.evaluation_id,
+      variant_name: sample.baseline.variant_name,
+      input: sample.baseline.input,
+      expected: sample.baseline.expected,
+      response: sample.baseline.response,
+      score: sample.baseline.score,
+      passed: sample.baseline.passed,
+      error: sample.baseline.error,
+      checks: sample.baseline.checks,
+      scoring_basis: sample.baseline.scoring_basis,
+      scoring_results_complete: sample.baseline.scoring_results_complete,
+      failure_categories: sample.baseline.failure_categories,
+    } : null,
+    candidate: sample.candidate ? {
+      evaluation_id: sample.candidate.evaluation_id,
+      variant_name: sample.candidate.variant_name,
+      input: sample.candidate.input,
+      expected: sample.candidate.expected,
+      response: sample.candidate.response,
+      score: sample.candidate.score,
+      passed: sample.candidate.passed,
+      error: sample.candidate.error,
+      checks: sample.candidate.checks,
+      scoring_basis: sample.candidate.scoring_basis,
+      scoring_results_complete: sample.candidate.scoring_results_complete,
+      failure_categories: sample.candidate.failure_categories,
+    } : null,
+  };
+}
+
+function safeInlineJson(value) {
+  return JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, (character) => ({
+    "<": "\\u003c", ">": "\\u003e", "&": "\\u0026",
+    "\u2028": "\\u2028", "\u2029": "\\u2029",
+  })[character]);
+}
+
+function offlineReportHtml(data) {
+  const embeddedData = safeInlineJson(data);
+  return `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>离线评审报告 · Prompt Arena</title>
+<style>
+:root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#233327;background:#f5f7f3}*{box-sizing:border-box}body{margin:0}.page{max-width:1100px;margin:0 auto;padding:28px 18px 60px}.hero,.case,.unmatched{background:#fff;border:1px solid #e2e8df;border-radius:12px;padding:18px;margin-bottom:14px}.eyebrow{margin:0 0 5px;color:#6e806f;font-size:12px}h1{margin:0 0 10px;font-size:25px}.meta,.counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:9px}.meta div,.count{padding:10px;border-radius:7px;background:#f6f8f5}.meta strong,.field strong{display:block;margin-bottom:4px;color:#657466;font-size:12px}.meta span{overflow-wrap:anywhere}.filter{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:16px 0;color:#526653}.filter select{padding:7px 9px;border:1px solid #cfd9cf;border-radius:6px;background:white}.case h2,.unmatched h2{margin:0;font-size:17px}.case-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;margin-bottom:12px}.badge{border-radius:99px;padding:3px 9px;background:#edf1ed;color:#536353;font-size:12px}.badge.improvement{background:#e8f4e9;color:#276840}.badge.regression{background:#fae9e7;color:#a13c36}.badge.unmatched{background:#fbf1db;color:#80612a}.sides{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.side{min-width:0;padding:12px;border:1px solid #e8ece7;border-radius:8px}.side h3{margin:0 0 10px;font-size:14px}.field{margin-top:10px}.field pre{margin:0;padding:9px;border-radius:5px;background:#f7f8f6;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace}.empty{padding:22px;text-align:center;color:#718071}.muted{color:#718071;font-size:12px}@media(max-width:650px){.page{padding:16px 10px 40px}.sides{grid-template-columns:1fr}.hero,.case,.unmatched{padding:13px}}
+</style></head><body><main class="page"><section class="hero"><p class="eyebrow">Prompt Arena · 单文件离线报告</p><h1>模型评测对比报告</h1><div id="report-meta" class="meta"></div><p id="scope-counts" class="muted"></p><div id="counts" class="counts"></div><label class="filter">本地筛选<select id="category-filter"><option value="all">全部类别</option><option value="improvement">改善</option><option value="regression">退步</option><option value="unchanged">不变</option><option value="incomparable">不可比较</option><option value="unmatched">未匹配</option></select><span id="visible-count" class="muted"></span></label></section><section id="records" aria-live="polite"></section></main>
+<script>
+const reportData = ${embeddedData};
+const labels = {improvement:"改善",regression:"退步",unchanged:"不变",incomparable:"不可比较",unmatched:"未匹配"};
+function text(value){if(value===null||value===undefined||value==="")return "未记录";if(typeof value==="string")return value;if(typeof value==="object")return JSON.stringify(value,null,2);return String(value)}
+function element(tag,className,value){const item=document.createElement(tag);if(className)item.className=className;if(value!==undefined)item.textContent=value;return item}
+function field(parent,label,value){const block=element("div","field");block.append(element("strong","",label),element("pre","",text(value)));parent.append(block)}
+function appendSide(parent,label,side){const section=element("section","side");section.append(element("h3","",label));if(!side)section.append(element("p","muted","此实验未运行该样本。"));field(section,"运行编号",side?.evaluation_id);field(section,"提示词版本",side?.variant_name);field(section,"输入",side?.input);field(section,"预期内容",side?.expected);field(section,"模型回复",side?.response);field(section,"评分",side?.score);field(section,"通过状态",typeof side?.passed==="boolean"?(side.passed?"通过":"未通过"):side?.passed);field(section,"失败类别",side?.failure_categories);field(section,"评分检查项",side?.checks);field(section,"评分依据",side?.scoring_basis);field(section,"评分结果完整",side?.scoring_results_complete);field(section,"执行错误",side?.error);parent.append(section)}
+function renderMeta(){const pairs=[["基线运行",reportData.baseline.id],["基线版本",reportData.baseline.variant],["候选运行",reportData.candidate.id],["候选版本",reportData.candidate.variant],["版本方向",reportData.baseline.variant+" → "+reportData.candidate.variant],["数据集",reportData.dataset_id]];const host=document.getElementById("report-meta");for(const [label,value] of pairs){const item=element("div");item.append(element("strong","",label),element("span","",text(value)));host.append(item)}const filters=element("div");filters.append(element("strong","","导出筛选条件"),element("span","",reportData.filters));host.append(filters)}
+function renderCounts(){const counts=reportData.category_counts;const host=document.getElementById("counts");for(const category of ["improvement","regression","unchanged","incomparable","unmatched"]){const item=element("div","count",labels[category]+"："+counts[category]);item.dataset.category=category;host.append(item)}document.getElementById("scope-counts").textContent="所选范围：用例 "+reportData.scope.aligned+" / "+reportData.scope.aligned_total+"（其中单侧未匹配 "+reportData.scope.one_sided+" 条）；异常未匹配记录 "+reportData.scope.unmatched+" / "+reportData.scope.unmatched_total+"（仅在全部样本且符合标签筛选时包含）；报告总条目 "+reportData.scope.total+"。"}
+function renderRecords(){const filter=document.getElementById("category-filter").value;const records=[...reportData.samples,...reportData.unmatched_records];const visible=records.filter(item=>filter==="all"||item.category===filter);const host=document.getElementById("records");host.replaceChildren();document.getElementById("visible-count").textContent="当前显示 "+visible.length+" / "+records.length+" 条";if(!visible.length){host.append(element("p","empty","没有符合筛选条件的记录。"));return}for(const item of visible){const rawRecord=item.fields!==undefined;const card=element("article",rawRecord?"unmatched":"case");card.dataset.category=item.category;card.dataset.caseId=text(item.case_id);card.dataset.recordType=rawRecord?"unmatched_record":"sample";if(rawRecord){card.append(element("h2","","未匹配 · "+text(item.side)+" · 原始第 "+text(Number.isInteger(item.row_index)?item.row_index+1:null)+" 条"));field(card,"样本编号",item.case_id);field(card,"运行编号",item.evaluation_id);field(card,"提示词版本",item.variant_name);field(card,"原因",item.reason_description||item.reason);const fieldLabels={input:"输入",expected:"预期内容",response:"模型回复",model_response:"模型回复（model_response）",answer:"模型回复（answer）",output:"模型回复（output）",score:"评分",passed:"通过状态",error:"执行错误",checks:"评分检查项",scoring_basis:"评分依据",failure_categories:"失败类别",tags:"标签"};for(const key of Object.keys(fieldLabels))field(card,fieldLabels[key],item.fields[key]);host.append(card);continue}const head=element("div","case-head");head.append(element("h2","","用例 "+text(item.case_id)),element("span","badge "+item.category,labels[item.category]));card.append(head);const summary=element("p","muted","状态："+text(item.status)+" · 评分变化："+text(item.score_delta)+" · 通过状态变化："+text(item.pass_transition));card.append(summary);field(card,"样本配对",item.sample_presence);field(card,"标签",item.tags);field(card,"可比较性说明",item.comparability_reason||item.comparison_reason);const sides=element("div","sides");appendSide(sides,"基线",item.baseline);appendSide(sides,"候选",item.candidate);card.append(sides);host.append(card)}}
+renderMeta();renderCounts();renderRecords();document.getElementById("category-filter").addEventListener("change",renderRecords);
+</script></body></html>`;
+}
+
+function downloadOfflineReport() {
+  if (!state.comparison) return;
+  const samples = filteredSamples();
+  const unmatchedRecords = filteredUnmatchedRecords().map((record) => ({
+    category: "unmatched",
+    side: record.side === "candidate" ? "候选" : "基线",
+    row_index: record.row_index,
+    case_id: record.case_id,
+    reason: record.reason,
+    reason_description: unmatchedReasonLabels[record.reason] || record.reason,
+    evaluation_id: state.comparison[record.side]?.id,
+    variant_name: state.comparison[record.side]?.variant,
+    fields: selectedUnmatchedFields(record.row),
+  }));
+  const filterLabels = {
+    all: "全部样本", score: "仅评分变化", failure_category: "仅失败类别变化",
+    answer: "仅回答文本变化", new_pass: "仅失败转通过（新增通过）",
+    new_failure: "仅通过转失败（新增失败）", execution_error: "仅执行错误状态变化",
+  };
+  const tags = [...state.selectedTags];
+  const tagDescription = tags.length
+    ? `标签${$("#tag-match").value === "all" ? "全部匹配" : "任一匹配"}：${tags.join("、")}`
+    : "未按标签筛选";
+  const exportedSamples = samples.map(reportSample);
+  const reportRecords = [...exportedSamples, ...unmatchedRecords];
+  const categoryCounts = { improvement: 0, regression: 0, unchanged: 0, incomparable: 0, unmatched: unmatchedRecords.length };
+  for (const sample of exportedSamples) categoryCounts[sample.category] += 1;
+  const payload = {
+    baseline: { id: state.comparison.baseline.id, variant: state.comparison.baseline.variant },
+    candidate: { id: state.comparison.candidate.id, variant: state.comparison.candidate.variant },
+    dataset_id: state.comparison.dataset_id,
+    filters: `变化筛选：${filterLabels[$("#change-filter").value] || "全部样本"}；${tagDescription}`,
+    scope: {
+      aligned: samples.length,
+      aligned_total: state.comparison.samples.length,
+      one_sided: exportedSamples.filter((sample) => sample.category === "unmatched").length,
+      unmatched: unmatchedRecords.length,
+      unmatched_total: (state.comparison.unmatched_records || []).length,
+      total: reportRecords.length,
+    },
+    category_counts: categoryCounts,
+    samples: exportedSamples,
+    unmatched_records: unmatchedRecords,
+  };
+  const html = offlineReportHtml(payload);
+  const blobUrl = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = blobUrl;
+  link.download = "prompt-arena-comparison-report.html";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
 }
 
 async function compare() {
@@ -391,6 +564,11 @@ for (const side of sides) {
   $(`#${side}-variant`).addEventListener("change", clearComparison);
 }
 $("#compare-button").addEventListener("click", compare);
+$("#export-offline-report").addEventListener("click", () => {
+  if (!state.comparison) return;
+  const confirmed = window.confirm("离线评审报告将保存当前筛选命中的用例，以及“全部样本”下符合标签筛选的异常未匹配记录，包含输入、已有预期、模型回复和评分证据。报告可能含敏感或业务数据；分享前请确认接收方权限，并妥善保管此 HTML 文件。继续下载吗？");
+  if (confirmed) downloadOfflineReport();
+});
 $("#change-filter").addEventListener("change", renderCases);
 $("#tag-match").addEventListener("change", renderCases);
 $("#comparison-tag-filter-clear").addEventListener("click", () => {

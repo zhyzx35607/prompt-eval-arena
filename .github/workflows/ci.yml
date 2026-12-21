@@ -108,3 +108,12 @@ jobs:
       - run: uv run --with playwright python scripts/smoke_shareable_report.py --evaluation examples/failure_workbench/saved-results/11111111-2222-4333-8444-555555555555.json
       - run: uv run --with playwright python -m prompt_eval_arena.blind_judging.smoke --output .prompt-arena/blind-judging-smoke
       - run: uv run --with playwright python scripts/smoke_tagged_eval_summary.py
+      - name: 两次评测离线评审报告冒烟验证
+        run: uv run --with playwright python scripts/smoke_offline_comparison_review.py --output "${RUNNER_TEMP}/offline-comparison-review-smoke"
+      - name: 保存离线评审报告验证产物
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: offline-comparison-review-smoke
+          path: ${{ runner.temp }}/offline-comparison-review-smoke
+          if-no-files-found: error

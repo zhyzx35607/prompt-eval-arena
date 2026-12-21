@@ -136,7 +136,9 @@ def main() -> None:
             download.save_as(str(report_path))
             assert report_path.is_file(), f"报告未下载到本地：{report_path}"
 
-            report_page = context.new_page()
+            offline_context = browser.new_context()
+            offline_context.set_offline(True)
+            report_page = offline_context.new_page()
             report_page.on("pageerror", lambda error: page_errors.append(str(error)))
             report_page.on("request", lambda request: report_external_requests.append(request.url)
                            if request.url.startswith(("http://", "https://")) else None)

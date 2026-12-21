@@ -507,21 +507,23 @@ python scripts/smoke_scenario_scorecard.py
 
 下面使用脚本内置的“本地合成演示后端（仅验证运行链路）”，不需要 Ollama、API key 或外部模型服务。脚本通过正式 `run` CLI 生成两次评测，再用真实浏览器比较、筛选、下载报告，并在停止工作台服务和断网后打开报告。候选独有样本和安全展示检查所用的不可信回答也通过这两次运行生成，脚本不在评测后追加或改写记录。合成回答只验证本地运行链路，不代表真实模型质量。
 
-在项目根目录运行以下命令。前提是已安装 `uv`，且 Playwright 能找到本机已有的 Chromium；如浏览器装在自定义位置，请沿用安装时的 `PLAYWRIGHT_BROWSERS_PATH`。`--with playwright` 只为 Python 环境提供 Playwright，脚本不会下载或安装浏览器。`--output` 必须指向不存在或为空的目录；再次演示时请更换目录：
+在项目根目录运行以下命令。前提是已安装 `uv`，且 Playwright 能找到本机已有的 Chromium；如浏览器装在自定义位置，请沿用安装时的 `PLAYWRIGHT_BROWSERS_PATH`。`--with playwright` 只为 Python 环境提供 Playwright，脚本不会下载或安装浏览器。下面把保留产物放进 `$TMPDIR`；`--output` 必须指向不存在或为空的目录，再次演示时请更换目录：
 
 ```sh
+export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
+SMOKE_OUTPUT="${TMPDIR:-/tmp}/offline-comparison-review-$$"
 uv run --with playwright python scripts/smoke_offline_comparison_review.py \
-  --output .prompt-arena/offline-comparison-demo
+  --output "$SMOKE_OUTPUT"
 ```
 
-成功时终端和 `summary.json` 中会显示 `"result": "PASS"`。输出目录保留以下产物：
+成功时终端和 `summary.json` 中会显示 `"result": "PASS"`。脚本开始时就创建输出目录和失败摘要；后续失败时会保留错误摘要、已生成的评测与日志。输出目录保留以下产物：
 
 - `raw-results/`：两次正式 CLI 生成的原始评测，烟测不会修改它们。
 - `browser-results/`：通过网页导入的评测副本，内容与原始 CLI 记录一致。
 - `prompt-arena-comparison-report.html`：浏览器实际下载的单文件报告；`browser-success.png` 为网页对比截图。
 - `summary.json`：检查结果、基线与候选评测编号及产物路径；`config.json` 为重新打开工作台使用的配置。
 
-如果烟测失败，请保留输出目录，先查看 `summary.json` 中的 `error` 字段和终端完整输出，再检查已生成的 `baseline-run.stdout.txt`、`baseline-run.stderr.txt`、`candidate-run.stdout.txt`、`candidate-run.stderr.txt` 与 `server.log`。浏览器阶段失败时脚本会尝试保存 `browser-failure.png`。若 GitHub Actions 后续的产物上传步骤提示没有文件，同时此前烟测步骤已经失败，应以烟测日志中的首个异常为起点排查；上传步骤保存的是烟测生成的文件。
+如果烟测失败，请保留输出目录，先查看 `summary.json` 中的 `error` 字段和终端完整输出，再检查已生成的 `baseline-run.stdout.txt`、`baseline-run.stderr.txt`、`candidate-run.stdout.txt`、`candidate-run.stderr.txt` 与 `server.log`。浏览器阶段失败时脚本会尝试保存 `browser-failure.png`。GitHub Actions 的产物上传失败可能是前一个烟测步骤失败后的次生错误；应以烟测日志中的首个异常为起点排查，上传步骤保存的是烟测生成的文件。
 
 演示结束会停止临时工作台和合成后端。下面只读取已保存的评测，不需要重新启动合成后端；不要使用此演示配置再次运行评测。若要亲自操作比较和下载，启动一个新的工作台进程：
 

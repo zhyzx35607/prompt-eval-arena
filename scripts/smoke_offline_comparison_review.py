@@ -290,16 +290,20 @@ def main() -> None:
         not output.is_dir() or any(output.iterdir())
     ):
         parser.error(f"--output 必须指向不存在或为空的目录，避免覆盖已有产物：{output}")
-    try:
-        from playwright.sync_api import expect, sync_playwright
-    except ModuleNotFoundError:
-        parser.error("缺少 Playwright；本 smoke 不会安装 Playwright 或 Chromium")
-
     if output is None:
         output = Path(tempfile.mkdtemp(
             prefix="offline-comparison-review-smoke-", dir=os.environ.get("TMPDIR") or None,
         ))
     output.mkdir(parents=True, exist_ok=True)
+    summary = {"result": "FAIL", "artifacts": str(output)}
+    write_summary(output, summary)
+    try:
+        from playwright.sync_api import expect, sync_playwright
+    except ModuleNotFoundError as error:
+        summary["error"] = repr(error)
+        write_summary(output, summary)
+        parser.error("缺少 Playwright；本 smoke 不会安装 Playwright 或 Chromium")
+
     raw_storage = output / "raw-results"
     browser_storage = output / "browser-results"
     templates_dir = output / "templates"
@@ -349,7 +353,7 @@ def main() -> None:
     console_errors = []
     online_external_requests = []
     offline_external_requests = []
-    summary = {"result": "FAIL", "artifacts": str(output)}
+    offline_console_errors = []
     original_hashes = {}
     try:
         baseline_run = run_cli_evaluation(
@@ -482,6 +486,11 @@ def main() -> None:
                 offline_page.add_init_script(f"window.{PAYLOAD_MARKER} = false;")
                 offline_page.on("pageerror", lambda error: page_errors.append(str(error)))
                 offline_page.on(
+                    "console",
+                    lambda message: offline_console_errors.append(message.text)
+                    if message.type == "error" else None,
+                )
+                offline_page.on(
                     "request",
                     lambda request: offline_external_requests.append(request.url)
                     if request.url.startswith(("http://", "https://")) else None,
@@ -489,12 +498,29 @@ def main() -> None:
                 offline_page.route("https://example.invalid/**", lambda route: route.abort())
                 offline_page.goto(report_path.as_uri(), wait_until="load")
                 expect(offline_page.locator("body")).to_contain_text("模型评测对比报告")
+                expected_report_ids = case_ids("candidate")
+                actual_report_ids = rendered_case_ids(offline_page)
+                assert Counter(actual_report_ids) == Counter(expected_report_ids), actual_report_ids
+                for case_id, category in (
+                    ("improvement", "improvement"),
+                    ("regression", "regression"),
+                    ("unchanged", "unchanged"),
+                    ("execution-error", "incomparable"),
+                    ("candidate-only", "unmatched"),
+                ):
+                    card = offline_page.locator(f'#records article[data-case-id="{case_id}"]')
+                    expect(card).to_have_count(1)
+                    expect(card).to_have_attribute("data-category", category)
+                assert_replies(
+                    offline_page, expect, baseline_rows, candidate_rows, expected_report_ids,
+                )
                 assert offline_page.locator("body").evaluate(
                     "(element, payload) => element.innerText.includes(payload)", PAYLOAD,
                 ), "恶意样例未以文本形式出现在离线报告中"
                 assert offline_page.evaluate(f"window.{PAYLOAD_MARKER}") is False
                 assert not offline_external_requests, offline_external_requests
                 assert not page_errors, page_errors
+                assert not offline_console_errors, offline_console_errors
 
                 summary = {
                     "result": "PASS",
@@ -517,6 +543,7 @@ def main() -> None:
                     "offline_payload_rendered_as_text": True,
                     "payload_executed": False,
                     "offline_external_requests": offline_external_requests,
+                    "offline_console_errors": offline_console_errors,
                     "page_errors": page_errors,
                     "console_errors": console_errors,
                 }
@@ -545,6 +572,7 @@ def main() -> None:
             "console_errors": console_errors,
             "online_external_requests": online_external_requests,
             "offline_external_requests": offline_external_requests,
+            "offline_console_errors": offline_console_errors,
         })
         write_summary(output, summary)
         raise

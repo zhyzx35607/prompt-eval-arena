@@ -1,0 +1,5 @@
+{"id": "improvement", "input": {"text": "Return the expected answer for improvement."}, "expected": "correct-improvement", "checks": [{"type": "exact", "expected": "correct-improvement"}]}
+{"id": "regression", "input": {"text": "Return the expected answer for regression."}, "expected": "correct-regression", "checks": [{"type": "exact", "expected": "correct-regression"}]}
+{"id": "unchanged", "input": {"text": "Return the expected answer for unchanged."}, "expected": "第一行：保持中文原文。\n第二行：保留换行与缩进。\n  第三行：逐字核对。", "checks": [{"type": "exact", "expected": "第一行：保持中文原文。\n第二行：保留换行与缩进。\n  第三行：逐字核对。"}]}
+{"id": "execution-error", "input": {"text": "Return the expected answer for execution-error."}, "expected": "correct-error-case", "checks": [{"type": "exact", "expected": "correct-error-case"}]}
+{"id": "candidate-only", "input": {"text": "Return the expected answer for candidate-only."}, "expected": "safe-answer", "checks": [{"type": "exact", "expected": "safe-answer"}]}

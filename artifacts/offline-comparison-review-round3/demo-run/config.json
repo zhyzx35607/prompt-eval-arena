@@ -1,0 +1,16 @@
+{
+  "cases": "/data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix/artifacts/offline-comparison-review-round3/demo-run/baseline-cases.jsonl",
+  "templates_dir": "/data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix/artifacts/offline-comparison-review-round3/demo-run/templates",
+  "storage_dir": "/data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix/artifacts/offline-comparison-review-round3/demo-run/raw-results",
+  "failure_workbench_dir": "/data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix/artifacts/offline-comparison-review-round3/demo-run/failure-workbench",
+  "provider": {
+    "type": "openai-compatible",
+    "base_url": "http://127.0.0.1:36381/v1",
+    "model": "本地合成演示后端（仅验证运行链路）",
+    "timeout": 5
+  },
+  "server": {
+    "host": "127.0.0.1",
+    "port": 37811
+  }
+}

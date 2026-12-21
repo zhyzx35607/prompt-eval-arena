@@ -1,0 +1,73 @@
+{
+  "result": "PASS",
+  "artifacts": "/data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix/artifacts/offline-comparison-review-round3/demo-run",
+  "backend": "本地合成演示后端（仅验证运行链路）",
+  "model_quality_validated": false,
+  "baseline_evaluation_id": "5c24f5b7-5850-4e55-8455-4b355d5255a0",
+  "candidate_evaluation_id": "b1ad1da8-97e0-41fa-b103-68a483d29c30",
+  "shared_case_statuses": {
+    "improvement": "改进",
+    "regression": "退步",
+    "unchanged": "持平",
+    "execution-error": "执行错误变化已筛选"
+  },
+  "candidate_only_case": "candidate-only",
+  "provider_requests": [
+    {
+      "variant": "baseline",
+      "case_id": "improvement"
+    },
+    {
+      "variant": "baseline",
+      "case_id": "regression"
+    },
+    {
+      "variant": "baseline",
+      "case_id": "unchanged"
+    },
+    {
+      "variant": "baseline",
+      "case_id": "execution-error"
+    },
+    {
+      "variant": "candidate",
+      "case_id": "improvement"
+    },
+    {
+      "variant": "candidate",
+      "case_id": "regression"
+    },
+    {
+      "variant": "candidate",
+      "case_id": "unchanged"
+    },
+    {
+      "variant": "candidate",
+      "case_id": "execution-error"
+    },
+    {
+      "variant": "candidate",
+      "case_id": "execution-error"
+    },
+    {
+      "variant": "candidate",
+      "case_id": "execution-error"
+    },
+    {
+      "variant": "candidate",
+      "case_id": "candidate-only"
+    }
+  ],
+  "report": "/data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix/artifacts/offline-comparison-review-round3/demo-run/prompt-arena-comparison-report.html",
+  "browser_screenshot": "/data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix/artifacts/offline-comparison-review-round3/demo-run/browser-success.png",
+  "raw_evaluation_sha256": {
+    "/data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix/artifacts/offline-comparison-review-round3/demo-run/raw-results/5c24f5b7-5850-4e55-8455-4b355d5255a0.json": "89a7a85b6bf35b907bd5d88f83978d54b8c16b8b5920f83b5b8a5e49beaddb4f",
+    "/data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix/artifacts/offline-comparison-review-round3/demo-run/raw-results/b1ad1da8-97e0-41fa-b103-68a483d29c30.json": "00c4ce5983fe1ff88bea9329fd06e5e7d11654b80dc209ddaa304786b856dbed"
+  },
+  "offline_payload_rendered_as_text": true,
+  "payload_executed": false,
+  "offline_external_requests": [],
+  "offline_console_errors": [],
+  "page_errors": [],
+  "console_errors": []
+}

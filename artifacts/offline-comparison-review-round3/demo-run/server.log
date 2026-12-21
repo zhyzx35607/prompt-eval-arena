@@ -1,0 +1,12 @@
+Prompt Arena 已连接 openai-compatible/本地合成演示后端（仅验证运行链路），已加载 4 个案例
+打开网页工作台：http://127.0.0.1:37811
+21/Dec/2026 05:48:50 "GET / HTTP/1.1" 200 -
+21/Dec/2026 05:48:54 "GET /experiment-compare.html HTTP/1.1" 200 -
+21/Dec/2026 05:48:54 "GET /regression-report.css HTTP/1.1" 200 -
+21/Dec/2026 05:48:54 "GET /experiment-compare.css HTTP/1.1" 200 -
+21/Dec/2026 05:48:54 "GET /experiment-compare.js HTTP/1.1" 200 -
+21/Dec/2026 05:48:55 "GET /api/experiment-compare/evaluations HTTP/1.1" 200 -
+21/Dec/2026 05:48:56 "POST /api/experiment-compare/import HTTP/1.1" 200 -
+21/Dec/2026 05:48:56 "POST /api/experiment-compare/import HTTP/1.1" 200 -
+21/Dec/2026 05:48:56 "GET /api/experiment-compare/evaluations HTTP/1.1" 200 -
+21/Dec/2026 05:48:57 "GET /api/experiment-compare?baseline_id=5c24f5b7-5850-4e55-8455-4b355d5255a0&candidate_id=b1ad1da8-97e0-41fa-b103-68a483d29c30&baseline_variant=Offline+Comparison+Baseline&candidate_variant=Offline+Comparison+Candidate&filter=all HTTP/1.1" 200 -

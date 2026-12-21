@@ -1,0 +1,3 @@
+RUN_VARIANT: baseline
+CASE_ID: {{id}}
+{{input.text}}

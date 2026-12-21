@@ -1,0 +1,28 @@
+{
+  "evaluation_id": "b1ad1da8-97e0-41fa-b103-68a483d29c30",
+  "dataset_id": null,
+  "model": "本地合成演示后端（仅验证运行链路）",
+  "case_count": 5,
+  "selected_case_ids": [
+    "improvement",
+    "regression",
+    "unchanged",
+    "execution-error",
+    "candidate-only"
+  ],
+  "selected_tags": [],
+  "leaderboard": [
+    {
+      "name": "Offline Comparison Candidate",
+      "model": "本地合成演示后端（仅验证运行链路）",
+      "passed_cases": 2,
+      "case_count": 5,
+      "pass_rate": 0.4,
+      "check_pass_rate": 0.4,
+      "avg_latency_ms": 27.2
+    }
+  ],
+  "provider_errors": [
+    "Provider returned HTTP 500: <!DOCTYPE HTML>\n<html lang=\"en\">\n    <head>\n        <meta charset=\"utf-8\">\n        <title>Error response</title>\n    </head>\n    <body>\n        <h1>Error response</h1>\n        <p>Error code: 500</p>\n        <p>Message: synthetic candidate execution failure.</p>\n        <p>Error code explanation: 500 - Server got itself in trouble.</p>\n    </body>\n</html>\n"
+  ]
+}

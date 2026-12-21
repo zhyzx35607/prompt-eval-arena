@@ -1,0 +1,16 @@
+command: uv run --with playwright python -m playwright install --with-deps chromium
+Using CPython 3.12.16
+Creating virtual environment at: artifacts/offline-comparison-review-round3/venv
+   Building prompt-arena @ file://$WORKSPACE
+error: Failed to build `prompt-arena @ file://$WORKSPACE`
+  cause: Failed to resolve requirements from `build-system.requires`
+  cause: No solution found when resolving: `hatchling>=1.24`
+  cause: Request failed after 3 retries in 12.3s
+  cause: Failed to fetch: https://pypi.org/simple/hatchling/
+  cause: error sending request for url (https://pypi.org/simple/hatchling/)
+  cause: client error (Connect)
+  cause: tcp connect error
+  cause: Connection refused (os error 111)
+
+exit_code=2
+command: uv run --with playwright python -m playwright --version (UV_OFFLINE=1; cached-dependency diagnostic)

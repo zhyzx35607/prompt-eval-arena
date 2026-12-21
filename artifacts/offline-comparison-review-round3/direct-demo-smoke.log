@@ -1,0 +1,149 @@
+
+baseline-run: ['/usr/local/bin/python', '-m', 'prompt_arena.cli', 'run', '--config', '/data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix/artifacts/offline-comparison-review-round3/demo-run/config.json', '--cases-file', '/data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix/artifacts/offline-comparison-review-round3/demo-run/baseline-cases.jsonl', '--template', 'Offline Comparison Baseline']
+Provider request 1: baseline / improvement
+Provider request 2: baseline / regression
+Provider request 3: baseline / unchanged
+Provider request 4: baseline / execution-error
+baseline-run stdout:
+{
+  "evaluation_id": "5c24f5b7-5850-4e55-8455-4b355d5255a0",
+  "dataset_id": null,
+  "model": "本地合成演示后端（仅验证运行链路）",
+  "case_count": 4,
+  "selected_case_ids": [
+    "improvement",
+    "regression",
+    "unchanged",
+    "execution-error"
+  ],
+  "selected_tags": [],
+  "leaderboard": [
+    {
+      "name": "Offline Comparison Baseline",
+      "model": "本地合成演示后端（仅验证运行链路）",
+      "passed_cases": 3,
+      "case_count": 4,
+      "pass_rate": 0.75,
+      "check_pass_rate": 0.75,
+      "avg_latency_ms": 29.1
+    }
+  ],
+  "provider_errors": []
+}
+
+baseline-run stderr:
+
+
+candidate-run: ['/usr/local/bin/python', '-m', 'prompt_arena.cli', 'run', '--config', '/data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix/artifacts/offline-comparison-review-round3/demo-run/config.json', '--cases-file', '/data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix/artifacts/offline-comparison-review-round3/demo-run/candidate-cases.jsonl', '--template', 'Offline Comparison Candidate']
+Provider request 5: candidate / improvement
+Provider request 6: candidate / regression
+Provider request 7: candidate / unchanged
+Provider request 8: candidate / execution-error
+Provider request 9: candidate / execution-error
+Provider request 10: candidate / execution-error
+Provider request 11: candidate / candidate-only
+candidate-run stdout:
+{
+  "evaluation_id": "b1ad1da8-97e0-41fa-b103-68a483d29c30",
+  "dataset_id": null,
+  "model": "本地合成演示后端（仅验证运行链路）",
+  "case_count": 5,
+  "selected_case_ids": [
+    "improvement",
+    "regression",
+    "unchanged",
+    "execution-error",
+    "candidate-only"
+  ],
+  "selected_tags": [],
+  "leaderboard": [
+    {
+      "name": "Offline Comparison Candidate",
+      "model": "本地合成演示后端（仅验证运行链路）",
+      "passed_cases": 2,
+      "case_count": 5,
+      "pass_rate": 0.4,
+      "check_pass_rate": 0.4,
+      "avg_latency_ms": 27.2
+    }
+  ],
+  "provider_errors": [
+    "Provider returned HTTP 500: <!DOCTYPE HTML>\n<html lang=\"en\">\n    <head>\n        <meta charset=\"utf-8\">\n        <title>Error response</title>\n    </head>\n    <body>\n        <h1>Error response</h1>\n        <p>Error code: 500</p>\n        <p>Message: synthetic candidate execution failure.</p>\n        <p>Error code explanation: 500 - Server got itself in trouble.</p>\n    </body>\n</html>\n"
+  ]
+}
+
+candidate-run stderr:
+
+{
+  "result": "PASS",
+  "artifacts": "/data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix/artifacts/offline-comparison-review-round3/demo-run",
+  "backend": "本地合成演示后端（仅验证运行链路）",
+  "model_quality_validated": false,
+  "baseline_evaluation_id": "5c24f5b7-5850-4e55-8455-4b355d5255a0",
+  "candidate_evaluation_id": "b1ad1da8-97e0-41fa-b103-68a483d29c30",
+  "shared_case_statuses": {
+    "improvement": "改进",
+    "regression": "退步",
+    "unchanged": "持平",
+    "execution-error": "执行错误变化已筛选"
+  },
+  "candidate_only_case": "candidate-only",
+  "provider_requests": [
+    {
+      "variant": "baseline",
+      "case_id": "improvement"
+    },
+    {
+      "variant": "baseline",
+      "case_id": "regression"
+    },
+    {
+      "variant": "baseline",
+      "case_id": "unchanged"
+    },
+    {
+      "variant": "baseline",
+      "case_id": "execution-error"
+    },
+    {
+      "variant": "candidate",
+      "case_id": "improvement"
+    },
+    {
+      "variant": "candidate",
+      "case_id": "regression"
+    },
+    {
+      "variant": "candidate",
+      "case_id": "unchanged"
+    },
+    {
+      "variant": "candidate",
+      "case_id": "execution-error"
+    },
+    {
+      "variant": "candidate",
+      "case_id": "execution-error"
+    },
+    {
+      "variant": "candidate",
+      "case_id": "execution-error"
+    },
+    {
+      "variant": "candidate",
+      "case_id": "candidate-only"
+    }
+  ],
+  "report": "/data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix/artifacts/offline-comparison-review-round3/demo-run/prompt-arena-comparison-report.html",
+  "browser_screenshot": "/data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix/artifacts/offline-comparison-review-round3/demo-run/browser-success.png",
+  "raw_evaluation_sha256": {
+    "/data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix/artifacts/offline-comparison-review-round3/demo-run/raw-results/5c24f5b7-5850-4e55-8455-4b355d5255a0.json": "89a7a85b6bf35b907bd5d88f83978d54b8c16b8b5920f83b5b8a5e49beaddb4f",
+    "/data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix/artifacts/offline-comparison-review-round3/demo-run/raw-results/b1ad1da8-97e0-41fa-b103-68a483d29c30.json": "00c4ce5983fe1ff88bea9329fd06e5e7d11654b80dc209ddaa304786b856dbed"
+  },
+  "offline_payload_rendered_as_text": true,
+  "payload_executed": false,
+  "offline_external_requests": [],
+  "offline_console_errors": [],
+  "page_errors": [],
+  "console_errors": []
+}

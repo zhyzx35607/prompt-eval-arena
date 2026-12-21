@@ -1,0 +1,11 @@
+Using CPython 3.12.16
+Creating virtual environment at: artifacts/offline-comparison-review-round3/venv311
+   Building prompt-arena @ file://$WORKSPACE
+error: Failed to build `prompt-arena @ file://$WORKSPACE`
+  cause: Failed to resolve requirements from `build-system.requires`
+  cause: No solution found when resolving: `hatchling>=1.24`
+  cause: Because hatchling was not found in the cache and you require hatchling>=1.24, we can conclude that your requirements are unsatisfiable.
+
+hint: Packages were unavailable because the network was disabled. When the network is disabled, registry packages may only be read from the cache.
+
+exit_code=1

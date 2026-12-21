@@ -1,0 +1,227 @@
+{
+  "id": "b1ad1da8-97e0-41fa-b103-68a483d29c30",
+  "created_at": "2026-12-21T05:48:49.680561+00:00",
+  "model": "本地合成演示后端（仅验证运行链路）",
+  "models": [
+    "本地合成演示后端（仅验证运行链路）"
+  ],
+  "provider": "openai-compatible",
+  "temperature": 0.0,
+  "generation_settings": {
+    "provider": "openai-compatible",
+    "model": "本地合成演示后端（仅验证运行链路）",
+    "temperature": 0.0
+  },
+  "case_count": 5,
+  "selected_case_ids": [
+    "improvement",
+    "regression",
+    "unchanged",
+    "execution-error",
+    "candidate-only"
+  ],
+  "selected_tags": [],
+  "tag_match": "any",
+  "score_metric": "case_pass_rate",
+  "score_scale": "0_to_1",
+  "leaderboard": [
+    {
+      "name": "Offline Comparison Candidate",
+      "model": "本地合成演示后端（仅验证运行链路）",
+      "passed_cases": 2,
+      "case_count": 5,
+      "pass_rate": 0.4,
+      "check_pass_rate": 0.4,
+      "avg_latency_ms": 27.2
+    }
+  ],
+  "variants": [
+    {
+      "name": "Offline Comparison Candidate",
+      "template": "RUN_VARIANT: candidate\nCASE_ID: {{id}}\n{{input.text}}",
+      "model": "本地合成演示后端（仅验证运行链路）",
+      "generation_settings": {
+        "provider": "openai-compatible",
+        "model": "本地合成演示后端（仅验证运行链路）",
+        "temperature": 0.0
+      },
+      "rows": [
+        {
+          "case_id": "improvement",
+          "input": {
+            "text": "Return the expected answer for improvement."
+          },
+          "expected": "correct-improvement",
+          "tags": [],
+          "case": {
+            "id": "improvement",
+            "input": {
+              "text": "Return the expected answer for improvement."
+            },
+            "expected": "correct-improvement",
+            "checks": [
+              {
+                "type": "exact",
+                "expected": "correct-improvement"
+              }
+            ]
+          },
+          "prompt": "RUN_VARIANT: candidate\nCASE_ID: improvement\nReturn the expected answer for improvement.",
+          "model": "本地合成演示后端（仅验证运行链路）",
+          "response": "correct-improvement",
+          "latency_ms": 97.6,
+          "input_tokens": 3,
+          "output_tokens": 1,
+          "checks": [
+            {
+              "type": "exact",
+              "passed": true,
+              "detail": "expected exactly 'correct-improvement'"
+            }
+          ],
+          "passed": true
+        },
+        {
+          "case_id": "regression",
+          "input": {
+            "text": "Return the expected answer for regression."
+          },
+          "expected": "correct-regression",
+          "tags": [],
+          "case": {
+            "id": "regression",
+            "input": {
+              "text": "Return the expected answer for regression."
+            },
+            "expected": "correct-regression",
+            "checks": [
+              {
+                "type": "exact",
+                "expected": "correct-regression"
+              }
+            ]
+          },
+          "prompt": "RUN_VARIANT: candidate\nCASE_ID: regression\nReturn the expected answer for regression.",
+          "model": "本地合成演示后端（仅验证运行链路）",
+          "response": "wrong-regression",
+          "latency_ms": 2.2,
+          "input_tokens": 3,
+          "output_tokens": 1,
+          "checks": [
+            {
+              "type": "exact",
+              "passed": false,
+              "detail": "expected exactly 'correct-regression'"
+            }
+          ],
+          "passed": false
+        },
+        {
+          "case_id": "unchanged",
+          "input": {
+            "text": "Return the expected answer for unchanged."
+          },
+          "expected": "第一行：保持中文原文。\n第二行：保留换行与缩进。\n  第三行：逐字核对。",
+          "tags": [],
+          "case": {
+            "id": "unchanged",
+            "input": {
+              "text": "Return the expected answer for unchanged."
+            },
+            "expected": "第一行：保持中文原文。\n第二行：保留换行与缩进。\n  第三行：逐字核对。",
+            "checks": [
+              {
+                "type": "exact",
+                "expected": "第一行：保持中文原文。\n第二行：保留换行与缩进。\n  第三行：逐字核对。"
+              }
+            ]
+          },
+          "prompt": "RUN_VARIANT: candidate\nCASE_ID: unchanged\nReturn the expected answer for unchanged.",
+          "model": "本地合成演示后端（仅验证运行链路）",
+          "response": "第一行：保持中文原文。\n第二行：保留换行与缩进。\n  第三行：逐字核对。",
+          "latency_ms": 4.1,
+          "input_tokens": 3,
+          "output_tokens": 1,
+          "checks": [
+            {
+              "type": "exact",
+              "passed": true,
+              "detail": "expected exactly '第一行：保持中文原文。\\n第二行：保留换行与缩进。\\n  第三行：逐字核对。'"
+            }
+          ],
+          "passed": true
+        },
+        {
+          "case_id": "execution-error",
+          "input": {
+            "text": "Return the expected answer for execution-error."
+          },
+          "expected": "correct-error-case",
+          "tags": [],
+          "case": {
+            "id": "execution-error",
+            "input": {
+              "text": "Return the expected answer for execution-error."
+            },
+            "expected": "correct-error-case",
+            "checks": [
+              {
+                "type": "exact",
+                "expected": "correct-error-case"
+              }
+            ]
+          },
+          "prompt": "RUN_VARIANT: candidate\nCASE_ID: execution-error\nReturn the expected answer for execution-error.",
+          "model": "本地合成演示后端（仅验证运行链路）",
+          "response": "",
+          "latency_ms": null,
+          "input_tokens": null,
+          "output_tokens": null,
+          "checks": [],
+          "passed": false,
+          "error": "Provider returned HTTP 500: <!DOCTYPE HTML>\n<html lang=\"en\">\n    <head>\n        <meta charset=\"utf-8\">\n        <title>Error response</title>\n    </head>\n    <body>\n        <h1>Error response</h1>\n        <p>Error code: 500</p>\n        <p>Message: synthetic candidate execution failure.</p>\n        <p>Error code explanation: 500 - Server got itself in trouble.</p>\n    </body>\n</html>\n"
+        },
+        {
+          "case_id": "candidate-only",
+          "input": {
+            "text": "Return the expected answer for candidate-only."
+          },
+          "expected": "safe-answer",
+          "tags": [],
+          "case": {
+            "id": "candidate-only",
+            "input": {
+              "text": "Return the expected answer for candidate-only."
+            },
+            "expected": "safe-answer",
+            "checks": [
+              {
+                "type": "exact",
+                "expected": "safe-answer"
+              }
+            ]
+          },
+          "prompt": "RUN_VARIANT: candidate\nCASE_ID: candidate-only\nReturn the expected answer for candidate-only.",
+          "model": "本地合成演示后端（仅验证运行链路）",
+          "response": "<svg onload=\"window.offlineComparisonPayloadExecuted = true\"></svg><img src=\"https://example.invalid/offline-comparison-review-probe.png\">",
+          "latency_ms": 5.0,
+          "input_tokens": 3,
+          "output_tokens": 1,
+          "checks": [
+            {
+              "type": "exact",
+              "passed": false,
+              "detail": "expected exactly 'safe-answer'"
+            }
+          ],
+          "passed": false
+        }
+      ],
+      "passed_cases": 2,
+      "case_count": 5,
+      "pass_rate": 0.4,
+      "check_pass_rate": 0.4,
+      "avg_latency_ms": 27.2
+    }
+  ]
+}

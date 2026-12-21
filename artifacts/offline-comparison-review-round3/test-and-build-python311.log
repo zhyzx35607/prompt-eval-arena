@@ -1,0 +1,119 @@
+
+$ uv run python -m compileall -q src/prompt_eval_arena src/prompt_arena
+Using CPython 3.12.16
+Creating virtual environment at: /tmp/offline-comparison-round3-ci-venv
+   Building prompt-arena @ file:///data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix
+error: Failed to build `prompt-arena @ file:///data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix`
+  cause: Failed to resolve requirements from `build-system.requires`
+  cause: No solution found when resolving: `hatchling>=1.24`
+  cause: Request failed after 3 retries in 7.2s
+  cause: Failed to fetch: https://pypi.org/simple/hatchling/
+  cause: error sending request for url (https://pypi.org/simple/hatchling/)
+  cause: client error (Connect)
+  cause: tcp connect error
+  cause: Connection refused (os error 111)
+exit_code=2
+
+$ uv run python scripts/smoke_eval_case_export.py
+   Building prompt-arena @ file:///data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix
+error: Failed to build `prompt-arena @ file:///data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix`
+  cause: Failed to resolve requirements from `build-system.requires`
+  cause: No solution found when resolving: `hatchling>=1.24`
+  cause: Request failed after 3 retries in 7.0s
+  cause: Failed to fetch: https://pypi.org/simple/hatchling/
+  cause: error sending request for url (https://pypi.org/simple/hatchling/)
+  cause: client error (Connect)
+  cause: tcp connect error
+  cause: Connection refused (os error 111)
+exit_code=2
+
+$ uv run python scripts/smoke_eval_run_csv.py
+   Building prompt-arena @ file:///data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix
+error: Failed to build `prompt-arena @ file:///data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix`
+  cause: Failed to resolve requirements from `build-system.requires`
+  cause: No solution found when resolving: `hatchling>=1.24`
+  cause: Request failed after 3 retries in 11.4s
+  cause: Failed to fetch: https://pypi.org/simple/hatchling/
+  cause: error sending request for url (https://pypi.org/simple/hatchling/)
+  cause: client error (Connect)
+  cause: tcp connect error
+  cause: Connection refused (os error 111)
+exit_code=2
+
+$ uv run python scripts/smoke_eval_regression_dataset.py
+   Building prompt-arena @ file:///data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix
+error: Failed to build `prompt-arena @ file:///data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix`
+  cause: Failed to resolve requirements from `build-system.requires`
+  cause: No solution found when resolving: `hatchling>=1.24`
+  cause: Request failed after 3 retries in 9.0s
+  cause: Failed to fetch: https://pypi.org/simple/hatchling/
+  cause: error sending request for url (https://pypi.org/simple/hatchling/)
+  cause: client error (Connect)
+  cause: tcp connect error
+  cause: Connection refused (os error 111)
+exit_code=2
+
+$ uv run python scripts/smoke_eval_failure_case_export.py
+   Building prompt-arena @ file:///data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix
+error: Failed to build `prompt-arena @ file:///data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix`
+  cause: Failed to resolve requirements from `build-system.requires`
+  cause: No solution found when resolving: `hatchling>=1.24`
+  cause: Request failed after 3 retries in 9.7s
+  cause: Failed to fetch: https://pypi.org/simple/hatchling/
+  cause: error sending request for url (https://pypi.org/simple/hatchling/)
+  cause: client error (Connect)
+  cause: tcp connect error
+  cause: Connection refused (os error 111)
+exit_code=2
+
+$ uv run python scripts/smoke_sample_regression_compare.py
+   Building prompt-arena @ file:///data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix
+error: Failed to build `prompt-arena @ file:///data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix`
+  cause: Failed to resolve requirements from `build-system.requires`
+  cause: No solution found when resolving: `hatchling>=1.24`
+  cause: Request failed after 3 retries in 6.5s
+  cause: Failed to fetch: https://pypi.org/simple/hatchling/
+  cause: error sending request for url (https://pypi.org/simple/hatchling/)
+  cause: client error (Connect)
+  cause: tcp connect error
+  cause: Connection refused (os error 111)
+exit_code=2
+
+$ uv run python scripts/smoke_rendered_request_preview.py
+   Building prompt-arena @ file:///data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix
+error: Failed to build `prompt-arena @ file:///data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix`
+  cause: Failed to resolve requirements from `build-system.requires`
+  cause: No solution found when resolving: `hatchling>=1.24`
+  cause: Request failed after 3 retries in 7.7s
+  cause: Failed to fetch: https://pypi.org/simple/hatchling/
+  cause: error sending request for url (https://pypi.org/simple/hatchling/)
+  cause: client error (Connect)
+  cause: tcp connect error
+  cause: Connection refused (os error 111)
+exit_code=2
+
+$ uv run --with pytest pytest -q
+   Building prompt-arena @ file:///data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix
+error: Failed to build `prompt-arena @ file:///data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix`
+  cause: Failed to resolve requirements from `build-system.requires`
+  cause: No solution found when resolving: `hatchling>=1.24`
+  cause: Request failed after 3 retries in 6.5s
+  cause: Failed to fetch: https://pypi.org/simple/hatchling/
+  cause: error sending request for url (https://pypi.org/simple/hatchling/)
+  cause: client error (Connect)
+  cause: tcp connect error
+  cause: Connection refused (os error 111)
+exit_code=2
+
+$ uv build
+Building source distribution...
+error: Failed to build `/data/factory-workspaces/auto-20261220-arena-offline-report-ci-root-fix`
+  cause: Failed to resolve requirements from `build-system.requires`
+  cause: No solution found when resolving: `hatchling>=1.24`
+  cause: Request failed after 3 retries in 8.4s
+  cause: Failed to fetch: https://pypi.org/simple/hatchling/
+  cause: error sending request for url (https://pypi.org/simple/hatchling/)
+  cause: client error (Connect)
+  cause: tcp connect error
+  cause: Connection refused (os error 111)
+exit_code=2

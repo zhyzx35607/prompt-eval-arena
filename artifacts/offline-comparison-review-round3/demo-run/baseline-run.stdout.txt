@@ -1,0 +1,25 @@
+{
+  "evaluation_id": "5c24f5b7-5850-4e55-8455-4b355d5255a0",
+  "dataset_id": null,
+  "model": "本地合成演示后端（仅验证运行链路）",
+  "case_count": 4,
+  "selected_case_ids": [
+    "improvement",
+    "regression",
+    "unchanged",
+    "execution-error"
+  ],
+  "selected_tags": [],
+  "leaderboard": [
+    {
+      "name": "Offline Comparison Baseline",
+      "model": "本地合成演示后端（仅验证运行链路）",
+      "passed_cases": 3,
+      "case_count": 4,
+      "pass_rate": 0.75,
+      "check_pass_rate": 0.75,
+      "avg_latency_ms": 29.1
+    }
+  ],
+  "provider_errors": []
+}

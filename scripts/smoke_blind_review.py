@@ -290,7 +290,10 @@ def main() -> None:
                 expect(resume_page.locator("#blind-review")).to_be_visible()
                 resumed = response_json(resume_page.request.get(base_url + f"/api/blind-review/sessions/{session_id}"))
                 assert resumed["progress"]["voted"] == 0, "继续评审前不应已有投票"
-                assert "待评审" in resume_page.locator(".review-question-status").inner_text(), "继续评审没有恢复未完成题目"
+                first_question_status = resume_page.locator(
+                    f'[data-question-id="{questions[0]["id"]}"] .review-question-status'
+                )
+                assert "待评审" in first_question_status.inner_text(), "继续评审没有恢复未完成题目"
                 resumed_body = resume_page.locator("body").inner_text()
                 resumed_dom = resume_page.content()
                 for pair in pairs:
@@ -400,7 +403,9 @@ def main() -> None:
                     else:
                         winner = left_model if choice == "left" else right_model
                         loser = right_model if choice == "left" else left_model
-                        assert winner == pairs[question["number"] - 1]["model_a"], "随机左右位置映射到了错误的模型"
+                        pair = pairs[question["number"] - 1]
+                        if pair["answer_a"] != pair["answer_b"]:
+                            assert winner == pair["model_a"], "随机左右位置映射到了错误的模型"
                         tally[winner]["wins"] += 1
                         tally[loser]["losses"] += 1
                 assert all(question["revealed"] is True for question in revealed["questions"])

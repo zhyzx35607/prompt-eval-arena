@@ -339,6 +339,16 @@ def main() -> None:
                         block.locator("[data-save-comment]").click()
                         decisions[question_id] = (choice, saved_comment)
 
+                        page.reload(wait_until="networkidle")
+                        refreshed = response_json(page.request.get(base_url + f"/api/blind-review/sessions/{session_id}"))
+                        assert refreshed["progress"]["voted"] == 1, "硬刷新后首题投票没有保存"
+                        refreshed_first = refreshed["questions"][0]
+                        refreshed_order = (refreshed_first["left"]["answer"], refreshed_first["right"]["answer"])
+                        assert refreshed_order == first_order, "硬刷新后首题左右答案顺序发生变化"
+                        refreshed_block = page.locator(f'[data-question-id="{first_id}"]')
+                        expect(refreshed_block.locator("[data-comment]")).to_have_value(saved_comment)
+                        expect(refreshed_block.locator(f'[data-vote="{choice}"]')).to_have_attribute("aria-pressed", "true")
+
                         resumed_page = browser.new_page(accept_downloads=True)
                         resumed_page.on("pageerror", lambda error: page_errors.append(str(error)))
                         resumed_page.goto(base_url + "/blind-review", wait_until="networkidle")
@@ -475,6 +485,7 @@ def main() -> None:
                     "无效导入中文提示": True,
                     "会话列表继续未完成题目": True,
                     "部分完成会话列表续评成功": len(questions) > 1,
+                    "硬刷新后投票与评语恢复成功": True,
                     "修改评语后显式保存成功": True,
                     "左右顺序保持一致": True,
                     "揭晓前身份匿名": True,

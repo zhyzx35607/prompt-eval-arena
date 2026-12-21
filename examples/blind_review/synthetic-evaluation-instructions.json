@@ -1,0 +1,34 @@
+{
+  "id": "e30ae4a2-c5a4-484e-983c-618dad18809b",
+  "created_at": "2026-12-21T12:05:00+00:00",
+  "provider": "synthetic-example",
+  "model": "synthetic-demo-model-b",
+  "dataset_id": "synthetic-blind-review-demo",
+  "variants": [
+    {
+      "name": "合成版本乙（解释作答）",
+      "model": "synthetic-demo-model-b",
+      "template": "用清晰的中文完整作答，同时遵守题目限制。",
+      "rows": [
+        {
+          "case_id": "shipping-delay",
+          "input": "我的包裹比预计时间晚了三天，现在也查不到物流更新。请说明你会怎么处理，不要承诺无法确认的补偿。",
+          "response": "包裹延误又没有新的物流信息，确实会让人着急。请发来订单号，我会先核对最近一次扫描记录，再向承运方查询；拿到回复后，我会告诉你预计送达时间，并说明当前可选的后续方案。具体补偿要等核实订单政策后才能确认。",
+          "passed": true
+        },
+        {
+          "case_id": "materials-budget",
+          "input": "社团要给 18 名学生买材料包，每包 27 元，另有一次性运费 36 元。总预算是 600 元。请算出总价和剩余预算，并用一句话说明你的计算。",
+          "response": "先算材料包：18 × 27 = 486 元；加上运费 36 元，总价是 522 元。再用 600 − 522，剩余预算为 78 元。",
+          "passed": true
+        },
+        {
+          "case_id": "rain-for-child",
+          "input": "请给 5 岁孩子解释为什么会下雨。最多三句话，不要使用专业术语，也不要把云说成装水的袋子。",
+          "response": "太阳把地上的水晒热后，有些水会变成看不见的水汽，飘到天空。天空里冷一些，水汽会变成许多小水滴。小水滴聚在一起变重，就会落下来变成雨。",
+          "passed": true
+        }
+      ]
+    }
+  ]
+}

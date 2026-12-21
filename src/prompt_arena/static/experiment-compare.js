@@ -1,7 +1,10 @@
 const $ = (selector) => document.querySelector(selector);
 const sides = ["baseline", "candidate"];
 const initialQuery = new URLSearchParams(location.search);
-const state = { evaluations: [], comparison: null, busy: false, selectedTags: new Set(initialQuery.getAll("tags")) };
+const state = {
+  evaluations: [], comparison: null, busy: false, blindPreferenceBusy: false,
+  blindPreferencePreview: null, selectedTags: new Set(initialQuery.getAll("tags")),
+};
 const unmatchedReasonLabels = {
   duplicate_case_id: "样本编号重复，无法安全配对",
   invalid_case_id: "样本编号格式无效",
@@ -55,16 +58,23 @@ function updateControls() {
   const candidate = selection("candidate");
   const mismatch = baseline?.dataset_id && candidate?.dataset_id && baseline.dataset_id !== candidate.dataset_id;
   const same = baseline && candidate && baseline.id === candidate.id;
-  $("#compare-button").disabled = state.busy || !ready || Boolean(mismatch) || Boolean(same);
+  const locked = state.busy || state.blindPreferenceBusy;
+  $("#compare-button").disabled = locked || !ready || Boolean(mismatch) || Boolean(same);
   $("#compare-button").textContent = state.busy ? "正在处理…" : "开始对比";
-  $("#import-evaluation").disabled = state.busy;
+  $("#import-evaluation").disabled = locked;
   for (const side of sides) {
-    $(`#${side}-evaluation`).disabled = state.busy || !state.evaluations.length;
-    $(`#${side}-variant`).disabled = state.busy || !selection(side)?.variants?.length;
+    $(`#${side}-evaluation`).disabled = locked || !state.evaluations.length;
+    $(`#${side}-variant`).disabled = locked || !selection(side)?.variants?.length;
   }
   if (!state.busy) $("#page-status").textContent = mismatch ? "请选择同一数据集上的两次实验。"
     : same ? "请选择两次不同的实验。" : ready ? "已选择两次实验，可以开始对比。"
       : state.evaluations.length ? "请选择基线、候选实验和提示词版本。" : "暂无已保存实验，请先导入评测 JSON 或回到工作台运行评测。";
+  $("#blind-preference-preview").disabled = !state.comparison || locked;
+  $("#blind-preference-preview").textContent = state.blindPreferenceBusy ? "正在计算…" : "重新计算题数";
+  $("#blind-preference-start").disabled = !state.comparison || !state.blindPreferencePreview
+    || state.blindPreferencePreview.paired_count < 1 || locked;
+  $("#blind-preference-start").textContent = state.blindPreferenceBusy && state.blindPreferencePreview
+    ? "正在创建…" : "开始盲评";
 }
 
 function updateVariants(side, desired = "") {
@@ -78,7 +88,10 @@ function updateVariants(side, desired = "") {
 
 function clearComparison() {
   state.comparison = null;
+  state.blindPreferencePreview = null;
   $("#comparison-result").hidden = true;
+  $("#blind-preference-preview-status").textContent = "比较完成后会计算可配对题数。";
+  $("#blind-preference-error").hidden = true;
   $("#export-offline-report").disabled = true;
   for (const format of ["csv", "markdown", "new-regressions"]) {
     const link = $(`#export-${format}`);
@@ -88,6 +101,68 @@ function clearComparison() {
   }
   $("#page-error").hidden = true;
   updateControls();
+}
+
+function blindPreferencePayload() {
+  return {
+    evaluation_a_id: $("#baseline-evaluation").value,
+    variant_a: $("#baseline-variant").value,
+    evaluation_b_id: $("#candidate-evaluation").value,
+    variant_b: $("#candidate-variant").value,
+  };
+}
+
+async function previewBlindPreference() {
+  if (!state.comparison || state.blindPreferenceBusy) return;
+  state.blindPreferencePreview = null;
+  state.blindPreferenceBusy = true;
+  $("#blind-preference-error").hidden = true;
+  $("#blind-preference-preview-status").textContent = "正在计算可配对题数…";
+  updateControls();
+  try {
+    const result = await api("/api/blind-preference/preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(blindPreferencePayload()),
+    });
+    if (!Number.isInteger(result.paired_count) || result.paired_count < 0
+      || !Number.isInteger(result.unmatched_count) || result.unmatched_count < 0) {
+      throw new Error("盲评题数预览返回了无效结果，请重试。");
+    }
+    state.blindPreferencePreview = result;
+    $("#blind-preference-preview-status").textContent = result.paired_count
+      ? `可配对题数：${result.paired_count} · 未配对记录：${result.unmatched_count}`
+      : `可配对题数：0 · 未配对记录：${result.unmatched_count} · 没有可用于盲评的共同回答。`;
+  } catch (error) {
+    $("#blind-preference-preview-status").textContent = "暂时无法计算盲评题数。";
+    $("#blind-preference-error").textContent = error.message;
+    $("#blind-preference-error").hidden = false;
+  } finally {
+    state.blindPreferenceBusy = false;
+    updateControls();
+  }
+}
+
+async function startBlindPreference() {
+  if (!state.comparison || !state.blindPreferencePreview?.paired_count || state.blindPreferenceBusy) return;
+  state.blindPreferenceBusy = true;
+  $("#blind-preference-error").hidden = true;
+  updateControls();
+  try {
+    const session = await api("/api/blind-preference/sessions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(blindPreferencePayload()),
+    });
+    if (!session.id) throw new Error("盲评会话创建成功，但未返回会话编号。");
+    window.location.href = `/blind-preference?session=${encodeURIComponent(session.id)}`;
+  } catch (error) {
+    $("#blind-preference-error").textContent = error.message;
+    $("#blind-preference-error").hidden = false;
+  } finally {
+    state.blindPreferenceBusy = false;
+    updateControls();
+  }
 }
 
 async function loadEvaluations(preferred = {}) {
@@ -529,6 +604,7 @@ async function compare() {
     );
     renderCases();
     $("#comparison-result").hidden = false;
+    await previewBlindPreference();
     const requestedCase = initialQuery.get("case_id");
     if (requestedCase) [...$("#comparison-cases").children].find((item) => item.dataset.caseId === requestedCase)?.scrollIntoView({ block: "center" });
   } catch (error) { showError(error); }
@@ -564,6 +640,8 @@ for (const side of sides) {
   $(`#${side}-variant`).addEventListener("change", clearComparison);
 }
 $("#compare-button").addEventListener("click", compare);
+$("#blind-preference-preview").addEventListener("click", previewBlindPreference);
+$("#blind-preference-start").addEventListener("click", startBlindPreference);
 $("#export-offline-report").addEventListener("click", () => {
   if (!state.comparison) return;
   const confirmed = window.confirm("离线评审报告将保存当前筛选命中的用例，以及“全部样本”下符合标签筛选的异常未匹配记录，包含输入、已有预期、模型回复和评分证据。报告可能含敏感或业务数据；分享前请确认接收方权限，并妥善保管此 HTML 文件。继续下载吗？");

@@ -2211,32 +2211,46 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                 except OSError:
                     self._json(500, {"error": "提示词试跑结果保存失败，请重试"})
                 return
-            if path == "/api/blind-preference/sessions":
+            if path in {"/api/blind-preference/preview", "/api/blind-preference/sessions"}:
                 try:
                     payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
                     if not isinstance(payload, dict):
                         raise ValueError("盲评请求必须是 JSON 对象")
-                    source_values = (
-                        payload.get("left_evaluation_id"),
-                        payload.get("left_variant_name"),
-                        payload.get("right_evaluation_id"),
-                        payload.get("right_variant_name"),
-                    )
+                    if path == "/api/blind-preference/sessions" and "left_evaluation_id" in payload:
+                        source_values = (
+                            payload.get("left_evaluation_id"),
+                            payload.get("left_variant_name"),
+                            payload.get("right_evaluation_id"),
+                            payload.get("right_variant_name"),
+                        )
+                    else:
+                        source_values = (
+                            payload.get("evaluation_a_id"),
+                            payload.get("variant_a"),
+                            payload.get("evaluation_b_id"),
+                            payload.get("variant_b"),
+                        )
                     if not all(isinstance(value, str) and value.strip() for value in source_values):
                         raise ValueError("请选择两组实验结果及对应的提示词版本")
-                    left_evaluation_id, left_variant_name, right_evaluation_id, right_variant_name = source_values
-                    if left_evaluation_id == right_evaluation_id and left_variant_name == right_variant_name:
+                    evaluation_a_id, variant_a, evaluation_b_id, variant_b = source_values
+                    if evaluation_a_id == evaluation_b_id and variant_a == variant_b:
                         raise ValueError("请选择两个不同的回答来源")
-                    evaluation_a = runner.get_evaluation(left_evaluation_id)
-                    evaluation_b = runner.get_evaluation(right_evaluation_id)
+                    evaluation_a = runner.get_evaluation(evaluation_a_id)
+                    evaluation_b = runner.get_evaluation(evaluation_b_id)
                     if evaluation_a is None or evaluation_b is None:
                         self._json(404, {"error": "找不到所选实验结果"})
+                        return
+                    if path == "/api/blind-preference/preview":
+                        preview = blind_preference.preview_from_evaluations(
+                            evaluation_a, evaluation_b, variant_a, variant_b,
+                        )
+                        self._json(200, preview)
                         return
                     session = blind_preference.create_from_evaluations(
                         evaluation_a,
                         evaluation_b,
-                        left_variant_name,
-                        right_variant_name,
+                        variant_a,
+                        variant_b,
                     )
                     self._json(201, session)
                 except json.JSONDecodeError:

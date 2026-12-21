@@ -1,0 +1,34 @@
+{
+  "id": "d147827a-214d-42c6-a256-b30352981820",
+  "created_at": "2026-12-21T12:00:00+00:00",
+  "provider": "synthetic-example",
+  "model": "synthetic-demo-model-a",
+  "dataset_id": "synthetic-blind-review-demo",
+  "variants": [
+    {
+      "name": "合成版本甲（简洁回复）",
+      "model": "synthetic-demo-model-a",
+      "template": "用简洁、清楚的中文回复，并给出下一步。",
+      "rows": [
+        {
+          "case_id": "shipping-delay",
+          "input": "我的包裹比预计时间晚了三天，现在也查不到物流更新。请说明你会怎么处理，不要承诺无法确认的补偿。",
+          "response": "很抱歉包裹延误。请提供订单号，我会帮你查询物流并联系承运方；确认情况后再告知预计送达时间和可选处理方式。",
+          "passed": true
+        },
+        {
+          "case_id": "materials-budget",
+          "input": "社团要给 18 名学生买材料包，每包 27 元，另有一次性运费 36 元。总预算是 600 元。请算出总价和剩余预算，并用一句话说明你的计算。",
+          "response": "18 个材料包每个 27 元，一共 486 元，再加运费 36 元，总计 522 元。600 元预算减去 522 元，还剩 78 元。",
+          "passed": true
+        },
+        {
+          "case_id": "rain-for-child",
+          "input": "请给 5 岁孩子解释为什么会下雨。最多三句话，不要使用专业术语，也不要把云说成装水的袋子。",
+          "response": "云是天空中装满水的大袋子。水袋太重的时候破掉，里面的雨水就落到地上。太阳把水晒干后，云袋又会装满水。",
+          "passed": false
+        }
+      ]
+    }
+  ]
+}

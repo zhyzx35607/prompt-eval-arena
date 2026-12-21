@@ -65,16 +65,17 @@
           <article class="preference-answer"><h3><span>右侧回答</span></h3><pre id="right-answer"></pre></article>
         </div>
       </div>
-      <div id="question-actions" class="preference-actions" role="group" aria-label="选择更喜欢的回答">
+      <div id="question-actions" class="preference-actions" role="group" aria-label="评价两份回答">
         <button type="button" data-choice="left" class="choice-button choice-left">左侧更好</button>
         <button type="button" data-choice="tie" class="choice-button choice-tie">两者相当</button>
         <button type="button" data-choice="right" class="choice-button choice-right">右侧更好</button>
+        <button type="button" data-choice="neither" class="choice-button choice-neither">都不满意</button>
         <button type="button" data-choice="skip" class="skip-button">跳过此题</button>
       </div>
       <p id="review-status" class="review-status" role="status" aria-live="polite">每次选择都会自动保存，可随时退出后继续。</p>
       <div id="review-error" class="error" role="alert" hidden></div>
       <div id="complete-panel" class="complete-panel" hidden>
-        <span class="complete-mark" aria-hidden="true">✓</span><div><h3>题目已完成</h3><p>揭晓来源后可查看胜率、平局数量和每题选择。</p></div>
+        <span class="complete-mark" aria-hidden="true">✓</span><div><h3>题目已完成</h3><p>揭晓来源后可查看偏好统计和每题选择。</p></div>
         <button id="reveal-results" class="primary" type="button">揭晓来源与偏好结果</button>
       </div>
     </section>

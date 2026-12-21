@@ -10,10 +10,10 @@ import threading
 import uuid
 from typing import Any
 
-from prompt_eval_arena.experiment_compare import _rows_by_id, _select_variant
+from prompt_eval_arena.experiment_compare import _rows_by_id_with_unmatched, _select_variant
 
 
-CHOICES = {"left", "right", "tie", "skip"}
+CHOICES = {"left", "right", "tie", "neither", "skip"}
 
 
 def list_evaluation_sources(evaluations: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -57,18 +57,12 @@ class BlindPreferenceStore:
         title: str | None = None,
     ) -> dict[str, Any]:
         """Align two saved experiment variants by sample ID and start a blind session."""
-        if not isinstance(evaluation_a, dict) or not isinstance(evaluation_b, dict):
-            raise ValueError("请选择有效的两组实验结果")
         source_a = self._source(evaluation_a, variant_a, "第一组")
         source_b = self._source(evaluation_b, variant_b, "第二组")
-        rows_a = _rows_by_id(source_a["variant"])
-        rows_b = _rows_by_id(source_b["variant"])
+        pairs, _ = self._paired_rows(source_a["variant"], source_b["variant"])
 
         questions = []
-        for case_id, row_a in rows_a.items():
-            row_b = rows_b.get(case_id)
-            if row_b is None or not self._has_answer(row_a) or not self._has_answer(row_b):
-                continue
+        for case_id, row_a, row_b in pairs:
             question = self._question_text(row_a)
             answer_a, answer_b = row_a["response"], row_b["response"]
             if self._random.randrange(2):
@@ -108,6 +102,19 @@ class BlindPreferenceStore:
             self._save(session)
         return self._public(session)
 
+    def preview_from_evaluations(
+        self,
+        evaluation_a: dict[str, Any],
+        evaluation_b: dict[str, Any],
+        variant_a: str | None = None,
+        variant_b: str | None = None,
+    ) -> dict[str, int]:
+        """Count blind-ready pairs and rows excluded by safe case-ID alignment."""
+        source_a = self._source(evaluation_a, variant_a, "第一组")
+        source_b = self._source(evaluation_b, variant_b, "第二组")
+        pairs, unmatched_count = self._paired_rows(source_a["variant"], source_b["variant"])
+        return {"paired_count": len(pairs), "unmatched_count": unmatched_count}
+
     def get(self, session_id: str) -> dict[str, Any] | None:
         with self._lock:
             session = self._read(session_id)
@@ -127,7 +134,7 @@ class BlindPreferenceStore:
 
     def vote(self, session_id: str, question_id: str, choice: str) -> dict[str, Any]:
         if not isinstance(choice, str) or choice not in CHOICES:
-            raise ValueError("请选择左侧更好、右侧更好、平局或跳过")
+            raise ValueError("请选择左侧更好、右侧更好、平局、都不满意或跳过")
         with self._lock:
             session = self._read(session_id)
             if session is None:
@@ -157,11 +164,33 @@ class BlindPreferenceStore:
     def _source(
         self, evaluation: dict[str, Any], variant_name: str | None, side: str
     ) -> dict[str, Any]:
+        if not isinstance(evaluation, dict):
+            raise ValueError("请选择有效的两组实验结果")
         variant = _select_variant(evaluation, variant_name, side)
         evaluation_id = evaluation.get("id")
         if not isinstance(evaluation_id, str) or not evaluation_id:
             raise ValueError(f"{side}实验结果缺少编号")
         return {"evaluation": evaluation, "variant": variant}
+
+    @classmethod
+    def _paired_rows(
+        cls, variant_a: dict[str, Any], variant_b: dict[str, Any]
+    ) -> tuple[list[tuple[str, dict[str, Any], dict[str, Any]]], int]:
+        rows_a, _, _, duplicates_a = _rows_by_id_with_unmatched(variant_a, "baseline")
+        rows_b, _, _, duplicates_b = _rows_by_id_with_unmatched(variant_b, "candidate")
+        for case_id in duplicates_a | duplicates_b:
+            rows_a.pop(case_id, None)
+            rows_b.pop(case_id, None)
+
+        pairs = [
+            (case_id, row_a, row_b)
+            for case_id, row_a in rows_a.items()
+            if (row_b := rows_b.get(case_id)) is not None
+            and cls._has_answer(row_a)
+            and cls._has_answer(row_b)
+        ]
+        row_count = len(variant_a["rows"]) + len(variant_b["rows"])
+        return pairs, row_count - 2 * len(pairs)
 
     @staticmethod
     def _source_details(source: dict[str, Any]) -> dict[str, Any]:
@@ -231,7 +260,8 @@ class BlindPreferenceStore:
         selected_source = (
             question["left_source"] if vote == "left" else
             question["right_source"] if vote == "right" else
-            "平局" if vote == "tie" else "已跳过"
+            "平局" if vote == "tie" else
+            "都不满意" if vote == "neither" else "已跳过"
         )
         return {
             "left_source": question["left_source"],
@@ -244,6 +274,7 @@ class BlindPreferenceStore:
         questions = session.get("questions", [])
         counts = {"A": 0, "B": 0}
         ties = 0
+        neither = 0
         skipped = 0
         for question in questions:
             vote = question.get("vote")
@@ -253,6 +284,8 @@ class BlindPreferenceStore:
                 counts[question["right_source"]] += 1
             elif vote == "tie":
                 ties += 1
+            elif vote == "neither":
+                neither += 1
             elif vote == "skip":
                 skipped += 1
         decisive_votes = sum(counts.values())
@@ -263,6 +296,7 @@ class BlindPreferenceStore:
             "source_b_win_rate": round(counts["B"] / decisive_votes, 4) if decisive_votes else 0.0,
             "decisive_votes": decisive_votes,
             "ties": ties,
+            "neither": neither,
             "skipped": skipped,
             "total": len(questions),
             "completed": sum(question.get("vote") in CHOICES for question in questions),

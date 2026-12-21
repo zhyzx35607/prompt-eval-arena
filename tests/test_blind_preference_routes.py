@@ -34,7 +34,7 @@ def _evaluation(template, model, variant, source, dataset_id):
     for row in selected_variant["rows"]:
         row["response"] = f"{source}-答案-{row['case_id']}"
 
-    for case_id in ("shared-four", "shared-five", f"only-{source}"):
+    for case_id in ("shared-four", "shared-five", "shared-six", f"only-{source}"):
         row_input = {"text": f"问题 {case_id}"}
         selected_variant["rows"].append({
             "case_id": case_id,
@@ -92,21 +92,31 @@ def test_blind_preference_api_hides_sources_until_reveal_and_saves_votes(tmp_pat
             evaluation_a["id"], evaluation_b["id"]
         }
 
+        selection = {
+            "evaluation_a_id": evaluation_a["id"],
+            "variant_a": private_variant_a,
+            "evaluation_b_id": evaluation_b["id"],
+            "variant_b": private_variant_b,
+        }
+        status, preview = _request_json(
+            base_url,
+            "POST",
+            "/api/blind-preference/preview",
+            selection,
+        )
+        assert status == 200
+        assert preview == {"paired_count": 6, "unmatched_count": 2}
+
         status, created = _request_json(
             base_url,
             "POST",
             "/api/blind-preference/sessions",
-            {
-                "left_evaluation_id": evaluation_a["id"],
-                "left_variant_name": private_variant_a,
-                "right_evaluation_id": evaluation_b["id"],
-                "right_variant_name": private_variant_b,
-            },
+            selection,
         )
         assert status == 201
-        assert len(created["questions"]) == 5
+        assert len(created["questions"]) == 6
         assert {question["case_id"] for question in created["questions"]} == {
-            "invoice-number", "total-due", "currency", "shared-four", "shared-five"
+            "invoice-number", "total-due", "currency", "shared-four", "shared-five", "shared-six"
         }
 
         def assert_anonymous(session):
@@ -128,7 +138,7 @@ def test_blind_preference_api_hides_sources_until_reveal_and_saves_votes(tmp_pat
         assert_anonymous(resumed)
         assert resumed["current_question"]["id"] == resumed["questions"][0]["id"]
 
-        choices = ("甲", "乙", "甲", "tie", "skip")
+        choices = ("甲", "乙", "甲", "tie", "skip", "neither")
         manual_wins = {"A": 0, "B": 0}
         for index, preferred in enumerate(choices[:2]):
             question = resumed["questions"][index]
@@ -150,7 +160,7 @@ def test_blind_preference_api_hides_sources_until_reveal_and_saves_votes(tmp_pat
             base_url, "GET", f"/api/blind-preference/sessions/{created['id']}"
         )
         assert status == 200
-        assert resumed["progress"] == {"total": 5, "completed": 2, "remaining": 3}
+        assert resumed["progress"] == {"total": 6, "completed": 2, "remaining": 4}
         assert resumed["current_question"]["id"] == resumed["questions"][2]["id"]
 
         manual_selected = []
@@ -162,7 +172,11 @@ def test_blind_preference_api_hides_sources_until_reveal_and_saves_votes(tmp_pat
                 manual_wins[source] += 1
             else:
                 choice = preferred
-                selected_source = "平局" if preferred == "tie" else "已跳过"
+                selected_source = {
+                    "tie": "平局",
+                    "skip": "已跳过",
+                    "neither": "都不满意",
+                }[preferred]
             manual_selected.append(selected_source)
             status, updated = _request_json(
                 base_url,
@@ -205,6 +219,71 @@ def test_blind_preference_api_hides_sources_until_reveal_and_saves_votes(tmp_pat
         assert summary["source_b_win_rate"] == round(manual_wins["B"] / decisive_votes, 4)
         assert summary["ties"] == 1
         assert summary["skipped"] == 1
+        assert summary["neither"] == 1
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_blind_preference_preview_and_session_exclude_malformed_case_ids(tmp_path):
+    storage = tmp_path / "results"
+    config = {
+        "provider": {"type": "openai-compatible", "model": "无需连接模型"},
+        "storage_path": storage,
+        "conversation_scenarios_path": tmp_path / "scenarios",
+        "templates_path": tmp_path / "templates",
+        "failure_workbench_path": tmp_path / "failure-workbench",
+    }
+    runner = EvaluationRunner(config, [], storage)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), create_handler(config, runner))
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{server.server_port}"
+    source_path = Path(__file__).resolve().parents[1] / "examples/regression_baselines/base.json"
+    template = json.loads(source_path.read_text(encoding="utf-8"))
+    evaluation_a = _evaluation(template, "模型甲", "版本甲", "甲", "共享数据集")
+    evaluation_b = _evaluation(template, "模型乙", "版本乙", "乙", "共享数据集")
+    evaluation_a["variants"][0]["rows"] = [
+        {"case_id": "valid", "input": {"text": "有效问题"}, "response": "甲-有效回答"},
+        {"case_id": "duplicate", "input": {"text": "重复问题一"}, "response": "甲-重复回答一"},
+        {"case_id": "duplicate", "input": {"text": "重复问题二"}, "response": "甲-重复回答二"},
+        {"input": {"text": "缺少编号的问题"}, "response": "甲-无编号回答"},
+    ]
+    evaluation_b["variants"][0]["rows"] = [
+        {"case_id": "valid", "input": {"text": "有效问题"}, "response": "乙-有效回答"},
+        {"case_id": "duplicate", "input": {"text": "重复问题"}, "response": "乙-重复回答"},
+    ]
+    for evaluation in (evaluation_a, evaluation_b):
+        (storage / f"{evaluation['id']}.json").write_text(
+            json.dumps(evaluation, ensure_ascii=False),
+            encoding="utf-8",
+        )
+    selection = {
+        "evaluation_a_id": evaluation_a["id"],
+        "variant_a": "版本甲",
+        "evaluation_b_id": evaluation_b["id"],
+        "variant_b": "版本乙",
+    }
+
+    try:
+        status, preview = _request_json(
+            base_url,
+            "POST",
+            "/api/blind-preference/preview",
+            selection,
+        )
+        assert status == 200
+        assert preview == {"paired_count": 1, "unmatched_count": 4}
+
+        status, created = _request_json(
+            base_url,
+            "POST",
+            "/api/blind-preference/sessions",
+            selection,
+        )
+        assert status == 201
+        assert [question["case_id"] for question in created["questions"]] == ["valid"]
     finally:
         server.shutdown()
         server.server_close()

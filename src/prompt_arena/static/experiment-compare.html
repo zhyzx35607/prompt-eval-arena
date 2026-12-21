@@ -46,6 +46,19 @@
       <div class="section-title result-heading"><div><p class="eyebrow">02 / 对比结果</p><h2>变化概览</h2><p id="comparison-meta" class="subtle"></p></div></div>
       <div id="comparison-notices" class="comparison-notices" role="status" aria-live="polite"></div>
       <div id="comparison-summary" class="metrics" aria-live="polite"></div>
+      <section class="panel blind-preference-entry" aria-labelledby="blind-preference-title">
+        <div class="section-title">
+          <div><p class="eyebrow">盲评偏好</p><h2 id="blind-preference-title">对这两组回答进行盲评</h2>
+            <p id="blind-preference-preview-status" class="subtle" role="status" aria-live="polite">正在计算可配对题数…</p>
+          </div>
+          <div class="selection-actions">
+            <button id="blind-preference-preview" class="secondary" type="button">重新计算题数</button>
+            <button id="blind-preference-start" class="primary" type="button" disabled>开始盲评</button>
+          </div>
+        </div>
+        <p class="subtle">盲评按样本编号和回答内容配对，不受本页的变化筛选或标签筛选影响。</p>
+        <div id="blind-preference-error" class="error" role="alert" hidden></div>
+      </section>
       <section id="unmatched-records-panel" class="panel unmatched-panel" aria-labelledby="unmatched-records-title" hidden>
         <div class="section-title"><div><p class="eyebrow">未参与配对</p><h2 id="unmatched-records-title">未匹配记录</h2><p class="subtle">这些记录未计入对齐样本及摘要，也不会按行号与另一侧配对。</p></div><span id="unmatched-records-count" class="subtle"></span></div>
         <div id="unmatched-records-list" class="unmatched-records"></div>

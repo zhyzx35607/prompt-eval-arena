@@ -254,15 +254,17 @@ function renderSourceSummary(sources, summary) {
   const sourceAWins = Number(summary.source_a_wins || 0);
   const sourceBWins = Number(summary.source_b_wins || 0);
   const ties = Number(summary.ties || 0);
+  const neither = Number(summary.neither || 0);
   const skipped = Number(summary.skipped || 0);
   const decisive = Number(summary.decisive_votes ?? sourceAWins + sourceBWins);
   $("#result-metrics").replaceChildren(
-    metric("来源 A 胜率", percentage(summary.source_a_win_rate ?? (decisive ? sourceAWins / decisive : 0)), `${sourceAWins} / ${decisive} 次明确偏好`),
-    metric("来源 B 胜率", percentage(summary.source_b_win_rate ?? (decisive ? sourceBWins / decisive : 0)), `${sourceBWins} / ${decisive} 次明确偏好`),
+    metric("来源 A 胜率", percentage(summary.source_a_win_rate ?? (decisive ? sourceAWins / decisive : 0)), `${formatSource(sources?.A, "A")} · ${sourceAWins} / ${decisive} 次明确偏好`),
+    metric("来源 B 胜率", percentage(summary.source_b_win_rate ?? (decisive ? sourceBWins / decisive : 0)), `${formatSource(sources?.B, "B")} · ${sourceBWins} / ${decisive} 次明确偏好`),
     metric("平局", String(ties), "两份回答同样好"),
+    metric("都不满意", String(neither), "两份回答都不满意"),
     metric("跳过", String(skipped), "不计入胜率"),
   );
-  $("#result-meta").textContent = `${Number(summary.completed || 0)} / ${Number(summary.total || 0)} 题已处理 · ${decisive} 次明确偏好参与胜率计算`;
+  $("#result-meta").textContent = `${Number(summary.completed || 0)} / ${Number(summary.total || 0)} 题已处理 · ${decisive} 次来源偏好参与胜率计算`;
 }
 
 function renderDecision(question, sources) {
@@ -273,12 +275,16 @@ function renderDecision(question, sources) {
   const choiceText = choice === "A" ? `${formatSource(sources?.A, "A")} 更受偏好`
     : choice === "B" ? `${formatSource(sources?.B, "B")} 更受偏好`
       : choice === "tie" || choice === "平局" ? "两者相当"
+        : choice === "neither" || choice === "都不满意" ? "都不满意"
         : choice === "skip" || choice === "已跳过" ? "已跳过"
           : question.vote === "left" ? "左侧更好"
             : question.vote === "right" ? "右侧更好"
               : question.vote === "tie" ? "两者相当"
-                : question.vote === "skip" ? "已跳过" : "未作答";
-  const choiceClass = choiceText === "两者相当" ? "decision-choice tie" : choiceText === "已跳过" ? "decision-choice skip" : "decision-choice";
+                : question.vote === "neither" ? "都不满意"
+                  : question.vote === "skip" ? "已跳过" : "未作答";
+  const choiceClass = choiceText === "两者相当" ? "decision-choice tie"
+    : choiceText === "都不满意" ? "decision-choice neither"
+      : choiceText === "已跳过" ? "decision-choice skip" : "decision-choice";
   heading.append(node("span", choiceClass, choiceText));
   card.append(heading);
   const prompt = question.question ?? question.input;

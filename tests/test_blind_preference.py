@@ -60,6 +60,7 @@ def test_blind_session_resumes_without_sources_and_reveals_correct_mapping(tmp_p
         "source_b_win_rate": 0.5,
         "decisive_votes": 2,
         "ties": 0,
+        "neither": 0,
         "skipped": 0,
         "total": 2,
         "completed": 2,
@@ -84,6 +85,32 @@ def test_ties_and_skips_are_not_included_in_decisive_win_rate(tmp_path):
     assert revealed["summary"]["source_a_win_rate"] == 0
     assert revealed["questions"][0]["selected_source"] == "平局"
     assert revealed["questions"][1]["selected_source"] == "已跳过"
+
+
+def test_neither_is_saved_revealed_and_excluded_from_decisive_win_rate(tmp_path):
+    first = _evaluation("evaluation-a", "模型甲", "版本甲", [_row(f"case-{index}", f"甲{index}") for index in range(4)])
+    second = _evaluation("evaluation-b", "模型乙", "版本乙", [_row(f"case-{index}", f"乙{index}") for index in range(4)])
+    store = BlindPreferenceStore(tmp_path)
+    session = store.create_from_evaluations(first, second)
+
+    store.vote(session["id"], session["questions"][0]["id"], "left")
+    store.vote(session["id"], session["questions"][1]["id"], "tie")
+    store.vote(session["id"], session["questions"][2]["id"], "skip")
+    store.vote(session["id"], session["questions"][3]["id"], "neither")
+
+    resumed = BlindPreferenceStore(tmp_path).get(session["id"])
+    assert resumed["progress"] == {"total": 4, "completed": 4, "remaining": 0}
+    assert resumed["questions"][3]["vote"] == "neither"
+    revealed = store.reveal(session["id"])
+
+    assert revealed["summary"]["ties"] == 1
+    assert revealed["summary"]["skipped"] == 1
+    assert revealed["summary"]["neither"] == 1
+    assert revealed["summary"]["decisive_votes"] == 1
+    assert revealed["summary"]["source_a_win_rate"] + revealed["summary"]["source_b_win_rate"] == 1
+    assert revealed["questions"][1]["selected_source"] == "平局"
+    assert revealed["questions"][2]["selected_source"] == "已跳过"
+    assert revealed["questions"][3]["selected_source"] == "都不满意"
 
 
 def test_blind_preference_aligns_shared_ids_across_datasets(tmp_path):

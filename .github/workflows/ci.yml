@@ -86,6 +86,7 @@ jobs:
       - run: uv run --with playwright python -m playwright install --with-deps chromium
       - run: uv run --with playwright python scripts/smoke_prompt_comparison.py
       - run: uv run --with playwright python scripts/smoke_blind_voting.py
+      - run: uv run --with playwright python scripts/smoke_arena_blind_review.py
       - run: uv run --with playwright python scripts/smoke_failure_dataset_ui.py
       - run: uv run --with playwright python scripts/smoke_case_prompt_trial.py
       - name: 失败样例重跑浏览器冒烟验证

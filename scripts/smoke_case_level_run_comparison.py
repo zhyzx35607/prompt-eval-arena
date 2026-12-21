@@ -1,4 +1,4 @@
-"""在真实网页中下载新增回归样例，并用正式 CLI 离线复跑。"""
+"""在真实网页中下载新增回归样例、经数据集入口回载，并用正式 CLI 离线复跑。"""
 
 import argparse
 import json
@@ -13,7 +13,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 from urllib.error import URLError
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 from urllib.request import urlopen
 
 
@@ -316,16 +316,80 @@ def main() -> None:
                 assert "fixture-value-not-for-export" not in downloaded_text, downloaded_text
                 assert "sensitive-case" not in downloaded_text, downloaded_text
 
+                page.goto(base_url + "/#dataset-import", wait_until="networkidle")
+                page.locator("#dataset-file").set_input_files(str(downloaded_path))
+                expect(page.locator("#preview-import-button")).to_be_enabled()
+                page.locator("#id-column").select_option("id")
+                page.locator("#question-column").select_option("input")
+                page.locator("#expected-column").select_option("expected")
+                page.locator("#preview-import-button").click()
+                expect(page.locator("#import-preview-summary")).to_contain_text("1 条可导入")
+                expect(page.locator("#import-preview-summary")).to_contain_text("0 行有问题")
+                expect(page.locator("#import-preview-table tr")).to_have_count(1)
+                page.locator("#dataset-name").fill("回归复测集 - invoice-number")
+                page.locator("#save-import-button").click()
+                expect(page.locator("#import-results")).to_be_visible()
+                expect(page.locator("#import-result-summary")).to_contain_text("已保存 1 条样本")
+
+                imported_dataset_cards = page.locator("#imported-datasets .imported-dataset-item")
+                expect(imported_dataset_cards).to_have_count(1)
+                dataset_download_control = imported_dataset_cards.locator("a[download]")
+                dataset_download_href = dataset_download_control.get_attribute("href")
+                assert dataset_download_href, "已保存评测集没有正式 JSONL 下载链接"
+                dataset_download_pathname = urlparse(dataset_download_href).path
+                dataset_id_match = re.fullmatch(
+                    r"/api/dataset-import/datasets/([0-9a-fA-F-]{36})\.jsonl",
+                    dataset_download_pathname,
+                )
+                assert dataset_id_match, dataset_download_href
+                imported_dataset_id = dataset_id_match.group(1)
+                persisted_download_path = output / "saved-regression-dataset.jsonl"
+                with page.expect_download() as dataset_download_info:
+                    dataset_download_control.click()
+                persisted_download = dataset_download_info.value
+                assert persisted_download.suggested_filename.endswith(".jsonl"), persisted_download.suggested_filename
+                persisted_download.save_as(str(persisted_download_path))
+
+                persisted_dataset_cases = [
+                    json.loads(line)
+                    for line in persisted_download_path.read_text(encoding="utf-8").splitlines()
+                    if line.strip()
+                ]
+                persisted_dataset_ids = [case["id"] for case in persisted_dataset_cases]
+                assert persisted_dataset_ids == downloaded_ids, persisted_dataset_cases
+                assert persisted_dataset_cases[0]["input"] == downloaded_cases[0]["input"]
+                assert persisted_dataset_cases[0]["expected"] == downloaded_cases[0]["expected"]
+                persisted_dataset_text = persisted_download_path.read_text(encoding="utf-8")
+                assert "not-A-17" not in persisted_dataset_text, persisted_dataset_text
+                assert "fixture-value-not-for-export" not in persisted_dataset_text, persisted_dataset_text
+                assert "sensitive-case" not in persisted_dataset_text, persisted_dataset_text
+
                 rerun = run_cli_evaluation(
-                    "export-rerun", TEMPLATES["rerun"], downloaded_path, config_path,
+                    "export-rerun", TEMPLATES["rerun"], persisted_download_path, config_path,
                     environment, output, args.timeout,
                 )
-                assert rerun["selected_case_ids"] == downloaded_ids, rerun
+                assert rerun["selected_case_ids"] == persisted_dataset_ids, rerun
                 rerun_evaluation = load_generated_evaluation(rerun, storage)
-                rerun_rows = rows_by_case(rerun_evaluation, "rerun", downloaded_ids)
+                rerun_rows = rows_by_case(rerun_evaluation, "rerun", persisted_dataset_ids)
                 rerun_row = rerun_rows["invoice-number"]
                 assert rerun_row["response"] == "A-17", rerun_row
                 assert rerun_row["passed"] is True, rerun_row
+
+                results_href = page.locator("#results-link").get_attribute("href")
+                assert results_href, "保存结果没有工作台回载链接"
+                results_query = parse_qs(urlparse(results_href).query)
+                assert results_query.get("dataset_import") == [imported_dataset_id], results_href
+                page.locator("#results-link").click()
+                expect(page.locator("#case-count")).to_have_text("1")
+                expect(page.locator("#config-summary")).to_contain_text("已载入导入数据集（1 条）")
+                case_checkboxes = page.locator("#case-list input[type='checkbox']")
+                expect(case_checkboxes).to_have_count(1)
+                reloaded_case_ids = [case_checkboxes.nth(index).get_attribute("value")
+                                     for index in range(case_checkboxes.count())]
+                assert reloaded_case_ids == downloaded_ids, reloaded_case_ids
+                expect(page.locator("#case-invoice-number")).to_be_checked()
+                expect(page.locator("#case-list input[type='checkbox']:checked")).to_have_count(1)
+
                 expected_requests = [
                     {"variant": variant, "case_id": case_id}
                     for variant in ("baseline", "candidate") for case_id in CASE_IDS
@@ -346,6 +410,11 @@ def main() -> None:
                     "candidate_evaluation_id": candidate_id,
                     "download_endpoint": EXPORT_PATH,
                     "downloaded_case_ids": downloaded_ids,
+                    "persisted_dataset_download_endpoint": dataset_download_pathname,
+                    "persisted_dataset_downloaded_case_ids": persisted_dataset_ids,
+                    "persisted_dataset_id": imported_dataset_id,
+                    "imported_dataset_case_ids": reloaded_case_ids,
+                    "imported_dataset_load_url": page.url,
                     "rerun_evaluation_id": rerun["evaluation_id"],
                     "rerun_case_passed": rerun_row["passed"],
                     "provider_requests": provider_requests,

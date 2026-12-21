@@ -309,8 +309,10 @@ def main() -> None:
     if any(browser_storage.iterdir()):
         parser.error(f"浏览器导入存储目录必须为空：{browser_storage}")
 
-    cases_path = output / "cases.jsonl"
-    write_fixture_cases(cases_path)
+    baseline_cases_path = output / "baseline-cases.jsonl"
+    candidate_cases_path = output / "candidate-cases.jsonl"
+    write_fixture_cases(baseline_cases_path, "baseline")
+    write_fixture_cases(candidate_cases_path, "candidate")
     for variant, name in TEMPLATES.items():
         template_path = templates_dir / f"offline_comparison_{variant}.txt"
         template_path.write_text(
@@ -322,7 +324,7 @@ def main() -> None:
     port = free_port()
     base_url = f"http://127.0.0.1:{port}"
     config_path.write_text(json.dumps({
-        "cases": str(cases_path),
+        "cases": str(baseline_cases_path),
         "templates_dir": str(templates_dir),
         "storage_dir": str(raw_storage),
         "failure_workbench_dir": str(output / "failure-workbench"),
@@ -351,19 +353,20 @@ def main() -> None:
     original_hashes = {}
     try:
         baseline_run = run_cli_evaluation(
-            "baseline-run", TEMPLATES["baseline"], cases_path, config_path,
+            "baseline-run", TEMPLATES["baseline"], baseline_cases_path, config_path,
             environment, output, args.timeout,
         )
         candidate_run = run_cli_evaluation(
-            "candidate-run", TEMPLATES["candidate"], cases_path, config_path,
+            "candidate-run", TEMPLATES["candidate"], candidate_cases_path, config_path,
             environment, output, args.timeout,
         )
         baseline_evaluation, baseline_path = load_generated_evaluation(baseline_run, raw_storage)
         candidate_evaluation, candidate_path = load_generated_evaluation(candidate_run, raw_storage)
         baseline_rows = rows_by_case(baseline_evaluation, "baseline")
         candidate_rows = rows_by_case(candidate_evaluation, "candidate")
-        assert [baseline_rows[key]["passed"] for key in CASE_EXPECTED] == [False, True, True, True]
-        assert [candidate_rows[key]["passed"] for key in CASE_EXPECTED] == [True, False, True, False]
+        assert [baseline_rows[key]["passed"] for key in case_ids("baseline")] == [False, True, True, True]
+        assert [candidate_rows[key]["passed"] for key in case_ids("candidate")] == [True, False, True, False, False]
+        assert candidate_rows["candidate-only"]["response"] == PAYLOAD
         assert not baseline_rows["execution-error"].get("error"), baseline_rows["execution-error"]
         assert candidate_rows["execution-error"].get("error"), candidate_rows["execution-error"]
         request_counts = Counter((item["variant"], item["case_id"]) for item in provider_requests)
@@ -376,7 +379,6 @@ def main() -> None:
         candidate_import = import_files / f"{candidate_evaluation['id']}.json"
         baseline_import.write_bytes(baseline_path.read_bytes())
         candidate_import_evaluation = json.loads(candidate_path.read_text(encoding="utf-8"))
-        add_candidate_only_payload(candidate_import_evaluation)
         candidate_import.write_text(
             json.dumps(candidate_import_evaluation, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
@@ -519,7 +521,11 @@ def main() -> None:
                     "console_errors": console_errors,
                 }
                 write_summary(output, summary)
-                browser.close()
+                if browser is not None:
+                    try:
+                        browser.close()
+                    finally:
+                        browser = None
         except Exception:
             if page and not page.is_closed():
                 try:
@@ -544,8 +550,6 @@ def main() -> None:
         raise
     finally:
         stop_process(server)
-        if browser is not None:
-            browser.close()
         provider.shutdown()
         provider.server_close()
         provider_thread.join(timeout=5)

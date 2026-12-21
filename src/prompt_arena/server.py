@@ -284,6 +284,45 @@ def _has_completed_scoring_evidence(row: dict[str, Any]) -> bool:
     return isinstance(score, float) and math.isfinite(score)
 
 
+_SENSITIVE_CASE_FIELD_NAMES = {
+    "accesstoken",
+    "apitoken",
+    "authtoken",
+    "bearertoken",
+    "refreshtoken",
+    "token",
+    "tokens",
+}
+_SENSITIVE_CASE_FIELD_SUFFIXES = (
+    "apikey",
+    "authorization",
+    "clientsecret",
+    "credential",
+    "cookie",
+    "password",
+    "passwd",
+    "privatekey",
+    "secret",
+    "sessionid",
+)
+
+
+def _contains_sensitive_case_field(value: Any) -> bool:
+    if isinstance(value, dict):
+        for key, nested_value in value.items():
+            normalized_key = "".join(character for character in str(key).casefold() if character.isalnum())
+            if (
+                normalized_key in _SENSITIVE_CASE_FIELD_NAMES
+                or any(normalized_key.endswith(suffix) for suffix in _SENSITIVE_CASE_FIELD_SUFFIXES)
+                or _contains_sensitive_case_field(nested_value)
+            ):
+                return True
+        return False
+    if isinstance(value, list):
+        return any(_contains_sensitive_case_field(item) for item in value)
+    return False
+
+
 def export_failed_cases_jsonl(
     evaluation: dict[str, Any], variant_name: str | None = None,
     failure_mode: str = "scoring_failures",
@@ -330,6 +369,8 @@ def export_failed_cases_jsonl(
             if not isinstance(case, dict) or not isinstance(case.get("id"), str) or not case["id"].strip():
                 raise ValueError("失败样例缺少有效的原始案例快照")
             case_id = case["id"]
+            if _contains_sensitive_case_field(case):
+                continue
             row_case_id = row.get("case_id")
             if row_case_id is not None and row_case_id != case_id:
                 raise ValueError("失败样例的编号与原始案例快照不一致")
@@ -402,11 +443,12 @@ def export_experiment_new_regressions_jsonl(
             and sample.get("status") == "退化"
             and sample.get("pass_transition") == "通过转失败"
             and sample.get("score_comparable") is True
+            and not baseline_row.get("error")
+            and not candidate_row.get("error")
+            and _has_completed_scoring_evidence(baseline_row)
+            and _has_completed_scoring_evidence(candidate_row)
         )
-        is_new_execution_error = bool(candidate.get("error"))
-        if is_new_scoring_failure and not _has_completed_scoring_evidence(baseline_row):
-            continue
-        if is_new_scoring_failure or is_new_execution_error:
+        if is_new_scoring_failure:
             selected_samples[case_id] = sample
 
     selected_rows = []
@@ -428,7 +470,7 @@ def export_experiment_new_regressions_jsonl(
         **candidate_evaluation,
         "variants": [{**candidate_variant, "rows": selected_rows}],
     }
-    return export_failed_cases_jsonl(candidate_for_export, failure_mode="all")
+    return export_failed_cases_jsonl(candidate_for_export, failure_mode="scoring_failures")
 
 
 def export_evaluation_csv(evaluation: dict[str, Any]) -> str:

@@ -20,11 +20,16 @@ from urllib.request import urlopen
 ROOT = Path(__file__).resolve().parents[1]
 EXPORT_PATH = "/api/experiment-compare/export-new-regressions.jsonl"
 EXPORT_CONTROL = "#export-new-regressions"
-CASE_IDS = ["invoice-number", "total-due", "currency"]
+CASE_IDS = ["invoice-number", "total-due", "currency", "sensitive-case"]
 DEMO_BACKEND_LABEL = "本地合成演示后端（仅验证运行链路）"
 EXPECTED_RESPONSES = {
-    "baseline": {"invoice-number": "A-17", "total-due": "0.00", "currency": "USD"},
-    "candidate": {"invoice-number": "not-A-17", "total-due": "389.00", "currency": "USD"},
+    "baseline": {
+        "invoice-number": "A-17", "total-due": "0.00", "currency": "USD", "sensitive-case": "SAFE",
+    },
+    "candidate": {
+        "invoice-number": "not-A-17", "total-due": "389.00", "currency": "USD",
+        "sensitive-case": "fixture-value-not-for-export",
+    },
     "rerun": {"invoice-number": "A-17"},
 }
 TEMPLATES = {
@@ -58,11 +63,15 @@ def wait_for_server(url: str, process: subprocess.Popen, log_path: Path, timeout
 def write_fixture_cases(path: Path) -> None:
     cases = [
         {"id": "invoice-number", "input": {"text": "Extract the invoice number."},
-         "expected": "A-17", "checks": [{"type": "exact", "expected": "A-17"}]},
+         "expected": "A-17", "checks": [{"type": "exact", "expected": "A-17"}],
+         "custom_metadata": {"suite": "release-check", "priority": 2}},
         {"id": "total-due", "input": {"text": "Extract the total due."},
          "expected": "389.00", "checks": [{"type": "exact", "expected": "389.00"}]},
         {"id": "currency", "input": {"text": "Extract the currency."},
          "expected": "USD", "checks": [{"type": "exact", "expected": "USD"}]},
+        {"id": "sensitive-case", "input": {"text": "Check redaction handling."},
+         "expected": "SAFE", "checks": [{"type": "exact", "expected": "SAFE"}],
+         "metadata": {"api_token": "fixture-value-not-for-export"}},
     ]
     path.write_text("".join(json.dumps(case, ensure_ascii=False) + "\n" for case in cases), encoding="utf-8")
 
@@ -223,8 +232,8 @@ def main() -> None:
         candidate_evaluation = load_generated_evaluation(candidate_run, storage)
         baseline_rows = rows_by_case(baseline_evaluation, "baseline")
         candidate_rows = rows_by_case(candidate_evaluation, "candidate")
-        assert [baseline_rows[case_id]["passed"] for case_id in CASE_IDS] == [True, False, True], baseline_rows
-        assert [candidate_rows[case_id]["passed"] for case_id in CASE_IDS] == [False, True, True], candidate_rows
+        assert [baseline_rows[case_id]["passed"] for case_id in CASE_IDS] == [True, False, True, True], baseline_rows
+        assert [candidate_rows[case_id]["passed"] for case_id in CASE_IDS] == [False, True, True, False], candidate_rows
         evaluation_paths = [
             storage / f'{baseline_run["evaluation_id"]}.json',
             storage / f'{candidate_run["evaluation_id"]}.json',
@@ -264,6 +273,7 @@ def main() -> None:
                     "invoice-number": "退步",
                     "total-due": "改进",
                     "currency": "持平",
+                    "sensitive-case": "退步",
                 }
                 for case_id, status in expected_statuses.items():
                     sample = page.locator(f'#comparison-cases .comparison-case[data-case-id="{case_id}"]')
@@ -277,7 +287,8 @@ def main() -> None:
                 new_failure = page.locator('#comparison-cases .comparison-case[data-case-id="invoice-number"]')
                 expect(new_failure).to_have_count(1)
                 expect(new_failure.locator(".badge.new-failure")).to_have_text("新增失败")
-                expect(page.locator("#comparison-cases .comparison-case")).to_have_count(1)
+                expect(page.locator('#comparison-cases .comparison-case[data-case-id="sensitive-case"]')).to_have_count(1)
+                expect(page.locator("#comparison-cases .comparison-case")).to_have_count(2)
                 page.locator("#change-filter").select_option("all")
 
                 export_control = page.locator(EXPORT_CONTROL)
@@ -299,6 +310,11 @@ def main() -> None:
                 downloaded_ids = [case["id"] for case in downloaded_cases]
                 assert downloaded_ids == ["invoice-number"], downloaded_cases
                 assert downloaded_cases[0] == candidate_rows["invoice-number"]["case"], downloaded_cases[0]
+                assert downloaded_cases[0]["custom_metadata"] == {"suite": "release-check", "priority": 2}
+                downloaded_text = downloaded_path.read_text(encoding="utf-8")
+                assert "not-A-17" not in downloaded_text, downloaded_text
+                assert "fixture-value-not-for-export" not in downloaded_text, downloaded_text
+                assert "sensitive-case" not in downloaded_text, downloaded_text
 
                 rerun = run_cli_evaluation(
                     "export-rerun", TEMPLATES["rerun"], downloaded_path, config_path,

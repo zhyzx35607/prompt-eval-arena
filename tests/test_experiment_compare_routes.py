@@ -122,63 +122,61 @@ def test_experiment_compare_new_regressions_jsonl_export_route(tmp_path):
         "failure_workbench_path": tmp_path / "failure-workbench",
     }
 
-    def row(case_id, passed, response):
-        case = {
-            "id": case_id,
-            "input": {"text": f"input for {case_id}"},
-            "expected": "expected",
-            "checks": [{"type": "exact", "value": "expected"}],
-        }
+    def row(case, passed, response, *, checks=None, error=None):
         return {
-            "case_id": case_id,
+            "case_id": case["id"],
             "case": case,
-            "input": case["input"],
-            "expected": case["expected"],
+            "input": {"text": "row-level input must not replace snapshot"},
+            "expected": "row-level expected must not replace snapshot",
             "response": response,
             "passed": passed,
-            "checks": [{"type": "exact", "passed": passed}],
+            "checks": [{"type": "exact", "passed": passed}] if checks is None else checks,
+            **({"error": error} if error else {}),
         }
 
     baseline_id = "11111111-1111-4111-8111-111111111111"
     candidate_id = "22222222-2222-4222-8222-222222222222"
+    def case(case_id, **extra):
+        return {
+            "id": case_id,
+            "input": {"text": f"snapshot input for {case_id}"},
+            "expected": "snapshot expected",
+            "checks": [{"type": "exact", "expected": "snapshot expected"}],
+            **extra,
+        }
+
+    safe_case = case("new-regression", custom_metadata={"suite": "release-check", "priority": 2})
+    execution_error_case = case("execution-error")
+    missing_score_case = case("missing-score")
+    unchanged_failure_case = case("unchanged-failure")
+    improved_case = case("improved")
+    one_sided_case = case("candidate-only")
+    sensitive_case = case("sensitive-case", metadata={"api_key": "credential-fixture-value"})
+    token_case = case("token-case", metadata={"access_token": "token-fixture-value"})
+    baseline_only_case = case("baseline-only")
+    mismatched_baseline_case = case("basis-mismatch", checks=[{"type": "exact", "expected": "old"}])
+    mismatched_candidate_case = case("basis-mismatch", checks=[{"type": "exact", "expected": "new"}])
     baseline_rows = [
-        row("new-regression", True, "expected"),
-        row("already-failing", False, "wrong"),
-        row("improved", False, "wrong"),
-        row("baseline-duplicate", True, "expected"),
-        row("baseline-duplicate", True, "expected again"),
-        row("candidate-duplicate", True, "expected"),
+        row(safe_case, True, "HISTORICAL_BASELINE_RESPONSE_SENTINEL"),
+        row(execution_error_case, True, "baseline response"),
+        row(missing_score_case, True, "baseline missing score", checks=[]),
+        row(unchanged_failure_case, False, "baseline wrong"),
+        row(improved_case, False, "baseline wrong"),
+        row(sensitive_case, True, "sensitive baseline response"),
+        row(token_case, True, "token baseline response"),
+        row(baseline_only_case, True, "baseline only response"),
+        row(mismatched_baseline_case, True, "basis mismatch baseline"),
     ]
-    no_score_case = {"id": "new-execution-error", "input": {"text": "new execution error"}, "checks": []}
-    baseline_rows.append({
-        "case_id": no_score_case["id"],
-        "case": no_score_case,
-        "input": no_score_case["input"],
-        "response": "previous response",
-        "passed": True,
-        "checks": [],
-    })
     candidate_rows = [
-        row("new-regression", False, "wrong"),
-        row("already-failing", False, "still wrong"),
-        row("improved", True, "expected"),
-        row("baseline-duplicate", False, "wrong"),
-        row("candidate-duplicate", False, "wrong"),
-        row("candidate-duplicate", True, "expected"),
-        row("", False, "malformed id"),
-        row(None, False, "missing id"),
-        row(7, False, "non-string id"),
-        row(["not", "a string"], False, "unhashable id"),
-        {"response": "missing case id", "passed": False, "checks": [{"passed": False}]},
-        {
-            "case_id": no_score_case["id"],
-            "case": no_score_case,
-            "input": no_score_case["input"],
-            "response": "",
-            "passed": False,
-            "checks": [],
-            "error": "provider unavailable",
-        },
+        row(safe_case, False, "HISTORICAL_CANDIDATE_RESPONSE_SENTINEL"),
+        row(execution_error_case, False, "", checks=[], error="provider unavailable"),
+        row(missing_score_case, False, "missing score candidate", checks=[]),
+        row(unchanged_failure_case, False, "candidate still wrong"),
+        row(improved_case, True, "candidate correct"),
+        row(sensitive_case, False, "sensitive candidate response"),
+        row(token_case, False, "token candidate response"),
+        row(one_sided_case, False, "candidate-only response"),
+        row(mismatched_candidate_case, False, "basis mismatch candidate"),
     ]
     baseline = {
         "id": baseline_id,
@@ -215,8 +213,17 @@ def test_experiment_compare_new_regressions_jsonl_export_route(tmp_path):
                 f'attachment; filename="experiment-new-regressions-{baseline_id}-{candidate_id}.jsonl"'
             )
         exported_cases = [json.loads(line) for line in body.splitlines() if line]
-        assert [case["id"] for case in exported_cases] == ["new-regression", "new-execution-error"]
-        assert exported_cases == [candidate_rows[0]["case"], no_score_case]
+        assert [item["id"] for item in exported_cases] == ["new-regression"]
+        assert exported_cases == [safe_case]
+        assert exported_cases[0]["custom_metadata"] == {"suite": "release-check", "priority": 2}
+        assert exported_cases[0]["expected"] == "snapshot expected"
+        assert exported_cases[0]["checks"] == safe_case["checks"]
+        assert "HISTORICAL_BASELINE_RESPONSE_SENTINEL" not in body
+        assert "HISTORICAL_CANDIDATE_RESPONSE_SENTINEL" not in body
+        assert "credential-fixture-value" not in body
+        assert "token-fixture-value" not in body
+        assert "sensitive-case" not in body
+        assert "token-case" not in body
     finally:
         server.shutdown()
         server.server_close()

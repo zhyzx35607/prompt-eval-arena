@@ -1362,6 +1362,54 @@ function failedCaseExportIds(result = state.result, selectedVariant = $('#failed
   return { scoringFailureIds, executionErrorIds };
 }
 
+function lowScoreThreshold(value = $('#low-score-threshold').value) {
+  if (String(value).trim() === '') return null;
+  const threshold = Number(value);
+  return Number.isFinite(threshold) && threshold >= 0 && threshold <= 100 ? threshold : null;
+}
+
+function lowScoreCaseRecords(result = state.result, selectedVariant = $('#failed-case-export-variant').value, threshold = lowScoreThreshold()) {
+  if (!result || threshold === null) return [];
+  const variants = (result.variants || []).filter((variant) => !selectedVariant || variant.name === selectedVariant);
+  const recordsById = new Map();
+  for (const variant of variants) {
+    for (const row of variant.rows || []) {
+      const caseId = row?.case?.id ?? row?.case_id;
+      if (typeof caseId !== 'string' || !caseId.trim()) continue;
+      if (row.error) continue;
+      const score = rowScorePercentage(row);
+      if (score === null || score > threshold) continue;
+      const snapshot = row.case;
+      if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot) || snapshot.id !== caseId) continue;
+      const previous = recordsById.get(caseId);
+      if (!previous || (!previous.fromSnapshot && snapshot === row.case)) {
+        recordsById.set(caseId, { caseRecord: snapshot, fromSnapshot: snapshot === row.case });
+      }
+    }
+  }
+  return [...recordsById.values()].map(({ caseRecord }) => caseRecord);
+}
+
+function updateLowScoreExport(result = state.result, selectedVariant = $('#failed-case-export-variant').value) {
+  const threshold = lowScoreThreshold();
+  const count = $('#low-score-case-count');
+  const button = $('#download-low-score-cases');
+  const empty = $('#low-score-export-empty');
+  const status = $('#low-score-export-status');
+  if (threshold === null) {
+    count.textContent = '—';
+    button.disabled = true;
+    empty.hidden = true;
+    status.textContent = '请输入 0–100 之间的有效阈值。';
+    return;
+  }
+  const records = lowScoreCaseRecords(result, selectedVariant, threshold);
+  count.textContent = String(records.length);
+  button.disabled = records.length === 0;
+  empty.hidden = records.length > 0;
+  status.textContent = '';
+}
+
 function updateFailedCaseExport(result = state.result) {
   if (!result) return;
   const variantSelect = $('#failed-case-export-variant');
@@ -1375,6 +1423,7 @@ function updateFailedCaseExport(result = state.result) {
   $('#failed-case-error-count').textContent = String(executionErrorIds.size);
   $('#failed-case-export-empty').hidden = scoringFailureIds.size + executionErrorIds.size > 0;
   $('#failed-case-export-status').textContent = '';
+  updateLowScoreExport(result, selectedValue);
 }
 
 async function downloadFailedCases(failureMode) {
@@ -1439,6 +1488,61 @@ async function downloadFailedCases(failureMode) {
 
 async function downloadExecutionErrors() {
   return downloadFailedCases('execution_errors');
+}
+
+async function downloadLowScoreCases() {
+  const threshold = lowScoreThreshold();
+  const records = lowScoreCaseRecords(state.result, $('#failed-case-export-variant').value, threshold);
+  const button = $('#download-low-score-cases');
+  const status = $('#low-score-export-status');
+  if (!state.result || threshold === null || !records.length) {
+    updateLowScoreExport();
+    return;
+  }
+  const params = new URLSearchParams({ threshold: String(threshold) });
+  const variantName = $('#failed-case-export-variant').value;
+  if (variantName) params.set('variant', variantName);
+  const url = `/api/evaluations/${encodeURIComponent(state.result.id)}/low-score-cases.jsonl?${params}`;
+  button.disabled = true;
+  status.textContent = '正在准备 JSONL 下载…';
+  try {
+    const response = await fetch(url);
+    if (response.status === 204) {
+      status.textContent = '没有符合条件的案例可下载。';
+      return;
+    }
+    if (!response.ok) {
+      let message = `${response.status} ${response.statusText}`;
+      const bodyText = await response.text();
+      if (bodyText) {
+        try {
+          const body = JSON.parse(bodyText);
+          message = body.detail || body.error || bodyText;
+        } catch (_) {
+          message = bodyText;
+        }
+      }
+      throw new Error(message);
+    }
+    const blob = await response.blob();
+    if (!blob.size) {
+      status.textContent = '没有符合条件的案例可下载。';
+      return;
+    }
+    const downloadUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = downloadUrl;
+    link.download = `low-score-cases-le-${threshold}.jsonl`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(downloadUrl);
+    status.textContent = `已准备 ${records.length} 个案例（得分 ≤${threshold}）的 JSONL 下载。`;
+  } catch (error) {
+    status.textContent = `下载失败：${error.message}`;
+  } finally {
+    button.disabled = lowScoreCaseRecords(state.result, $('#failed-case-export-variant').value, lowScoreThreshold()).length === 0;
+  }
 }
 
 function rowScorePercentage(row) {
@@ -3863,9 +3967,11 @@ $('#scorecard-variant').addEventListener('change', async () => {
   history.replaceState({}, '', `${location.pathname}${location.search}#${params}`);
 });
 $('#failed-case-export-variant').addEventListener('change', () => updateFailedCaseExport());
+$('#low-score-threshold').addEventListener('input', () => updateLowScoreExport());
 $('#download-scoring-failures').addEventListener('click', () => downloadFailedCases('scoring_failures'));
 $('#download-execution-errors').addEventListener('click', () => downloadExecutionErrors());
 $('#download-failures-with-errors').addEventListener('click', () => downloadFailedCases('all'));
+$('#download-low-score-cases').addEventListener('click', () => downloadLowScoreCases());
 $('#side-by-side-a').addEventListener('change', (event) => {
   keepSideBySidePairDistinct(event.currentTarget);
   loadSideBySideSummary();

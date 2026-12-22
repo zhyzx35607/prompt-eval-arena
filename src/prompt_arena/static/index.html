@@ -295,7 +295,7 @@
       </div>
       <section class="panel failed-case-export" aria-labelledby="failed-case-export-title">
         <div class="failed-case-export-heading">
-          <div><h3 id="failed-case-export-title">导出失败案例 JSONL</h3><p>选择提示词版本后，可分别下载仅判分失败、仅执行错误，或两者合并的案例。</p></div>
+          <div><h3 id="failed-case-export-title">导出失败或低分案例 JSONL</h3><p>选择提示词版本后，可下载判分失败、执行错误案例，或按分数阈值筛选低分案例。</p></div>
           <label for="failed-case-export-variant">提示词版本<select id="failed-case-export-variant"><option value="">全部版本</option></select></label>
         </div>
         <div class="failed-case-export-counts" aria-live="polite">
@@ -306,6 +306,17 @@
           <button class="secondary-button" id="download-scoring-failures" type="button">↧ 仅下载判分失败</button>
           <button class="secondary-button" id="download-execution-errors" type="button">↧ 仅下载执行错误</button>
           <button class="secondary-button" id="download-failures-with-errors" type="button">↧ 下载判分失败和执行错误</button>
+        </div>
+        <div class="low-score-export">
+          <div class="low-score-export-heading">
+            <div><h4>按阈值导出低分案例</h4><p>按案例得分筛选已评分案例，并导出可复测的原始案例 JSONL。</p></div>
+            <label for="low-score-threshold">低分阈值（0–100）<input id="low-score-threshold" type="number" min="0" max="100" step="any" value="60" inputmode="decimal"></label>
+          </div>
+          <div class="low-score-export-summary" aria-live="polite"><span>匹配案例（按案例 ID 去重）</span><strong id="low-score-case-count">0</strong></div>
+          <div class="failed-case-export-actions"><button class="secondary-button" id="download-low-score-cases" type="button" disabled>↧ 下载低分案例 JSONL</button></div>
+          <p class="failed-case-export-help">边界为包含式：得分小于或等于阈值即匹配；选择“全部版本”时，任一版本达标即计入。未评分案例不纳入。</p>
+          <p class="low-score-export-empty" id="low-score-export-empty" hidden>当前阈值没有匹配的已评分案例；未评分案例不会导出。</p>
+          <p class="failed-case-export-status" id="low-score-export-status" role="status" aria-live="polite"></p>
         </div>
         <p class="failed-case-export-help" id="failed-case-export-help">同一案例可同时计入两类，合并下载会去重。导出的 JSONL 可直接使用 <code>run --cases-file</code> 复测，也可以导入 JSONL 数据集并重新评测。</p>
         <p class="failed-case-export-status" id="failed-case-export-status" role="status" aria-live="polite"></p>

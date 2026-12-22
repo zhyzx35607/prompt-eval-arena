@@ -62,6 +62,8 @@ const selectors = [
   '#download-evaluation-csv-link', '#answer-grid', '#inspect-context',
   '#inspect-review-note', '#review-queue-variant-a', '#review-queue-variant-b',
   '#review-queue-note', '#add-review-case', '#review-queue-status',
+  '#low-score-threshold', '#failed-case-export-variant', '#low-score-case-count',
+  '#download-low-score-cases', '#low-score-export-empty', '#low-score-export-status',
 ];
 for (const selector of selectors) elements.set(selector, new ElementStub());
 
@@ -84,6 +86,7 @@ vm.runInContext(`
 
 const makeRow = (caseId, checks, response, extra = {}) => ({
   case_id: caseId,
+  case: { id: caseId, input: { text: 'What is <2 + 2>?' }, expected: '4' },
   input: { text: 'What is <2 + 2>?' },
   expected: '4',
   response,
@@ -102,6 +105,7 @@ const evaluation = {
         makeRow('below-range', [{ passed: false }, { passed: false }], 'low'),
         makeRow('above-range', Array.from({ length: 100 }, (_, index) => ({ passed: index < 76 })), 'high'),
         makeRow('unscored', [{ passed: 'true' }], 'unscored'),
+        makeRow('error-only', [{ passed: false }], '', { error: 'provider failed' }),
       ],
     },
     {
@@ -113,6 +117,7 @@ const evaluation = {
         makeRow('below-range', [{ passed: false }, { passed: false }], 'low'),
         makeRow('above-range', [{ passed: true }, { passed: true }], 'high'),
         makeRow('unscored', [{ passed: null }], 'unscored'),
+        makeRow('error-only', [{ passed: false }], '', { error: 'provider failed' }),
       ],
     },
   ],
@@ -128,6 +133,7 @@ vm.runInContext(`
     { id: 'below-range', name: '低于范围' },
     { id: 'above-range', name: '高于范围' },
     { id: 'unscored', name: '未评分' },
+    { id: 'error-only', name: '调用错误' },
   ];
   state.inspectTagFilter.clear();
   state.inspectTagMatch = 'any';
@@ -150,12 +156,12 @@ const renderRange = (minimumValue, maximumValue, selected = '') => {
 
 let visible = renderRange('50', '75', 'min-bound');
 assert.deepEqual(visible, ['min-bound', 'max-bound', 'in-range'], 'score bounds are inclusive and any variant may match');
-assert.equal(scoreStatus.textContent, '显示 3 / 6 个案例 · 得分 ≥50 ≤75（任一版本）');
+assert.equal(scoreStatus.textContent, '显示 3 / 7 个案例 · 得分 ≥50 ≤75（任一版本）');
 assert.equal(inspectCase.value, 'min-bound', 'a still-visible selected case should remain selected');
 
 visible = renderRange('90', '95', 'min-bound');
 assert.deepEqual(visible, [], 'a valid range with no matching scores should show no options');
-assert.match(scoreStatus.textContent, /显示 0 \/ 6 个案例/);
+assert.match(scoreStatus.textContent, /显示 0 \/ 7 个案例/);
 assert.match(answerGrid.innerHTML, /没有符合当前筛选条件的案例。/);
 assert.equal(inspectCase.disabled, true);
 
@@ -178,6 +184,68 @@ assert.ok(answerGrid.innerHTML.includes('Return only the answer'), 'answer card 
 
 renderRange('', '', 'unscored');
 assert.ok(answerGrid.innerHTML.includes('得分：未评分'), 'answer card should label versions without boolean checks as unscored');
+
+const lowScoreThreshold = elements.get('#low-score-threshold');
+const lowScoreCount = elements.get('#low-score-case-count');
+const lowScoreButton = elements.get('#download-low-score-cases');
+const lowScoreEmpty = elements.get('#low-score-export-empty');
+const lowScoreStatus = elements.get('#low-score-export-status');
+const exportVariant = elements.get('#failed-case-export-variant');
+lowScoreThreshold.value = '50';
+exportVariant.value = '';
+vm.runInContext('updateLowScoreExport()', context);
+assert.equal(lowScoreCount.textContent, '3', 'low-score export uses inclusive bounds and deduplicates cases across variants');
+assert.equal(lowScoreButton.disabled, false);
+assert.equal(lowScoreEmpty.hidden, true);
+assert.deepEqual(
+  JSON.parse(vm.runInContext('JSON.stringify(lowScoreCaseRecords().map((item) => item.id))', context)),
+  ['min-bound', 'max-bound', 'below-range'],
+  'any selected variant may put a case at or below the threshold, but provider errors and unscored rows are excluded',
+);
+
+exportVariant.value = '候选版';
+vm.runInContext('updateFailedCaseExport()', context);
+assert.equal(lowScoreCount.textContent, '1', 'changing the selected variant refreshes the low-score count');
+lowScoreThreshold.value = '75';
+vm.runInContext('updateLowScoreExport()', context);
+assert.deepEqual(
+  JSON.parse(vm.runInContext('JSON.stringify(lowScoreCaseRecords().map((item) => item.id))', context)),
+  ['max-bound', 'in-range', 'below-range'],
+  'selecting a variant restricts matching to that variant',
+);
+assert.equal(lowScoreCount.textContent, '3');
+
+exportVariant.value = '';
+lowScoreThreshold.value = '0';
+vm.runInContext('updateLowScoreExport()', context);
+assert.deepEqual(
+  JSON.parse(vm.runInContext('JSON.stringify(lowScoreCaseRecords().map((item) => item.id))', context)),
+  ['max-bound', 'below-range'],
+  'zero-score rows match the inclusive zero threshold',
+);
+
+lowScoreThreshold.value = '101';
+vm.runInContext('updateLowScoreExport()', context);
+assert.equal(lowScoreCount.textContent, '—', 'out-of-range thresholds should be rejected');
+assert.equal(lowScoreButton.disabled, true);
+assert.match(lowScoreStatus.textContent, /有效阈值/);
+
+lowScoreThreshold.value = '60';
+vm.runInContext('updateLowScoreExport()', context);
+assert.deepEqual(
+  JSON.parse(vm.runInContext('JSON.stringify(lowScoreCaseRecords().map((item) => item.id))', context)),
+  ['min-bound', 'max-bound', 'in-range', 'below-range'],
+  'download selection uses matching original case snapshots',
+);
+
+lowScoreThreshold.value = '0';
+evaluation.variants.forEach((variant) => {
+  variant.rows = variant.rows.filter((row) => row.case_id === 'above-range');
+});
+vm.runInContext('updateLowScoreExport()', context);
+assert.equal(lowScoreCount.textContent, '0');
+assert.equal(lowScoreButton.disabled, true);
+assert.equal(lowScoreEmpty.hidden, false, 'empty matches are called out clearly');
 """
 
 

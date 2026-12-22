@@ -262,7 +262,7 @@ python scripts/smoke_eval_run_csv.py
 
 要将评分未通过的样例导出为可复测的 JSONL 案例文件，可使用 `evaluation export-failed-cases`。默认扫描所有提示词版本；使用 `--variant` 可只导出指定版本。请求执行错误默认不纳入；若需一并导出这些案例，添加 `--include-errors`。导出结果会保留案例内容，并记录来源评测、提示词版本、案例编号及已保存的模型回答。该文件可直接交给 `run --cases-file`，不必先导入为命名数据集。
 
-### 通过网页工作台导出失败样例
+### 通过网页工作台导出失败或低分案例
 
 1. 在仓库根目录启动网页工作台：
 
@@ -272,7 +272,7 @@ python scripts/smoke_eval_run_csv.py
 
    打开 `http://127.0.0.1:8000`，在“提示词评测”中使用内置发票案例（`examples/cases/extraction.jsonl`）和 `Extract Concise` 模板（`examples/templates/extract_concise.txt`）开始评测。
    失败数量取决于当前模型的实际回答，不保证一定有失败案例；继续前请确认结果页中所选版本至少有一条判分失败记录或执行错误。若两类都为零，页面没有可下载的案例；可在页面顶部“已保存评测”选择器切换到有失败记录的评测。
-2. 打开结果页，在“导出失败案例 JSONL”区域选择要导出的提示词版本，或保留“全部版本”，然后按需选择下载入口：
+2. 打开结果页，在“导出失败或低分案例 JSONL”区域选择要导出的提示词版本，或保留“全部版本”，然后按需选择下载入口：
    - “仅下载判分失败”：只下载模型请求已完成、但评分检查未通过的案例，不包含执行错误。
    - “仅下载执行错误”：只下载模型请求或评测执行阶段出错的案例，不包含只有判分失败的案例。
    - “下载判分失败和执行错误”：合并下载两类案例，并按案例编号去重。
@@ -280,7 +280,16 @@ python scripts/smoke_eval_run_csv.py
    页面分别统计两类案例；同一案例在不同提示词版本中可能分别判分失败或执行出错，因此可同时计入两类，但合并下载只保留一份原始案例。
 3. 如果当前所选版本没有判分失败或执行错误，页面会显示“当前选择没有失败案例”；如果所选下载类型没有可导出的记录，下载状态会显示“没有符合条件的案例可下载。”
 
-三个下载入口下方始终显示复测说明，无论是否存在失败案例：导出的 JSONL 案例文件可直接使用 `run --cases-file` 复测，也可以导入 JSONL 数据集并重新评测。网页下载的 JSONL 是原始案例快照，只包含案例字段，不包含 API key、其他凭据、服务配置、服务器日志或模型请求日志。
+低分案例可在同一区域的“按阈值导出低分案例”中筛选。阈值范围为 0–100，按样例中 `passed` 为布尔值的评分检查项计算通过比例；得分小于或等于阈值时命中。空白或超出范围的阈值无效。没有可用布尔评分项的案例视为未评分，不计入匹配数或下载文件。保留“全部版本”时，任一版本达标即计入，多个版本中的同一案例按案例 ID 去重。
+
+低分下载同样是原始案例快照 JSONL，可直接使用 `run --cases-file` 复测并保留 `checks` 等案例字段。例如将文件保存为 `.prompt-arena/low-score-cases.jsonl` 后运行：
+
+```sh
+uv run prompt-arena run --config examples/ollama.yaml \
+  --cases-file .prompt-arena/low-score-cases.jsonl --template "Extract Concise"
+```
+
+也可以先导入为命名数据集再评测；但导入只映射 `input`、`expected` 和 `id`，会为每个样例重建 `exact` 检查项，并丢弃原有 `checks`、`provenance` 和标签。网页 JSONL 不包含 API key、其他凭据、服务配置、服务器日志或模型请求日志。此网页阈值与 CLI `evaluation rerun-failed --below-score` 的语义不同：网页使用 0–100 百分制且边界包含，CLI 使用 0–1 比例且严格小于。
 
 将浏览器下载的 JSONL 案例文件保存或移动到 `.prompt-arena/failures.jsonl`（也可以将下面的路径替换为实际下载位置）。修改 `examples/templates/extract_concise.txt` 后，通过原有 `run` 入口指定 `--cases-file` 重跑，以保留导出的案例字段和判分规则：
 
@@ -405,6 +414,14 @@ python scripts/smoke_failed_case_rerun.py
 ```
 
 若已安装与当前 Playwright 版本匹配的 Chromium，可跳过浏览器安装；若安装时指定了自定义缓存目录，运行脚本前也需将 `PLAYWRIGHT_BROWSERS_PATH` 导出为同一路径。Linux 若缺少浏览器所需系统库，可改用 `python -m playwright install --with-deps chromium` 安装（可能需要管理员权限）。
+
+脚本默认把运行产物写入临时目录，并在终端打印 `Artifacts:` 路径；需要留存截图和日志时，可指定输出目录：
+
+```sh
+python scripts/smoke_failed_case_rerun.py --output .prompt-arena/failed-case-rerun-smoke
+```
+
+正常完成会生成 `source-evaluation.png`（含一条判分失败和一条执行错误的原评测结果页）与 `passing-evaluation.png`（重跑后没有可导出失败案例的结果页）；若浏览器断言失败，还会额外保存 `browser-failure.png`。同目录的 `summary.json`、CLI 输出和 `serve.log` 可用于定位问题。截图来自脚本生成的合成样例，不是实际模型评测记录。
 
 ## 按标签筛选已保存评测结果
 

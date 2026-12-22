@@ -343,6 +343,79 @@ def export_failed_cases_jsonl(
     return "".join(json.dumps(case, ensure_ascii=False) + "\n" for case in cases.values())
 
 
+def select_low_score_cases(
+    evaluation: dict[str, Any], threshold: float, variant_name: str | None = None,
+) -> list[dict[str, Any]]:
+    if isinstance(threshold, bool) or not isinstance(threshold, (int, float)) or not math.isfinite(threshold) or not 0 <= threshold <= 100:
+        raise ValueError("低分阈值必须是 0 到 100 之间的有效数字")
+
+    variants = evaluation.get("variants", [])
+    if not isinstance(variants, list):
+        raise ValueError("评测结果的版本列表格式无效")
+    if variant_name is not None:
+        variants = [
+            variant for variant in variants
+            if isinstance(variant, dict) and variant.get("name") == variant_name
+        ]
+        if not variants:
+            raise ValueError("找不到所选版本")
+
+    cases: dict[str, dict[str, Any]] = {}
+    snapshots: dict[str, dict[str, Any]] = {}
+    for variant in variants:
+        if not isinstance(variant, dict):
+            continue
+        rows = variant.get("rows", [])
+        if not isinstance(rows, list):
+            raise ValueError("评测结果的样例列表格式无效")
+        for row in rows:
+            if not isinstance(row, dict) or row.get("error"):
+                continue
+            checks = row.get("checks")
+            scored_checks = [
+                check for check in checks
+                if isinstance(check, dict) and isinstance(check.get("passed"), bool)
+            ] if isinstance(checks, list) else []
+            if not scored_checks:
+                continue
+            score = sum(check["passed"] for check in scored_checks) / len(scored_checks) * 100
+            if score > threshold:
+                continue
+
+            case_id = row.get("case_id")
+            case = row.get("case")
+            if not isinstance(case_id, str) or not case_id.strip() or not isinstance(case, dict) or case.get("id") != case_id:
+                raise ValueError("低分样例缺少有效且匹配的原始案例快照")
+            previous = snapshots.get(case_id)
+            if previous is not None and previous != case:
+                raise ValueError("重复的案例编号对应不同的原始案例快照")
+            snapshots[case_id] = case
+
+            record = cases.get(case_id)
+            if record is None:
+                record = {"id": case_id, "score": score, "variant_names": []}
+                cases[case_id] = record
+            else:
+                record["score"] = min(record["score"], score)
+            row_variant_name = row.get("variant_name", variant.get("name"))
+            if isinstance(row_variant_name, str) and row_variant_name not in record["variant_names"]:
+                record["variant_names"].append(row_variant_name)
+
+    for case_id, record in cases.items():
+        record["case"] = snapshots[case_id]
+    return list(cases.values())
+
+
+def export_low_score_cases_jsonl(cases: list[dict[str, Any]]) -> str:
+    snapshots = []
+    for record in cases:
+        case = record.get("case")
+        if not isinstance(case, dict) or not isinstance(case.get("id"), str) or not case["id"].strip():
+            raise ValueError("低分样例缺少有效的原始案例快照")
+        snapshots.append(case)
+    return "".join(json.dumps(case, ensure_ascii=False) + "\n" for case in snapshots)
+
+
 def export_experiment_new_regressions_jsonl(
     comparison: dict[str, Any],
     baseline_evaluation: dict[str, Any],
@@ -1971,6 +2044,38 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     self._json(400, {"error": str(error)})
                 else:
                     self._json(200, comparison)
+            elif path.startswith("/api/evaluations/") and path.endswith("/low-score-cases.jsonl"):
+                evaluation_id = path[len("/api/evaluations/"):-len("/low-score-cases.jsonl")].strip("/")
+                evaluation = runner.get_evaluation(evaluation_id)
+                if evaluation is None:
+                    self._json(404, {"error": "找不到这份评测结果"})
+                    return
+                query = parse_qs(parsed.query, keep_blank_values=True)
+                threshold_values = query.get("threshold")
+                variant_values = query.get("variant")
+                if threshold_values is None or not threshold_values[-1].strip():
+                    self._json(400, {"error": "threshold 必须是 0 到 100 之间的有效数字"})
+                    return
+                variant_name = variant_values[-1] if variant_values is not None else None
+                if variant_name == "":
+                    self._json(400, {"error": "variant 不能为空"})
+                    return
+                try:
+                    threshold = float(threshold_values[-1])
+                    cases = select_low_score_cases(evaluation, threshold, variant_name)
+                    body = export_low_score_cases_jsonl(cases).encode("utf-8")
+                except ValueError as error:
+                    self._json(400, {"error": str(error)})
+                else:
+                    if not body:
+                        self.send_response(204)
+                        self.send_header("X-Content-Type-Options", "nosniff")
+                        self.end_headers()
+                    else:
+                        self._send(
+                            200, body, "application/x-ndjson; charset=utf-8",
+                            f"prompt-arena-{evaluation_id}-low-score-cases-le-{threshold:g}.jsonl",
+                        )
             elif path.startswith("/api/evaluations/") and path.endswith("/failed-cases.jsonl"):
                 evaluation_id = path[len("/api/evaluations/"):-len("/failed-cases.jsonl")].strip("/")
                 evaluation = runner.get_evaluation(evaluation_id)

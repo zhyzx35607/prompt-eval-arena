@@ -234,6 +234,15 @@ h1 { font: 600 clamp(32px, 4vw, 45px)/1.07 'Space Grotesk', sans-serif; letter-s
 .failed-case-export-empty > div { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 2px; }
 .failed-case-export-empty a { color: var(--green); font-weight: 700; }
 .failed-case-export-empty a:hover { text-decoration: underline; }
+.low-score-export { margin-top: 15px; border-top: 1px solid #edf0eb; padding-top: 14px; }
+.low-score-export-heading { display: flex; align-items: start; justify-content: space-between; gap: 16px; }
+.low-score-export-heading h4 { margin: 0 0 4px; color: #3b443b; font-size: 12px; }
+.low-score-export-heading p { margin: 0; color: var(--muted); font-size: 10px; line-height: 1.5; }
+.low-score-export-heading label { display: grid; flex: 0 1 170px; gap: 5px; color: #737b71; font-size: 10px; font-weight: 700; }
+.low-score-export-heading input { width: 100%; min-width: 0; height: 32px; border: 1px solid var(--line); border-radius: 7px; padding: 0 8px; color: #30362f; background: white; font-size: 11px; }
+.low-score-export-summary { display: flex; align-items: baseline; gap: 6px; width: fit-content; margin-top: 10px; border: 1px solid #e9ece6; border-radius: 7px; padding: 7px 10px; color: #727a70; background: #fbfcfa; font-size: 10px; }
+.low-score-export-summary strong { color: var(--green); font: 600 16px 'Space Grotesk', sans-serif; }
+.low-score-export-empty { margin: 9px 0 0; color: #687267; font-size: 10px; }
 .results-grid { display: grid; grid-template-columns: minmax(300px, .82fr) minmax(0, 1.45fr); gap: 16px; align-items: start; }
 .baseline-comparison { margin-top: 16px; padding: 20px; }
 .comparison-heading { display: flex; align-items: start; justify-content: space-between; gap: 16px; margin-bottom: 17px; }
@@ -561,6 +570,8 @@ footer { display: flex; justify-content: space-between; color: #969c94; font-siz
   .failed-case-export-heading { align-items: stretch; flex-direction: column; }
   .failed-case-export-heading label { flex-basis: auto; }
   .failed-case-export-actions { align-items: stretch; flex-direction: column; }
+  .low-score-export-heading { align-items: stretch; flex-direction: column; }
+  .low-score-export-heading label { flex-basis: auto; }
 }
 .blind-section { padding-top: 46px; }
 .blind-heading { align-items: end; margin: 0 2px 17px; }

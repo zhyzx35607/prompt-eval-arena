@@ -1368,6 +1368,29 @@ function lowScoreThreshold(value = $('#low-score-threshold').value) {
   return Number.isFinite(threshold) && threshold >= 0 && threshold <= 100 ? threshold : null;
 }
 
+function lowScoreCaseMatches(result = state.result, selectedVariant = $('#failed-case-export-variant').value, threshold = lowScoreThreshold()) {
+  if (!result || threshold === null) return [];
+  const variants = (result.variants || []).filter((variant) => !selectedVariant || variant.name === selectedVariant);
+  const matchesById = new Map();
+  for (const variant of variants) {
+    for (const row of variant.rows || []) {
+      const caseId = row?.case?.id ?? row?.case_id;
+      if (typeof caseId !== 'string' || !caseId.trim() || row.error) continue;
+      const score = rowScorePercentage(row);
+      const caseRecord = row.case;
+      if (score === null || score > threshold || !caseRecord || typeof caseRecord !== 'object' || Array.isArray(caseRecord) || caseRecord.id !== caseId) continue;
+      let match = matchesById.get(caseId);
+      if (!match) {
+        match = { caseRecord, scoresByVariant: new Map() };
+        matchesById.set(caseId, match);
+      }
+      const previousScore = match.scoresByVariant.get(variant.name);
+      if (previousScore === undefined || score < previousScore) match.scoresByVariant.set(variant.name, score);
+    }
+  }
+  return [...matchesById].map(([caseId, match]) => ({ caseId, caseRecord: match.caseRecord, scores: [...match.scoresByVariant] }));
+}
+
 function lowScoreCaseRecords(result = state.result, selectedVariant = $('#failed-case-export-variant').value, threshold = lowScoreThreshold()) {
   if (!result || threshold === null) return [];
   const variants = (result.variants || []).filter((variant) => !selectedVariant || variant.name === selectedVariant);
@@ -1396,17 +1419,25 @@ function updateLowScoreExport(result = state.result, selectedVariant = $('#faile
   const button = $('#download-low-score-cases');
   const empty = $('#low-score-export-empty');
   const status = $('#low-score-export-status');
+  const list = $('#low-score-case-list');
   if (threshold === null) {
     count.textContent = '—';
     button.disabled = true;
     empty.hidden = true;
+    list.replaceChildren();
     status.textContent = '请输入 0–100 之间的有效阈值。';
     return;
   }
   const records = lowScoreCaseRecords(result, selectedVariant, threshold);
+  const matches = lowScoreCaseMatches(result, selectedVariant, threshold);
   count.textContent = String(records.length);
   button.disabled = records.length === 0;
   empty.hidden = records.length > 0;
+  list.innerHTML = matches.map(({ caseId, caseRecord, scores }) => {
+    const scoreLabels = scores.map(([variantName, score]) => `${escapeHTML(variantName)}：${Number(score.toFixed(1))}%`).join(' · ');
+    const preview = casePreview(caseRecord);
+    return `<li class="low-score-case-item"><div class="low-score-case-heading"><strong title="${escapeHTML(caseLabel(caseRecord))}">${escapeHTML(caseLabel(caseRecord))}</strong><span>${scoreLabels}</span></div><small>${escapeHTML(caseId)}</small><p>${escapeHTML(preview)}</p></li>`;
+  }).join('');
   status.textContent = '';
 }
 

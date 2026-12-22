@@ -1,0 +1,133 @@
+{
+  "id": "22222222-3333-4444-8555-666666666666",
+  "created_at": "2026-12-22T00:00:00+00:00",
+  "provider": "openai-compatible",
+  "model": "synthetic-fixture-model",
+  "temperature": 0,
+  "case_count": 5,
+  "selected_case_ids": ["low-score", "boundary-50", "high-score", "unscored", "execution-error"],
+  "score_metric": "case_pass_rate",
+  "score_scale": "0_to_1",
+  "leaderboard": [
+    {
+      "name": "Synthetic prompt",
+      "passed_cases": 1,
+      "case_count": 5,
+      "pass_rate": 0.2,
+      "check_pass_rate": 0.5,
+      "avg_latency_ms": 1.0
+    }
+  ],
+  "variants": [
+    {
+      "name": "Synthetic prompt",
+      "template": "Follow this instruction: {{input.text}}",
+      "passed_cases": 1,
+      "case_count": 5,
+      "pass_rate": 0.2,
+      "check_pass_rate": 0.5,
+      "avg_latency_ms": 1.0,
+      "rows": [
+        {
+          "case_id": "low-score",
+          "input": {"text": "Return the word kiwi."},
+          "expected": "kiwi",
+          "tags": ["synthetic", "low-score"],
+          "case": {
+            "id": "low-score",
+            "input": {"text": "Return the word kiwi."},
+            "expected": "kiwi",
+            "checks": [{"type": "exact", "expected": "kiwi"}],
+            "tags": ["synthetic", "low-score"]
+          },
+          "prompt": "Follow this instruction: Return the word kiwi.",
+          "response": "plum",
+          "latency_ms": 1.0,
+          "input_tokens": 8,
+          "output_tokens": 1,
+          "checks": [{"type": "exact", "passed": false, "detail": "expected exactly 'kiwi'"}],
+          "passed": false
+        },
+        {
+          "case_id": "boundary-50",
+          "input": {"text": "Return both markers: ALPHA and BETA."},
+          "expected": "ALPHA BETA",
+          "tags": ["synthetic", "boundary"],
+          "case": {
+            "id": "boundary-50",
+            "input": {"text": "Return both markers: ALPHA and BETA."},
+            "expected": "ALPHA BETA",
+            "checks": [{"type": "contains", "value": "ALPHA"}, {"type": "contains", "value": "BETA"}],
+            "tags": ["synthetic", "boundary"]
+          },
+          "prompt": "Follow this instruction: Return both markers: ALPHA and BETA.",
+          "response": "ALPHA",
+          "latency_ms": 1.0,
+          "input_tokens": 10,
+          "output_tokens": 1,
+          "checks": [
+            {"type": "contains", "passed": true, "detail": "expected response to contain 'ALPHA'"},
+            {"type": "contains", "passed": false, "detail": "expected response to contain 'BETA'"}
+          ],
+          "passed": false
+        },
+        {
+          "case_id": "high-score",
+          "input": {"text": "Return the marker GAMMA."},
+          "expected": "GAMMA",
+          "tags": ["synthetic", "above-threshold"],
+          "case": {
+            "id": "high-score",
+            "input": {"text": "Return the marker GAMMA."},
+            "expected": "GAMMA",
+            "checks": [{"type": "exact", "expected": "GAMMA"}],
+            "tags": ["synthetic", "above-threshold"]
+          },
+          "prompt": "Follow this instruction: Return the marker GAMMA.",
+          "response": "GAMMA",
+          "latency_ms": 1.0,
+          "input_tokens": 8,
+          "output_tokens": 1,
+          "checks": [{"type": "exact", "passed": true, "detail": "expected exactly 'GAMMA'"}],
+          "passed": true
+        },
+        {
+          "case_id": "unscored",
+          "input": {"text": "Return the word READY."},
+          "expected": "READY",
+          "tags": ["synthetic", "unscored"],
+          "case": {
+            "id": "unscored",
+            "input": {"text": "Return the word READY."},
+            "expected": "READY",
+            "checks": [{"type": "exact", "expected": "READY"}],
+            "tags": ["synthetic", "unscored"]
+          },
+          "prompt": "Follow this instruction: Return the word READY.",
+          "response": "READY",
+          "latency_ms": 1.0,
+          "input_tokens": 8,
+          "output_tokens": 1,
+          "checks": [{"type": "exact", "detail": "synthetic result has no boolean score"}]
+        },
+        {
+          "case_id": "execution-error",
+          "input": {"text": "Return the word ORBIT."},
+          "expected": "ORBIT",
+          "tags": ["synthetic", "execution-error"],
+          "case": {
+            "id": "execution-error",
+            "input": {"text": "Return the word ORBIT."},
+            "expected": "ORBIT",
+            "checks": [{"type": "exact", "expected": "ORBIT"}],
+            "tags": ["synthetic", "execution-error"]
+          },
+          "prompt": "Follow this instruction: Return the word ORBIT.",
+          "latency_ms": 1.0,
+          "checks": [],
+          "error": "Synthetic fixture provider timeout."
+        }
+      ]
+    }
+  ]
+}

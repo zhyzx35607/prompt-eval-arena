@@ -280,7 +280,7 @@ python scripts/smoke_eval_run_csv.py
    页面分别统计两类案例；同一案例在不同提示词版本中可能分别判分失败或执行出错，因此可同时计入两类，但合并下载只保留一份原始案例。
 3. 如果当前所选版本没有判分失败或执行错误，页面会显示“当前选择没有失败案例”；如果所选下载类型没有可导出的记录，下载状态会显示“没有符合条件的案例可下载。”
 
-低分案例可在同一区域的“按阈值导出低分案例”中筛选。阈值范围为 0–100，按样例中 `passed` 为布尔值的评分检查项计算通过比例；得分小于或等于阈值时命中。空白或超出范围的阈值无效。没有可用布尔评分项的案例视为未评分，不计入匹配数或下载文件。保留“全部版本”时，任一版本达标即计入，多个版本中的同一案例按案例 ID 去重。
+低分案例可在同一区域的“按阈值导出低分案例”中筛选。阈值范围为 0–100，按样例中 `passed` 为布尔值的评分检查项计算通过比例；得分小于或等于阈值时命中，因此恰好达到阈值的案例也会导出（例如阈值为 70 时，70 分案例会命中）。空白或超出范围的阈值无效。没有可用布尔评分项的案例视为未评分，不计入匹配数或下载文件。保留“全部版本”时，任一版本达标即计入，多个版本中的同一案例按案例 ID 去重。
 
 低分下载同样是原始案例快照 JSONL，可直接使用 `run --cases-file` 复测并保留 `checks` 等案例字段。例如将文件保存为 `.prompt-arena/low-score-cases.jsonl` 后运行：
 
@@ -289,7 +289,7 @@ uv run prompt-arena run --config examples/ollama.yaml \
   --cases-file .prompt-arena/low-score-cases.jsonl --template "Extract Concise"
 ```
 
-也可以先导入为命名数据集再评测；但导入只映射 `input`、`expected` 和 `id`，会为每个样例重建 `exact` 检查项，并丢弃原有 `checks`、`provenance` 和标签。网页 JSONL 不包含 API key、其他凭据、服务配置、服务器日志或模型请求日志。此网页阈值与 CLI `evaluation rerun-failed --below-score` 的语义不同：网页使用 0–100 百分制且边界包含，CLI 使用 0–1 比例且严格小于。
+若要在浏览器中将下载文件保存为可复用的命名数据集，在首页打开“导入数据集”，上传该 JSONL，确认导入并保存；再从“已导入的数据集”载入工作台、选择提示词版本并开始评测。低分下载是原生案例快照 JSONL，网页识别这种格式后会保留原有 `checks`、`provenance`（来源信息）和 `tags`。CLI 可直接用 `run --cases-file` 无损复测，无需先导入命名数据集。网页 JSONL 不包含 API key、其他凭据、服务配置、服务器日志或模型请求日志。此网页阈值与 CLI `evaluation rerun-failed --below-score` 的语义不同：网页使用 0–100 百分制且边界包含，CLI 使用 0–1 比例且严格小于。
 
 将浏览器下载的 JSONL 案例文件保存或移动到 `.prompt-arena/failures.jsonl`（也可以将下面的路径替换为实际下载位置）。修改 `examples/templates/extract_concise.txt` 后，通过原有 `run` 入口指定 `--cases-file` 重跑，以保留导出的案例字段和判分规则：
 
@@ -313,7 +313,7 @@ uv run prompt-arena evaluation export-failed-cases \
 
 这里的流程是“导出失败案例 JSONL、修改模板、再用原有 `run` 入口复测”。如果只想从原评测中筛选错误或低分样本并立即重跑，可改用下一节的 `evaluation rerun-failed`；它直接读取已保存评测，不需要先导出 JSONL，且可用 `--prompt-file` 指定新模板。
 
-如果希望把失败用例另存为可复用的命名数据集，也可以先用 CLI 导入，再通过 `--dataset-id` 运行。注意这不是无损替代：导入只映射 `input`、`expected` 和 `id`，会为每个样例重建一个 `exact` 检查项，并丢弃导出记录中的原有 `checks`、`provenance` 和标签。若要保留导出的判分规则与来源信息，请使用上面的 `--cases-file` 方式。
+如果希望把外部问答文件另存为可复用的命名数据集，可按[命令行导入数据集](#通过命令行导入数据集)中的字段映射步骤导入，再通过 `--dataset-id` 运行。外部字段映射会把输入、期望答案和样本标识转换为标准案例，并为每个样例生成默认 `exact` 检查项；它不会保留源文件中未映射的自定义 `checks`、`provenance` 或 `tags`。对于本节导出的原生案例快照，请使用上面的 `--cases-file` 方式，或通过网页“导入数据集”导入，以保留案例字段和判分规则。
 
 如果没有符合条件的失败样例，命令仍会创建空 JSONL 文件；终端结果会显示 `exported_count` 为 `0`、`empty_dataset` 为 `true`，并提示“没有符合条件的失败样例，已创建空 JSONL 文件”。
 
@@ -875,7 +875,7 @@ Ollama 示例支持 `PROMPT_ARENA_PROVIDER`、`PROMPT_ARENA_BASE_URL`、`PROMPT_
 
 所有检查项均通过时案例才算通过。`expected` 仅供查看，只有 `checks` 会影响评分。`exact` 使用检查项中的 `expected`，并先去掉回答首尾空白再比较；`contains` 区分大小写；`regex` 使用检查项中的 `pattern` 搜索回答文本，可用 `ignore_case: true` 忽略大小写；`json_parse` 要求回答是有效 JSON，因此 Markdown 代码围栏会导致检查失败。
 
-网页或命令行的“导入数据集”适合把外部问答文件转换成上述标准案例：例如源文件中的 `question` 会映射到 `input.text`，`reference_answer` 会映射到 `expected`，并自动生成一个 `exact` 检查项。源文件字段名可以不同；`question`、`reference_answer` 只是示例，不是标准案例格式的固定字段。若要保留自定义的 `contains`、`regex` 或多个检查项，请直接按上述标准格式编写 JSONL，或在工作台中编辑案例。
+“导入数据集”支持两种用途。原生案例 JSONL（每行包含标准案例字段，例如 `id`、`input` 和 `checks`）会按案例快照导入，保留 `checks`、`provenance`（来源信息）和 `tags` 等字段。外部问答文件则通过字段映射转换成标准案例：例如源文件中的 `question` 映射到 `input.text`，`reference_answer` 映射到 `expected`，并自动生成一个 `exact` 检查项；这种映射不会保留源文件中未映射的自定义评分规则或来源元数据。源文件字段名可以不同；`question`、`reference_answer` 只是示例，不是标准案例格式的固定字段。若要保留自定义的 `contains`、`regex` 或多个检查项，请使用原生案例 JSONL，或在工作台中编辑案例。
 
 模板是 `examples/templates` 下可复用的 `.txt`、`.md` 或 `.prompt` 文件。`{{text}}` 等占位符读取案例输入中的字段，也支持 `{{customer.name}}` 这样的嵌套路径。占位字段缺失时，程序会在发送模型请求前停止并说明问题。编辑或增删模板后，工作台会在重新读取模板时加载改动。
 
@@ -883,7 +883,7 @@ Ollama 示例支持 `PROMPT_ARENA_PROVIDER`、`PROMPT_ARENA_BASE_URL`、`PROMPT_
 
 ## 从网页导入数据集并运行评测
 
-启动工作台后，在首页点击“导入数据集”。网页支持 CSV、JSON、JSONL 和 NDJSON 文件：JSON 文件可以是单个对象或对象数组，JSONL/NDJSON 文件的每个非空行必须是一个独立的 JSON 对象。对象字段名或 CSV 列名可按已有数据命名，导入时再映射到“输入”和“期望答案”，并可选映射“样本标识”；CSV 还可选映射标签列。JSONL 示例：
+启动工作台后，在首页点击“导入数据集”。网页支持 CSV、JSON、JSONL 和 NDJSON 文件：JSON 文件可以是单个对象或对象数组，JSONL/NDJSON 文件的每个非空行必须是一个独立的 JSON 对象。原生案例 JSONL 会按快照导入并保留 `checks`、`provenance` 和 `tags` 等案例字段；外部格式文件则可将对象字段名或 CSV 列名映射到“输入”和“期望答案”，并可选映射“样本标识”，CSV 还可选映射标签列。映射外部格式时会为每个样例生成默认 `exact` 检查项。下面是外部问答文件的 JSONL 示例：
 
 ```jsonl
 {"sample_id":"willow-101","question":"At the fictional Willow Station, the blue parcel is stored in locker 17. Which locker holds the blue parcel?","reference_answer":"Locker 17"}

@@ -315,6 +315,8 @@
           <div class="low-score-export-summary" aria-live="polite"><span>匹配案例（按案例 ID 去重）</span><strong id="low-score-case-count">0</strong></div>
           <div class="failed-case-export-actions"><button class="secondary-button" id="download-low-score-cases" type="button" disabled>↧ 下载低分案例 JSONL</button></div>
           <p class="failed-case-export-help">边界为包含式：得分小于或等于阈值即匹配；选择“全部版本”时，任一版本达标即计入。未评分案例不纳入。</p>
+          <ul class="low-score-case-list" id="low-score-case-list" aria-label="匹配的低分案例"></ul>
+          <p class="failed-case-export-help">下载后可<a href="#dataset-import">导入 JSONL 数据集</a>，再<a href="#run-button">重新评测</a>。</p>
           <p class="low-score-export-empty" id="low-score-export-empty" hidden>当前阈值没有匹配的已评分案例；未评分案例不会导出。</p>
           <p class="failed-case-export-status" id="low-score-export-status" role="status" aria-live="polite"></p>
         </div>

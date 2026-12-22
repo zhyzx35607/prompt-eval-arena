@@ -63,7 +63,7 @@ const selectors = [
   '#inspect-review-note', '#review-queue-variant-a', '#review-queue-variant-b',
   '#review-queue-note', '#add-review-case', '#review-queue-status',
   '#low-score-threshold', '#failed-case-export-variant', '#low-score-case-count',
-  '#download-low-score-cases', '#low-score-export-empty', '#low-score-export-status',
+  '#download-low-score-cases', '#low-score-case-list', '#low-score-export-empty', '#low-score-export-status',
 ];
 for (const selector of selectors) elements.set(selector, new ElementStub());
 
@@ -188,6 +188,7 @@ assert.ok(answerGrid.innerHTML.includes('得分：未评分'), 'answer card shou
 const lowScoreThreshold = elements.get('#low-score-threshold');
 const lowScoreCount = elements.get('#low-score-case-count');
 const lowScoreButton = elements.get('#download-low-score-cases');
+const lowScoreList = elements.get('#low-score-case-list');
 const lowScoreEmpty = elements.get('#low-score-export-empty');
 const lowScoreStatus = elements.get('#low-score-export-status');
 const exportVariant = elements.get('#failed-case-export-variant');
@@ -197,6 +198,9 @@ vm.runInContext('updateLowScoreExport()', context);
 assert.equal(lowScoreCount.textContent, '3', 'low-score export uses inclusive bounds and deduplicates cases across variants');
 assert.equal(lowScoreButton.disabled, false);
 assert.equal(lowScoreEmpty.hidden, true);
+assert.match(lowScoreList.innerHTML, /min-bound/, 'the preview includes cases exactly at the threshold');
+assert.match(lowScoreList.innerHTML, /基准版：50%/, 'the preview shows the score and variant that met the threshold');
+assert.doesNotMatch(lowScoreList.innerHTML, /unscored|error-only/, 'the preview excludes unscored rows and execution errors');
 assert.deepEqual(
   JSON.parse(vm.runInContext('JSON.stringify(lowScoreCaseRecords().map((item) => item.id))', context)),
   ['min-bound', 'max-bound', 'below-range'],
@@ -218,6 +222,8 @@ assert.equal(lowScoreCount.textContent, '3');
 exportVariant.value = '';
 lowScoreThreshold.value = '0';
 vm.runInContext('updateLowScoreExport()', context);
+assert.match(lowScoreList.innerHTML, /max-bound/);
+assert.match(lowScoreList.innerHTML, /基准版：0%/, 'the preview includes cases exactly at the zero threshold');
 assert.deepEqual(
   JSON.parse(vm.runInContext('JSON.stringify(lowScoreCaseRecords().map((item) => item.id))', context)),
   ['max-bound', 'below-range'],
@@ -246,6 +252,8 @@ vm.runInContext('updateLowScoreExport()', context);
 assert.equal(lowScoreCount.textContent, '0');
 assert.equal(lowScoreButton.disabled, true);
 assert.equal(lowScoreEmpty.hidden, false, 'empty matches are called out clearly');
+assert.equal(lowScoreList.innerHTML, '', 'the preview is cleared when no cases match');
+assert.equal(lowScoreStatus.textContent, '', 'the empty-state message is shown instead of an export status');
 """
 
 
@@ -264,3 +272,5 @@ def test_eval_case_score_filter_and_answer_display_contract():
     )
 
     assert result.returncode == 0, f"app renderer assertions failed:\n{result.stdout}{result.stderr}"
+    html = (ROOT / "src/prompt_arena/static/index.html").read_text(encoding="utf-8")
+    assert "当前阈值没有匹配的已评分案例；未评分案例不会导出。" in html

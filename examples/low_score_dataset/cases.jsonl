@@ -1,0 +1,5 @@
+{"id":"low-score","input":{"text":"Return the word kiwi."},"expected":"kiwi","checks":[{"type":"exact","expected":"kiwi"}],"tags":["synthetic","low-score"]}
+{"id":"boundary-50","input":{"text":"Return both markers: ALPHA and BETA."},"expected":"ALPHA BETA","checks":[{"type":"contains","value":"ALPHA"},{"type":"contains","value":"BETA"}],"tags":["synthetic","boundary"]}
+{"id":"high-score","input":{"text":"Return the marker GAMMA."},"expected":"GAMMA","checks":[{"type":"exact","expected":"GAMMA"}],"tags":["synthetic","above-threshold"]}
+{"id":"unscored","input":{"text":"Return the word READY."},"expected":"READY","checks":[{"type":"exact","expected":"READY"}],"tags":["synthetic","unscored"]}
+{"id":"execution-error","input":{"text":"Return the word ORBIT."},"expected":"ORBIT","checks":[{"type":"exact","expected":"ORBIT"}],"tags":["synthetic","execution-error"]}

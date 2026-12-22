@@ -51,6 +51,24 @@ def test_blind_review_smoke_help_is_simplified_chinese():
     assert "options:" not in result.stdout
 
 
+def test_arena_blind_review_smoke_help_is_simplified_chinese():
+    script = Path(__file__).resolve().parents[1] / "scripts" / "smoke_arena_blind_review.py"
+    result = subprocess.run(
+        [sys.executable, str(script), "--help"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    assert "用法：" in result.stdout
+    assert "选项：" in result.stdout
+    assert "显示此帮助信息并退出" in result.stdout
+    assert "--evaluation" in result.stdout
+    assert "已保存的双模型评测" in result.stdout
+    assert "usage:" not in result.stdout
+    assert "options:" not in result.stdout
+
+
 def test_blind_review_smoke_invalid_argument_is_simplified_chinese():
     script = Path(__file__).resolve().parents[1] / "scripts" / "smoke_blind_review.py"
     result = subprocess.run(

@@ -1092,7 +1092,7 @@ uv run --with playwright python scripts/browser_smoke.py
 
 ```sh
 uv run --with playwright python -m playwright install chromium
-uv run --with playwright python scripts/smoke_blind_review.py \
+uv run --with playwright python scripts/smoke_arena_blind_review.py \
   --evaluation .prompt-arena/results/评测编号.json \
   --output .prompt-arena/blind-review-real-smoke
 ```
@@ -1104,8 +1104,10 @@ uv run --with playwright python scripts/smoke_blind_review.py \
 也可以使用免凭据的中文示例答案，验证提前揭晓和未评审题目不计入统计：
 
 ```sh
-uv run --with playwright python scripts/smoke_blind_review.py
+uv run --with playwright python scripts/smoke_arena_blind_review.py
 ```
+
+`scripts/smoke_blind_review.py` 仍保留为兼容入口；两个入口执行相同的匿名展示、逐题选择、评语保存、刷新续评、揭晓和导出断言。
 
 旧版盲审也有独立的免凭据浏览器烟测：
 

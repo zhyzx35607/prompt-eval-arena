@@ -290,7 +290,7 @@ def main() -> None:
                 expect(resume_page.locator("#blind-review")).to_be_visible()
                 resumed = response_json(resume_page.request.get(base_url + f"/api/blind-review/sessions/{session_id}"))
                 assert resumed["progress"]["voted"] == 0, "继续评审前不应已有投票"
-                assert "待评审" in resume_page.locator(".review-question-status").inner_text(), "继续评审没有恢复未完成题目"
+                assert "待评审" in resume_page.locator(".review-question-status").first.inner_text(), "继续评审没有恢复未完成题目"
                 resumed_body = resume_page.locator("body").inner_text()
                 resumed_dom = resume_page.content()
                 for pair in pairs:
@@ -461,6 +461,8 @@ def main() -> None:
                 assert "小样本" in caveat or "少量" in caveat, "静态报告缺少小样本胜率说明"
 
                 assert not page_errors, page_errors
+                screenshot_path = output / "blind-review-browser.png"
+                page.screenshot(path=screenshot_path, full_page=True)
                 summary = {
                     "盲评会话编号": session_id,
                     "题目数": len(pairs),
@@ -483,6 +485,7 @@ def main() -> None:
                     "CSV 下载行数": len(csv_rows),
                     "CSV 完整保留题目与回答": True,
                     "独立 HTML 打开成功": True,
+                    "浏览器截图": str(screenshot_path),
                     "使用真实已保存评测": evaluation is not None,
                     "导出文件": [str(csv_path), str(report_path)],
                 }

@@ -320,6 +320,9 @@ def main() -> None:
                     elif index == 2:
                         choice = "both_bad"
                         button = block.locator('[data-vote="both_bad"]')
+                    elif left_answer == right_answer:
+                        choice = "tie"
+                        button = block.locator('[data-vote="tie"]')
                     else:
                         choice = "left" if left_answer == pair["answer_a"] else "right"
                         button = block.locator(f'[data-vote="{choice}"]')
@@ -386,7 +389,23 @@ def main() -> None:
                     tally.setdefault(pair["model_b"], {"wins": 0, "ties": 0, "both_bad": 0, "losses": 0, "votes": 0})
                 for question_id, (choice, comment) in decisions.items():
                     question = by_id[question_id]
+                    pair = pairs[question["number"] - 1]
                     left_model, right_model = revealed_models(question)
+                    if pair["answer_a"] == pair["answer_b"]:
+                        assert {left_model, right_model} == {pair["model_a"], pair["model_b"]}, "揭晓后的左右模型与原始评测不一致"
+                    else:
+                        models_by_answer = {
+                            pair["answer_a"]: pair["model_a"],
+                            pair["answer_b"]: pair["model_b"],
+                        }
+                        assert (question["left"]["answer"], question["right"]["answer"]) in {
+                            (pair["answer_a"], pair["answer_b"]),
+                            (pair["answer_b"], pair["answer_a"]),
+                        }, "揭晓后的左右答案与原始评测不一致"
+                        assert (left_model, right_model) == (
+                            models_by_answer[question["left"]["answer"]],
+                            models_by_answer[question["right"]["answer"]],
+                        ), "揭晓后的左右模型与答案映射不一致"
                     assert question.get("comment") == comment, "逐题评语未在揭晓结果中保留"
                     assert question.get("vote") == choice, "逐题投票未在揭晓结果中保留"
                     tally[left_model]["votes"] += 1
@@ -400,7 +419,6 @@ def main() -> None:
                     else:
                         winner = left_model if choice == "left" else right_model
                         loser = right_model if choice == "left" else left_model
-                        assert winner == pairs[question["number"] - 1]["model_a"], "随机左右位置映射到了错误的模型"
                         tally[winner]["wins"] += 1
                         tally[loser]["losses"] += 1
                 assert all(question["revealed"] is True for question in revealed["questions"])

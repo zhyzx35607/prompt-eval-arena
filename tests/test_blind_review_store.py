@@ -6,6 +6,49 @@ import pytest
 from prompt_eval_arena.blind_review import BlindReviewStore, render_report
 
 
+@pytest.mark.parametrize(
+    ("random_value", "choice", "expected_left_model", "expected_right_model"),
+    [
+        (0, "right", "模型甲", "模型乙"),
+        (1, "left", "模型乙", "模型甲"),
+    ],
+)
+def test_blind_review_same_answers_keep_vote_winner_mapped_to_revealed_model(
+    tmp_path, random_value, choice, expected_left_model, expected_right_model
+):
+    class FixedRandom:
+        def randrange(self, stop):
+            assert stop == 2
+            return random_value
+
+    store = BlindReviewStore(tmp_path)
+    store._random = FixedRandom()
+    session = store.create(
+        "相同答案盲评",
+        [{
+            "question": "问题",
+            "answer_a": "相同答案",
+            "model_a": "模型甲",
+            "answer_b": "相同答案",
+            "model_b": "模型乙",
+        }],
+    )
+
+    store.vote(session["id"], session["questions"][0]["id"], choice)
+    revealed = store.reveal(session["id"])
+    question = revealed["questions"][0]
+    assert (question["left_model"], question["right_model"]) == (expected_left_model, expected_right_model)
+
+    expected_winner = expected_left_model if choice == "left" else expected_right_model
+    expected_loser = expected_right_model if choice == "left" else expected_left_model
+    stats = {item["model"]: item for item in revealed["results"]}
+    assert stats[expected_winner]["wins"] == 1
+    assert stats[expected_loser]["losses"] == 1
+
+    csv_rows = list(csv.DictReader(io.StringIO(store.export_csv(session["id"]))))
+    assert csv_rows[0]["获胜模型"] == expected_winner
+
+
 def test_blind_review_resumes_votes_reveals_early_and_exports_consistent_results(tmp_path):
     store = BlindReviewStore(tmp_path)
     pairs = [

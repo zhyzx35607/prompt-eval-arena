@@ -254,6 +254,23 @@ assert.equal(lowScoreButton.disabled, true);
 assert.equal(lowScoreEmpty.hidden, false, 'empty matches are called out clearly');
 assert.equal(lowScoreList.innerHTML, '', 'the preview is cleared when no cases match');
 assert.equal(lowScoreStatus.textContent, '', 'the empty-state message is shown instead of an export status');
+
+const invalidLowScoreRow = evaluation.variants[0].rows[0];
+invalidLowScoreRow.checks = [{ passed: false }];
+invalidLowScoreRow.case.id = 'mismatched-snapshot';
+vm.runInContext('updateLowScoreExport()', context);
+assert.equal(lowScoreCount.textContent, '0', 'invalid low-score snapshots do not count as exportable cases');
+assert.equal(lowScoreButton.disabled, true, 'invalid low-score snapshots disable export');
+assert.equal(lowScoreEmpty.hidden, true, 'invalid snapshots do not show the ordinary no-match message');
+assert.match(lowScoreStatus.textContent, /格式无效或快照不一致/);
+assert.equal(lowScoreList.innerHTML, '', 'invalid snapshot previews are cleared');
+
+invalidLowScoreRow.case.id = invalidLowScoreRow.case_id;
+vm.runInContext('updateLowScoreExport()', context);
+assert.equal(lowScoreCount.textContent, '1', 'a repaired snapshot becomes exportable again');
+assert.equal(lowScoreButton.disabled, false);
+assert.equal(lowScoreEmpty.hidden, true);
+assert.equal(lowScoreStatus.textContent, '');
 """
 
 

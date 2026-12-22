@@ -280,16 +280,16 @@ python scripts/smoke_eval_run_csv.py
    页面分别统计两类案例；同一案例在不同提示词版本中可能分别判分失败或执行出错，因此可同时计入两类，但合并下载只保留一份原始案例。
 3. 如果当前所选版本没有判分失败或执行错误，页面会显示“当前选择没有失败案例”；如果所选下载类型没有可导出的记录，下载状态会显示“没有符合条件的案例可下载。”
 
-低分案例可在同一区域的“按阈值导出低分案例”中筛选。阈值范围为 0–100，按样例中 `passed` 为布尔值的评分检查项计算通过比例；得分小于或等于阈值时命中，因此恰好达到阈值的案例也会导出（例如阈值为 70 时，70 分案例会命中）。空白或超出范围的阈值无效。没有可用布尔评分项的案例视为未评分，不计入匹配数或下载文件。保留“全部版本”时，任一版本达标即计入，多个版本中的同一案例按案例 ID 去重。
+低分案例可在同一区域的“按阈值导出低分案例”中筛选。阈值范围为 0–100，按样例中 `passed` 为布尔值的评分检查项计算通过比例；得分小于或等于阈值时命中，因此边界包含（例如阈值为 50 时，得分恰好为 50 的案例也会导出）。空白或超出范围的阈值无效。没有可用布尔评分项的案例视为未评分；执行错误案例也不参与低分筛选。这两类案例都不会计入匹配数或下载文件。保留“全部版本”时，任一版本达标即计入，多个版本中的同一案例按案例 ID 去重。
 
-低分下载同样是原始案例快照 JSONL，可直接使用 `run --cases-file` 复测并保留 `checks` 等案例字段。例如将文件保存为 `.prompt-arena/low-score-cases.jsonl` 后运行：
+点击“下载低分案例 JSONL”后得到原始案例快照文件，可直接使用 `run --cases-file` 复测并保留 `checks` 等案例字段。例如将下载文件保存为 `.prompt-arena/low-score-cases.jsonl` 后运行：
 
 ```sh
 uv run prompt-arena run --config examples/ollama.yaml \
   --cases-file .prompt-arena/low-score-cases.jsonl --template "Extract Concise"
 ```
 
-若要在浏览器中将下载文件保存为可复用的命名数据集，在首页打开“导入数据集”，上传该 JSONL，确认导入并保存；再从“已导入的数据集”载入工作台、选择提示词版本并开始评测。低分下载是原生案例快照 JSONL，网页识别这种格式后会保留原有 `checks`、`provenance`（来源信息）和 `tags`。CLI 可直接用 `run --cases-file` 无损复测，无需先导入命名数据集。网页 JSONL 不包含 API key、其他凭据、服务配置、服务器日志或模型请求日志。此网页阈值与 CLI `evaluation rerun-failed --below-score` 的语义不同：网页使用 0–100 百分制且边界包含，CLI 使用 0–1 比例且严格小于。
+也可在首页打开“导入数据集”，选择下载的 JSONL 并点击“预览字段映射”，检查样本及无法导入的行；填写数据集名称后点击“确认并保存数据集”。保存后点击“前往工作台设置评测”，或在“已导入的数据集”中点击“载入工作台并评测”，确认所选样本和提示词版本后点击“开始对比评测”。低分下载是原生案例快照 JSONL，网页识别这种格式后会保留原有 `checks`、`provenance`（来源信息）和 `tags`。导入保存不会调用模型，重新评测会调用当前配置的模型服务。网页 JSONL 不包含 API key、其他凭据、服务配置、服务器日志或模型请求日志。此网页阈值与 CLI `evaluation rerun-failed --below-score` 的语义不同：网页使用 0–100 百分制且边界包含，CLI 使用 0–1 比例且严格小于。
 
 将浏览器下载的 JSONL 案例文件保存或移动到 `.prompt-arena/failures.jsonl`（也可以将下面的路径替换为实际下载位置）。修改 `examples/templates/extract_concise.txt` 后，通过原有 `run` 入口指定 `--cases-file` 重跑，以保留导出的案例字段和判分规则：
 
@@ -1077,6 +1077,15 @@ uv build
 ```
 
 复验烟测成功时会输出评测编号、结果 JSON 路径、样例数量、失败状态和评分内容；可按输出路径直接读取 JSON，验证 `case_count`、样例 `passed` 状态及 `checks` 评分明细。结果文件会保留在该临时目录中，若需长期留存可在检查后复制到归档位置。此受控本地协议服务只验证正式 CLI 的评测调用及结果读写流程，不代表真实模型质量；若 `uv` 无法下载依赖，应先恢复 PyPI 网络或配置可用镜像，再重跑相同命令。
+
+低分案例导出的浏览器冒烟验证使用仓库中的合成案例和已保存评测快照，启动本地 Web 应用并检查阈值筛选、版本选择和 JSONL 下载；它不调用模型服务，不需要 API 密钥。项目依赖由 `uv` 安装，Playwright 作为临时运行依赖提供。首次运行先安装 Chromium，再运行脚本：
+
+```sh
+UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" PLAYWRIGHT_BROWSERS_PATH=.prompt-arena/playwright-browsers uv run --with playwright python -m playwright install chromium --only-shell
+UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" PLAYWRIGHT_BROWSERS_PATH=.prompt-arena/playwright-browsers uv run --with playwright python scripts/smoke_arena_low_score_dataset.py
+```
+
+脚本以阈值 50 验证 `low-score` 和边界案例 `boundary-50` 均匹配；阈值 49.9 时只匹配 `low-score`。高分案例、未评分案例和执行错误案例均不导出；下载文件应与原始案例快照一致，并保留 `checks`、`tags` 等字段。
 
 A/B 审阅的浏览器冒烟验证会启动真实 Web 应用，通过配置的 OpenAI 兼容服务运行同一数据集的两个提示词版本，再逐条选择 A、B 和持平，检查统计即时更新、改判以及重新打开实验后的记录。先设置 `OPENAI_API_KEY`，按需设置 `OPENAI_BASE_URL` 和 `OPENAI_MODEL`，并安装 Chromium：
 

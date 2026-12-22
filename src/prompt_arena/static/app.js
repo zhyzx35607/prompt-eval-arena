@@ -1363,54 +1363,82 @@ function failedCaseExportIds(result = state.result, selectedVariant = $('#failed
 }
 
 function lowScoreThreshold(value = $('#low-score-threshold').value) {
-  if (String(value).trim() === '') return null;
+  if (typeof value !== 'string' && typeof value !== 'number') return null;
+  if (typeof value === 'string' && value.trim() === '') return null;
   const threshold = Number(value);
   return Number.isFinite(threshold) && threshold >= 0 && threshold <= 100 ? threshold : null;
 }
 
-function lowScoreCaseMatches(result = state.result, selectedVariant = $('#failed-case-export-variant').value, threshold = lowScoreThreshold()) {
-  if (!result || threshold === null) return [];
-  const variants = (result.variants || []).filter((variant) => !selectedVariant || variant.name === selectedVariant);
+function lowScoreCaseSnapshot(row) {
+  if (!row || typeof row !== 'object' || typeof row.case_id !== 'string' || !row.case_id.trim()) return null;
+  const snapshot = row.case;
+  if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot) || snapshot.id !== row.case_id) return null;
+  return { caseId: row.case_id, snapshot };
+}
+
+function lowScoreSnapshotsEqual(left, right) {
+  if (left === right) return true;
+  if (left === null || right === null || typeof left !== typeof right) return false;
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return Array.isArray(left) && Array.isArray(right)
+      && left.length === right.length
+      && left.every((value, index) => lowScoreSnapshotsEqual(value, right[index]));
+  }
+  if (typeof left !== 'object') return false;
+  const leftKeys = Object.keys(left);
+  const rightKeys = Object.keys(right);
+  return leftKeys.length === rightKeys.length
+    && leftKeys.every((key) => Object.prototype.hasOwnProperty.call(right, key)
+      && lowScoreSnapshotsEqual(left[key], right[key]));
+}
+
+function collectLowScoreCaseMatches(result = state.result, selectedVariant = $('#failed-case-export-variant').value, threshold = lowScoreThreshold()) {
+  if (!result || threshold === null) return { matches: [], invalidCount: 0 };
+  const variants = Array.isArray(result.variants) ? result.variants : [];
   const matchesById = new Map();
+  let invalidCount = 0;
   for (const variant of variants) {
-    for (const row of variant.rows || []) {
-      const caseId = row?.case?.id ?? row?.case_id;
-      if (typeof caseId !== 'string' || !caseId.trim() || row.error) continue;
+    if (!variant || typeof variant !== 'object' || (selectedVariant && variant.name !== selectedVariant)) continue;
+    const rows = Array.isArray(variant.rows) ? variant.rows : [];
+    for (const row of rows) {
+      if (!row || typeof row !== 'object' || row.error) continue;
       const score = rowScorePercentage(row);
-      const caseRecord = row.case;
-      if (score === null || score > threshold || !caseRecord || typeof caseRecord !== 'object' || Array.isArray(caseRecord) || caseRecord.id !== caseId) continue;
-      let match = matchesById.get(caseId);
-      if (!match) {
-        match = { caseRecord, scoresByVariant: new Map() };
-        matchesById.set(caseId, match);
+      if (score === null || score > threshold) continue;
+      const snapshotInfo = lowScoreCaseSnapshot(row);
+      if (!snapshotInfo) {
+        invalidCount += 1;
+        continue;
       }
-      const previousScore = match.scoresByVariant.get(variant.name);
-      if (previousScore === undefined || score < previousScore) match.scoresByVariant.set(variant.name, score);
+      const { caseId, snapshot } = snapshotInfo;
+      const match = matchesById.get(caseId);
+      if (match && !lowScoreSnapshotsEqual(match.caseRecord, snapshot)) {
+        matchesById.delete(caseId);
+        invalidCount += 1;
+        continue;
+      }
+      if (!match) matchesById.set(caseId, { caseRecord: snapshot, scoresByVariant: new Map() });
+      const currentMatch = matchesById.get(caseId);
+      const previousScore = currentMatch.scoresByVariant.get(variant.name);
+      if (previousScore === undefined || score < previousScore) currentMatch.scoresByVariant.set(variant.name, score);
     }
   }
-  return [...matchesById].map(([caseId, match]) => ({ caseId, caseRecord: match.caseRecord, scores: [...match.scoresByVariant] }));
+  if (invalidCount) return { matches: [], invalidCount };
+  return {
+    matches: [...matchesById].map(([caseId, match]) => ({
+      caseId,
+      caseRecord: match.caseRecord,
+      scores: [...match.scoresByVariant],
+    })),
+    invalidCount: 0,
+  };
+}
+
+function lowScoreCaseMatches(result = state.result, selectedVariant = $('#failed-case-export-variant').value, threshold = lowScoreThreshold()) {
+  return collectLowScoreCaseMatches(result, selectedVariant, threshold).matches;
 }
 
 function lowScoreCaseRecords(result = state.result, selectedVariant = $('#failed-case-export-variant').value, threshold = lowScoreThreshold()) {
-  if (!result || threshold === null) return [];
-  const variants = (result.variants || []).filter((variant) => !selectedVariant || variant.name === selectedVariant);
-  const recordsById = new Map();
-  for (const variant of variants) {
-    for (const row of variant.rows || []) {
-      const caseId = row?.case?.id ?? row?.case_id;
-      if (typeof caseId !== 'string' || !caseId.trim()) continue;
-      if (row.error) continue;
-      const score = rowScorePercentage(row);
-      if (score === null || score > threshold) continue;
-      const snapshot = row.case;
-      if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot) || snapshot.id !== caseId) continue;
-      const previous = recordsById.get(caseId);
-      if (!previous || (!previous.fromSnapshot && snapshot === row.case)) {
-        recordsById.set(caseId, { caseRecord: snapshot, fromSnapshot: snapshot === row.case });
-      }
-    }
-  }
-  return [...recordsById.values()].map(({ caseRecord }) => caseRecord);
+  return collectLowScoreCaseMatches(result, selectedVariant, threshold).matches.map(({ caseRecord }) => caseRecord);
 }
 
 function updateLowScoreExport(result = state.result, selectedVariant = $('#failed-case-export-variant').value) {
@@ -1428,17 +1456,20 @@ function updateLowScoreExport(result = state.result, selectedVariant = $('#faile
     status.textContent = '请输入 0–100 之间的有效阈值。';
     return;
   }
-  const records = lowScoreCaseRecords(result, selectedVariant, threshold);
-  const matches = lowScoreCaseMatches(result, selectedVariant, threshold);
+  const collected = collectLowScoreCaseMatches(result, selectedVariant, threshold);
+  const records = collected.matches.map(({ caseRecord }) => caseRecord);
+  const matches = collected.matches;
   count.textContent = String(records.length);
-  button.disabled = records.length === 0;
-  empty.hidden = records.length > 0;
+  button.disabled = records.length === 0 || collected.invalidCount > 0;
+  empty.hidden = records.length > 0 || collected.invalidCount > 0;
   list.innerHTML = matches.map(({ caseId, caseRecord, scores }) => {
     const scoreLabels = scores.map(([variantName, score]) => `${escapeHTML(variantName)}：${Number(score.toFixed(1))}%`).join(' · ');
     const preview = casePreview(caseRecord);
     return `<li class="low-score-case-item"><div class="low-score-case-heading"><strong title="${escapeHTML(caseLabel(caseRecord))}">${escapeHTML(caseLabel(caseRecord))}</strong><span>${scoreLabels}</span></div><small>${escapeHTML(caseId)}</small><p>${escapeHTML(preview)}</p></li>`;
   }).join('');
-  status.textContent = '';
+  status.textContent = collected.invalidCount
+    ? '评测中存在格式无效或快照不一致的低分案例，无法导出。'
+    : '';
 }
 
 function updateFailedCaseExport(result = state.result) {

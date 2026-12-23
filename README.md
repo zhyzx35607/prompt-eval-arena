@@ -585,21 +585,19 @@ python scripts/smoke_scenario_scorecard.py
 
 ### 使用 CLI 比较两份已保存评测
 
-无需启动网页，也可以通过正式 `evaluation compare` 命令比较两份已有评测。仓库提供了可直接运行的脱敏样例；该命令只读取 `examples/run_comparison/` 中的两份记录，不调用模型，也不改写原始评测：
+无需启动网页，也可以通过 `evaluation compare-runs` 按 `case_id` 逐样本比较两份已保存评测。仓库提供了离线合成样例；命令只读取 `examples/run_comparison/` 中的两份记录，不调用模型，也不改写原始评测：
 
 ```sh
-uv run prompt-arena evaluation compare \
+uv run prompt-arena evaluation compare-runs \
   --config examples/run_comparison/prompt-arena.yaml \
   --baseline-id 10000000-0000-4000-8000-000000000001 --baseline-variant Baseline \
   --candidate-id 10000000-0000-4000-8000-000000000002 --candidate-variant Candidate \
   --format json
 ```
 
-结果包含整次运行分数及其变化、共同样本平均分变化、逐题分数差和状态，并区分改进、退步、持平、新增及移除样本。此样例共 6 题：改进 1 题、退步 1 题、持平 2 题、新增 1 题、移除 1 题；`persistent-failure` 是两次运行都未通过的共同失败项。可运行端到端烟测核对以上摘要、逐题配对与评分变化，并通过哈希确认配置和原评测文件保持不变：
+结果包含逐样本评分变化、通过状态变化和汇总，并区分改进、退步、持平、不可比较、新增及移除样本。样例有 8 个共同 `case_id`，另各有 1 个仅基线 / 仅候选样本；覆盖改进、退步、持平、持续失败、执行错误后恢复、输入变化、缺少评分依据及评分依据不一致。两份记录使用相同的全局评分配置；缺失或不同的评分依据仅通过对应样本的 `case.checks` 演示。输入变化会单独标记，不会仅因此排除评分比较。以上均为离线合成数据，仅演示比较行为，不代表真实模型质量。
 
-```sh
-python scripts/smoke_arena_run_comparison.py
-```
+`compare-runs` 将一份基线与一份候选评测按样本配对；`evaluation tag-summary` 则按标签汇总单次已保存评测（也可选择基线计算变化），用途不同。
 
 ### 并排比较两次实验并导出离线报告
 

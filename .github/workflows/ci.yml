@@ -40,6 +40,8 @@ jobs:
         run: uv run python scripts/smoke_sample_regression_compare.py
       - name: 评测请求本地预览冒烟验证
         run: uv run python scripts/smoke_rendered_request_preview.py
+      - name: 已保存业务场景评分卡脱敏样例 API 冒烟验证
+        run: uv run python scripts/smoke_scenario_scorecard_saved.py
       - run: uv run --with pytest pytest -q
       - run: uv build
 

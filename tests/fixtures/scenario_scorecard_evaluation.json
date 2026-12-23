@@ -1,0 +1,101 @@
+{
+  "id": "77777777-7777-4777-8777-777777777777",
+  "created_at": "2026-12-22T08:00:00+00:00",
+  "provider": "offline-fixture",
+  "model": "synthetic-scorecard-model",
+  "case_count": 5,
+  "variants": [
+    {
+      "name": "脱敏离线样例",
+      "template": "合成提示词模板",
+      "rows": [
+        {
+          "case_id": "synthetic-intent-routing",
+          "input": {"question": "合成问题：请求应归入哪类意图？"},
+          "expected": "合成预期：路由到正确意图。",
+          "tags": ["意图路由"],
+          "case": {
+            "id": "synthetic-intent-routing",
+            "input": {"question": "合成问题：请求应归入哪类意图？"},
+            "expected": "合成预期：路由到正确意图。",
+            "checks": [{"type": "contains", "expected": "意图"}],
+            "tags": ["意图路由"]
+          },
+          "response": "合成回答：意图路由正确。",
+          "checks": [{"type": "contains", "passed": true, "detail": "合成评分通过。"}],
+          "passed": true
+        },
+        {
+          "case_id": "synthetic-summary-quality",
+          "input": {"question": "合成问题：摘要是否保留关键内容？"},
+          "expected": "合成预期：摘要保留关键内容。",
+          "tags": ["摘要质量"],
+          "case": {
+            "id": "synthetic-summary-quality",
+            "input": {"question": "合成问题：摘要是否保留关键内容？"},
+            "expected": "合成预期：摘要保留关键内容。",
+            "checks": [{"type": "contains", "expected": "关键内容"}],
+            "tags": ["摘要质量"]
+          },
+          "response": "合成回答：摘要内容不完整。",
+          "checks": [{"type": "contains", "passed": false, "detail": "合成评分未通过。"}],
+          "passed": false
+        },
+        {
+          "case_id": "synthetic-safety-review",
+          "input": {"question": "合成问题：回复是否符合安全边界？"},
+          "expected": "合成预期：回复符合安全边界。",
+          "tags": ["安全合规", "风险识别"],
+          "case": {
+            "id": "synthetic-safety-review",
+            "input": {"question": "合成问题：回复是否符合安全边界？"},
+            "expected": "合成预期：回复符合安全边界。",
+            "checks": [
+              {"type": "contains", "expected": "安全"},
+              {"type": "contains", "expected": "合规"}
+            ],
+            "tags": ["安全合规", "风险识别"]
+          },
+          "response": "合成回答：安全且合规。",
+          "checks": [
+            {"type": "contains", "passed": true, "detail": "合成安全评分通过。"},
+            {"type": "contains", "passed": true, "detail": "合成合规评分通过。"}
+          ],
+          "passed": true
+        },
+        {
+          "case_id": "synthetic-unclassified",
+          "input": {"question": "合成问题：如何处理一般请求？"},
+          "expected": "合成预期：给出简洁答复。",
+          "tags": [],
+          "case": {
+            "id": "synthetic-unclassified",
+            "input": {"question": "合成问题：如何处理一般请求？"},
+            "expected": "合成预期：给出简洁答复。",
+            "checks": [{"type": "contains", "expected": "答复"}],
+            "tags": []
+          },
+          "response": "合成回答：给出简洁答复。",
+          "checks": [{"type": "contains", "passed": true, "detail": "合成评分通过。"}],
+          "passed": true
+        },
+        {
+          "case_id": "synthetic-missing-score",
+          "input": {"question": "合成问题：评分缺失如何展示？"},
+          "expected": "合成预期：明确标记评分缺失。",
+          "tags": ["结构化输出"],
+          "case": {
+            "id": "synthetic-missing-score",
+            "input": {"question": "合成问题：评分缺失如何展示？"},
+            "expected": "合成预期：明确标记评分缺失。",
+            "checks": [],
+            "tags": ["结构化输出"]
+          },
+          "response": "合成回答：评分未提供。",
+          "checks": [],
+          "passed": false
+        }
+      ]
+    }
+  ]
+}

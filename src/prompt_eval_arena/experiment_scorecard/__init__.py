@@ -109,6 +109,7 @@ def build_scorecard(
             "response": row.get("response", ""),
             "score": round(score_rate * 100, 1),
             "score_rate": round(score_rate, 4),
+            "has_valid_score": bool(effective_checks) and not error,
             "passed": passed,
             "reviewed_check_count": reviewed_check_count,
             "failed_checks": failed_checks,
@@ -144,19 +145,28 @@ def build_scorecard(
 
 def _summarize(samples: list[dict[str, Any]]) -> dict[str, Any]:
     sample_count = len(samples)
+    valid_score_count = sum(sample.get("has_valid_score") is True for sample in samples)
+    missing_score_count = sample_count - valid_score_count
     passed_samples = sum(sample["passed"] for sample in samples)
     execution_error_samples = sum(bool(sample.get("error")) for sample in samples)
     judging_failure_samples = sum(
         not sample["passed"] and not sample.get("error") for sample in samples
     )
     reviewed_samples = sum(sample["reviewed_check_count"] > 0 for sample in samples)
-    score_rate = sum(sample["score_rate"] for sample in samples) / sample_count if sample_count else 0.0
+    score_rate = (
+        sum(sample["score_rate"] for sample in samples if sample.get("has_valid_score") is True)
+        / valid_score_count
+        if valid_score_count else None
+    )
     pass_rate = passed_samples / sample_count if sample_count else 0.0
     return {
-        "score": round(score_rate * 100, 1),
-        "score_rate": round(score_rate, 4),
+        "score": round(score_rate * 100, 1) if score_rate is not None else None,
+        "score_rate": round(score_rate, 4) if score_rate is not None else None,
         "pass_rate": round(pass_rate, 4),
         "sample_count": sample_count,
+        "question_count": sample_count,
+        "valid_score_count": valid_score_count,
+        "missing_score_count": missing_score_count,
         "passed_samples": passed_samples,
         "failed_samples": sample_count - passed_samples,
         "judging_failure_samples": judging_failure_samples,
@@ -286,7 +296,8 @@ def _group_summary(samples: list[dict[str, Any]]) -> dict[str, Any]:
         **{
             key: summary[key]
             for key in (
-                "score", "pass_rate", "sample_count", "passed_samples", "failed_samples",
+                "score", "pass_rate", "sample_count", "question_count", "valid_score_count",
+                "missing_score_count", "passed_samples", "failed_samples",
                 "judging_failure_samples", "execution_error_samples",
             )
         },
@@ -340,14 +351,14 @@ def export_model_tag_aggregation_csv(aggregation: dict[str, Any]) -> str:
             "提示词版本": group.get("variant_name", ""),
             "业务场景": group.get("tag", ""),
             "当前样本数": number(current.get("sample_count")),
-            "当前评分": number(current.get("score")),
+            "当前评分": current.get("score") if current.get("score") is not None else "",
             "当前通过率": f"{number(current.get('pass_rate')) * 100:.1f}%",
             "当前通过样本数": number(current.get("passed_samples")),
             "当前失败样本数": number(current.get("failed_samples")),
             "当前判分失败样本数": number(current.get("judging_failure_samples")),
             "当前执行错误样本数": number(current.get("execution_error_samples")),
             "基线样本数": number(baseline.get("sample_count")),
-            "基线评分": number(baseline.get("score")),
+            "基线评分": baseline.get("score") if baseline.get("score") is not None else "",
             "基线通过率": f"{number(baseline.get('pass_rate')) * 100:.1f}%",
             "基线通过样本数": number(baseline.get("passed_samples")),
             "基线失败样本数": number(baseline.get("failed_samples")),
@@ -367,7 +378,10 @@ def _scorecard_changes(current: dict[str, Any], baseline: dict[str, Any]) -> dic
     if current["sample_count"] == 0 or baseline["sample_count"] == 0:
         return {"score_delta": None, "pass_rate_delta": None, "failed_samples_delta": None}
     return {
-        "score_delta": round(current["score"] - baseline["score"], 1),
+        "score_delta": (
+            round(current["score"] - baseline["score"], 1)
+            if current["score"] is not None and baseline["score"] is not None else None
+        ),
         "pass_rate_delta": round(current["pass_rate"] - baseline["pass_rate"], 4),
         "failed_samples_delta": current["failed_samples"] - baseline["failed_samples"],
     }

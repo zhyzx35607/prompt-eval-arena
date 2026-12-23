@@ -200,6 +200,9 @@ def test_tagged_summary_grouped_csv_export_preserves_chinese_tags_and_evaluation
                 == ("model-a", "提示词甲", "推理")
             )
             assert reasoning["current"]["sample_count"] == 2
+            assert reasoning["current"]["question_count"] == 2
+            assert reasoning["current"]["valid_score_count"] == 1
+            assert reasoning["current"]["missing_score_count"] == 1
             assert reasoning["current"]["failed_samples"] == 2
             assert reasoning["current"]["judging_failure_samples"] == 1
             assert reasoning["current"]["execution_error_samples"] == 1

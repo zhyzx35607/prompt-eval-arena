@@ -195,6 +195,8 @@ def test_scorecard_distinguishes_judging_failures_from_execution_errors_without_
                 {"case_id": "passed", "tags": ["中文表达"], "checks": [{"passed": True}]},
                 {"case_id": "judge-failed", "tags": ["中文表达"], "checks": [{"passed": False}]},
                 {"case_id": "execution-error", "tags": ["中文表达"], "error": "请求超时"},
+                {"case_id": "missing-checks", "tags": ["中文表达"], "checks": [], "passed": True},
+                {"case_id": "invalid-checks", "tags": ["中文表达"], "checks": [{"passed": "false"}]},
             ],
         }],
     }
@@ -203,19 +205,63 @@ def test_scorecard_distinguishes_judging_failures_from_execution_errors_without_
     overall = scorecard["overall"]
     dimension = scorecard["dimensions"][0]
 
-    assert overall["sample_count"] == 3
-    assert overall["score"] == 33.3
-    assert overall["passed_samples"] == 1
-    assert overall["failed_samples"] == 2
-    assert overall["judging_failure_samples"] == 1
+    assert overall["sample_count"] == 5
+    assert overall["question_count"] == 5
+    assert overall["valid_score_count"] == 2
+    assert overall["missing_score_count"] == 3
+    assert overall["score"] == 50
+    assert overall["passed_samples"] == 2
+    assert overall["failed_samples"] == 3
+    assert overall["judging_failure_samples"] == 2
     assert overall["execution_error_samples"] == 1
-    assert dimension["sample_count"] == 3
-    assert dimension["judging_failure_samples"] == 1
+    assert dimension["sample_count"] == 5
+    assert dimension["question_count"] == 5
+    assert dimension["valid_score_count"] == 2
+    assert dimension["missing_score_count"] == 3
+    assert dimension["score"] == 50
+    assert dimension["judging_failure_samples"] == 2
     assert dimension["execution_error_samples"] == 1
+
+    fallback_sample = next(row for row in scorecard["samples"] if row["case_id"] == "missing-checks")
+    assert fallback_sample["passed"] is True
+    assert fallback_sample["has_valid_score"] is False
 
     aggregation = build_model_tag_aggregation(evaluation)
     summary = aggregation["groups"][0]["current"]
-    assert summary["sample_count"] == 3
-    assert summary["failed_samples"] == 2
-    assert summary["judging_failure_samples"] == 1
+    assert summary["sample_count"] == 5
+    assert summary["question_count"] == 5
+    assert summary["valid_score_count"] == 2
+    assert summary["missing_score_count"] == 3
+    assert summary["score"] == 50
+    assert summary["failed_samples"] == 3
+    assert summary["judging_failure_samples"] == 2
     assert summary["execution_error_samples"] == 1
+
+
+def test_scorecard_leaves_score_unavailable_when_no_sample_has_valid_checks():
+    evaluation = {
+        "id": "no-valid-scores",
+        "variants": [{
+            "name": "提示词甲",
+            "model": "model-a",
+            "rows": [
+                {"case_id": "missing-checks", "tags": ["写作"], "checks": []},
+                {"case_id": "execution-error", "tags": ["写作"], "error": "请求超时"},
+            ],
+        }],
+    }
+
+    scorecard = build_scorecard(evaluation)
+    dimension = scorecard["dimensions"][0]
+
+    assert scorecard["overall"]["valid_score_count"] == 0
+    assert scorecard["overall"]["missing_score_count"] == 2
+    assert scorecard["overall"]["score"] is None
+    assert scorecard["overall"]["score_rate"] is None
+    assert dimension["score"] is None
+    assert all(not sample["has_valid_score"] for sample in scorecard["samples"])
+
+    aggregation = build_model_tag_aggregation(evaluation)
+    current = aggregation["groups"][0]["current"]
+    assert current["score"] is None
+    assert current["valid_score_count"] == 0

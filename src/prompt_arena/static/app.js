@@ -556,10 +556,11 @@ function renderScorecard(data) {
   const percent = (value) => `${(Number(value || 0) * 100).toFixed(1)}%`;
   const dimensionCards = dimensions.map((dimension) => `
     <button class="scorecard-dimension" type="button" data-scorecard-dimension="${escapeHTML(dimension.name)}" aria-pressed="${dimension.name === state.scorecardDimension}">
-      <span class="scorecard-dimension-head"><strong>${escapeHTML(dimension.name)}</strong><span>${dimension.sample_count} 个样本</span></span>
-      <span class="scorecard-meter" role="img" aria-label="得分 ${dimension.score} 分，共 100 分"><span style="width:${Math.max(0, Math.min(100, Number(dimension.score) || 0))}%"></span></span>
-      <span class="scorecard-dimension-meta"><strong>${dimension.score} 分</strong><span>通过 ${percent(dimension.pass_rate)} · ${dimension.passed_samples} 通过 · ${dimension.failed_samples} 失败</span></span>
-      <span class="scorecard-dimension-meta"><span>${dimension.reviewed_samples} 个样本含人工结论</span><span>查看样本 ›</span></span>
+      <span class="scorecard-dimension-head"><strong>${escapeHTML(dimension.name)}</strong><span>${dimension.question_count ?? dimension.sample_count} 道题</span></span>
+      <span class="scorecard-meter" role="img" aria-label="${dimension.score == null ? '暂无有效评分' : `得分 ${dimension.score} 分，共 100 分`}"><span style="width:${Math.max(0, Math.min(100, Number(dimension.score) || 0))}%"></span></span>
+      <span class="scorecard-dimension-meta"><strong>${dimension.score == null ? '暂无有效评分' : `${dimension.score} 分`}</strong><span>通过 ${percent(dimension.pass_rate)} · ${dimension.passed_samples} 通过 · ${dimension.failed_samples} 失败</span></span>
+      <span class="scorecard-dimension-meta"><span>有效评分 ${dimension.valid_score_count ?? 0} · 缺少评分 ${dimension.missing_score_count ?? 0}</span><span>查看样本 ›</span></span>
+      <span class="scorecard-dimension-meta"><span>${dimension.reviewed_samples} 个样本含人工结论</span></span>
     </button>`).join('');
   const dimensionSamples = selectedDimension
     ? samples.filter((sample) => (sample.tags || []).includes(selectedDimension.name))
@@ -568,15 +569,16 @@ function renderScorecard(data) {
   const representativeIds = new Set(representative.map((sample) => sample.case_id));
   host.innerHTML = `
     <div class="scorecard-overview">
-      <div class="scorecard-total"><span>综合得分</span><strong>${overall.score ?? 0}<small> / 100</small></strong><span>${percent(overall.pass_rate)} 通过率</span></div>
+      <div class="scorecard-total"><span>综合得分</span><strong>${overall.score == null ? '暂无有效评分' : `${overall.score}<small> / 100</small>`}</strong><span>${percent(overall.pass_rate)} 通过率</span></div>
       <div class="scorecard-stat"><strong>${overall.sample_count ?? 0}</strong><span>评测样本</span></div>
+      <div class="scorecard-stat"><strong>${overall.valid_score_count ?? 0} / ${overall.missing_score_count ?? 0}</strong><span>有效评分 / 缺少评分</span></div>
       <div class="scorecard-stat"><strong>${overall.passed_samples ?? 0} / ${overall.failed_samples ?? 0}</strong><span>通过 / 未通过</span></div>
       <div class="scorecard-stat"><strong>${overall.reviewed_samples ?? 0}</strong><span>已人工复核样本</span></div>
     </div>
-    ${dimensions.length ? `<div class="scorecard-dimensions" aria-label="能力维度">${dimensionCards}</div>` : '<p class="scorecard-empty">样本尚无标签，无法汇总能力维度。</p>'}
-    ${selectedDimension ? `<section class="scorecard-sample-section" aria-label="${escapeHTML(selectedDimension.name)}维度样本">
-      <div class="scorecard-sample-heading"><div><h4>${escapeHTML(selectedDimension.name)} · ${selectedDimension.sample_count} 个样本</h4><p>${representative.length ? `代表性失败项 ${representative.length} 个` : '当前维度没有失败样本'}</p></div><a href="${escapeHTML(scorecardReturnLink(data.evaluation_id, data.variant_name, representative[0]?.case_id || dimensionSamples[0]?.case_id || '', selectedDimension.name))}" class="text-button">打开当前维度与样本</a></div>
-      ${dimensionSamples.length ? `<div class="scorecard-samples">${renderScorecardSamples(dimensionSamples, representativeIds, data, selectedDimension.name)}</div>` : '<p class="scorecard-empty">此维度没有关联样本。</p>'}
+    ${dimensions.length ? `<div class="scorecard-dimensions" aria-label="评测场景">${dimensionCards}</div>` : '<p class="scorecard-empty">当前版本没有可查看的评测题目。</p>'}
+    ${selectedDimension ? `<section class="scorecard-sample-section" aria-label="${escapeHTML(selectedDimension.name)}场景题目">
+      <div class="scorecard-sample-heading"><div><h4>${escapeHTML(selectedDimension.name)} · ${selectedDimension.question_count ?? selectedDimension.sample_count} 道题</h4><p>${representative.length ? `代表性失败题 ${representative.length} 道` : '当前场景没有失败题'}</p></div><a href="${escapeHTML(scorecardReturnLink(data.evaluation_id, data.variant_name, representative[0]?.case_id || dimensionSamples[0]?.case_id || '', selectedDimension.name))}" class="text-button">打开当前场景与题目</a></div>
+      ${dimensionSamples.length ? `<div class="scorecard-samples">${renderScorecardSamples(dimensionSamples, representativeIds, data, selectedDimension.name)}</div>` : '<p class="scorecard-empty">此场景没有关联题目。</p>'}
     </section>` : ''}`;
   host.querySelectorAll('[data-scorecard-dimension]').forEach((button) => button.addEventListener('click', () => {
     state.scorecardDimension = button.dataset.scorecardDimension;
@@ -595,8 +597,10 @@ function renderScorecardSamples(samples, representativeIds, data, dimension) {
       return criterion.description || criterion.name || criterion.prompt || criterion.type || `评分项 ${Number(check.check_index) + 1}`;
     });
     const reviewHref = scorecardCalibrationLink(data.evaluation_id, data.variant_name, sample.case_id, dimension);
+    const scoreLabel = sample.has_valid_score ? `${sample.score} 分` : '缺少有效评分';
+    const resultLabel = sample.error ? '运行失败' : sample.has_valid_score ? sample.passed ? '通过' : '未通过' : '未评分';
     return `<article class="scorecard-sample" data-passed="${sample.passed}">
-      <div class="scorecard-sample-copy"><strong>${escapeHTML(sample.case_id)}${representativeIds.has(sample.case_id) ? ' · 代表性失败' : ''}</strong><span>${sample.score} 分 · ${sample.passed ? '通过' : '未通过'}${sample.reviewed_check_count ? ` · 已人工复核 ${sample.reviewed_check_count} 项` : ''}</span>
+      <div class="scorecard-sample-copy"><strong>${escapeHTML(sample.case_id)}${representativeIds.has(sample.case_id) ? ' · 代表性失败' : ''}</strong><span>${scoreLabel} · ${resultLabel}${sample.reviewed_check_count ? ` · 已人工复核 ${sample.reviewed_check_count} 项` : ''}</span>
         ${sample.error_category ? `<a class="scorecard-category" href="${escapeHTML(failureWorkbenchLink(data.evaluation_id, sample.error_category))}">错误分组：${escapeHTML(sample.error_category)} ›</a>` : ''}
         ${failedChecks.length ? `<small>未通过：${failedChecks.map(escapeHTML).join('、')}</small>` : sample.error ? `<small>运行错误：${escapeHTML(sample.error)}</small>` : ''}
       </div>

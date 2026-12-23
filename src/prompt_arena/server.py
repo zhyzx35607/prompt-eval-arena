@@ -2130,11 +2130,13 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     if source_row is None:
                         self._json(404, {"error": "原评测中找不到这道样例"})
                         return
-                    if source_row.get("passed") is not False:
+                    if source_row.get("passed") is not False and not source_row.get("error"):
                         raise ValueError("只能重新评测未通过的样例")
                     case = source_row.get("case")
                     if not isinstance(case, dict) or case.get("id") != case_id:
                         raise ValueError("原评测未保存完整样例快照，无法安全重跑")
+                    if not isinstance(case.get("checks"), list) or not case["checks"]:
+                        raise ValueError("原评测未保存有效评分项，无法安全重跑")
                     if not isinstance(source.get("template"), str) or not source["template"].strip():
                         raise ValueError("原评测未保存提示词模板，无法安全重跑")
                     if case.get("case_type") == "multiturn":
@@ -2164,6 +2166,7 @@ def create_handler(config: dict[str, Any], runner: EvaluationRunner, conversatio
                     result = runner.run(
                         [{"name": source["name"], "template": prompt}],
                         case_snapshots=[case],
+                        dataset_id=evaluation.get("dataset_id"),
                         provider_settings=provider_settings,
                         rerun_source={
                             "evaluation_id": evaluation_id,

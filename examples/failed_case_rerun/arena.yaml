@@ -1,0 +1,10 @@
+cases: examples/failed_case_rerun/cases.jsonl
+templates_dir: examples/failed_case_rerun
+storage_dir: .prompt-arena/failed-case-rerun
+failure_workbench_dir: .prompt-arena/failed-case-rerun/failure-workbench
+
+provider:
+  type: openai-compatible
+  base_url: http://127.0.0.1:8000/v1
+  model: offline-rerun-failed-smoke
+  timeout: 5

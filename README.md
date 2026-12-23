@@ -26,7 +26,13 @@ Prompt Arena 是一款本地运行的提示词与模型评测工作台。它可�
 - 将验证过的提示词版本设为后续评测默认版本，或导出逐题对照报告。
 - 保存评测、盲评、对话评测与提示词改写结果，刷新或重新打开后继续查看。
 
+## 新功能简介
+
+现在可以从已保存的评测中按执行错误或低分样本定向重跑，不必重新调用全量案例。使用 `evaluation rerun-failed` 并通过 `--errors`、`--below-score SCORE` 选择样本，必要时用 `--prompt-file` 指定修订后的提示词。两个筛选条件同时提供时按 OR 合并；低分阈值采用严格小于比较；没有命中样本时不会调用模型。重跑结果会独立保存，并保留来源评测、提示词版本和样本编号，方便与原结果逐样例对照。
+
 ## 安装与快速开始
+
+### 安装
 
 运行环境需要 Python 3.10 或更高版本。项目使用 `uv` 管理依赖，若要运行本地模型示例，还需要安装并启动 Ollama。评测结果默认保存在本机，不会自动上传到外部服务。
 
@@ -45,6 +51,60 @@ uv run prompt-arena serve --config examples/ollama.yaml
 ```
 
 打开 <http://127.0.0.1:8000>。内置的六条发票案例和两个提取模板可以直接用于评测。点击运行后，排行榜按案例通过率和平均响应时间排列；在结果检查区可以逐条查看输入、回答和未通过的检查项。已保存的评测可以重新打开，并从结果页制作和下载离线分享报告。
+
+### 正式入口
+
+项目的主命令是 `prompt-arena`。在仓库根目录同步依赖后，可使用以下正式入口：
+
+```sh
+# 启动网页工作台
+uv run prompt-arena serve --config examples/ollama.yaml
+
+# 运行一轮常规评测
+uv run prompt-arena run --config examples/ollama.yaml \
+  --template "Extract Concise"
+
+# 按错误或低分样本定向重跑
+uv run prompt-arena evaluation rerun-failed \
+  --config examples/ollama.yaml \
+  --evaluation-id EVALUATION_UUID \
+  --variant "Extract Concise" \
+  --errors --below-score 0.8
+```
+
+其中 `EVALUATION_UUID` 替换为已保存评测的编号。`prompt-eval-arena` 仍可作为兼容入口使用；新的网页、常规评测和失败样本重跑流程建议统一使用 `prompt-arena`。
+
+### 一键运行
+
+安装依赖后，可用一条命令启动本地网页工作台：
+
+```sh
+uv sync && uv run prompt-arena serve --config examples/ollama.yaml
+```
+
+这条命令需要 Ollama 已安装并运行，且已提前执行 `ollama pull llama3.2`；启动后访问 `http://127.0.0.1:8000`。如果只想验证失败样本重跑流程、不连接外部模型，可运行仓库自带的本地烟测：
+
+```sh
+uv sync && uv run python scripts/smoke_arena_failed_case_rerun.py
+```
+
+### 最小样例
+
+先用内置发票案例完成一轮评测，再将输出的评测编号用于定向重跑。下面的命令会选择执行错误或得分低于 `0.8` 的样本，并使用 `fixed-prompt.txt` 中的新提示词：
+
+```sh
+uv run prompt-arena run --config examples/ollama.yaml \
+  --template "Extract Concise"
+
+uv run prompt-arena evaluation rerun-failed \
+  --config examples/ollama.yaml \
+  --evaluation-id EVALUATION_UUID \
+  --variant "Extract Concise" \
+  --prompt-file fixed-prompt.txt \
+  --errors --below-score 0.8
+```
+
+`fixed-prompt.txt` 使用 UTF-8 编码，内容格式与普通提示词模板相同。重跑只会执行命中的案例，并生成新的独立评测；原评测不会被覆盖。完整的参数说明、仓库脱敏样例和无命中行为验证见[按错误或低分重跑已保存评测样本](#按错误或低分重跑已保存评测样本)。
 
 ## 本地预览提示词请求
 
@@ -391,7 +451,7 @@ uv run prompt-arena evaluation compare \
 
 ```sh
 uv sync
-uv run python scripts/smoke_retry_failed_samples.py
+uv run python scripts/smoke_arena_failed_case_rerun.py
 ```
 
 浏览器下载与重跑另有端到端烟测：它会下载判分失败、执行错误及合并后的 JSONL，经真实 `run --cases-file` 入口复测，并检查无失败案例时不会产生下载，同时覆盖 CLI 和工作台 API 的重跑路径。不需要外部模型服务，但需要项目依赖、Playwright Python 包及与其版本匹配的 Chromium。在仓库根目录将它们安装到同一个 Python 环境并激活后，即可直接运行脚本：

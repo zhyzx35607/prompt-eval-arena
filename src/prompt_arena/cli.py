@@ -1372,7 +1372,9 @@ def build_parser() -> argparse.ArgumentParser:
     evaluation_compare_parser.add_argument("--output", type=Path, help="可选的输出文件路径；默认输出到终端")
 
     evaluation_compare_samples_parser = evaluation_commands.add_parser(
-        "compare-samples", help="逐样本对比两次已保存评测的评分，不重新运行模型",
+        "compare-samples",
+        aliases=("compare-runs",),
+        help="逐样本对比两次已保存评测的评分，不重新运行模型",
     )
     evaluation_compare_samples_parser.add_argument(
         "--config", type=Path, default=Path("prompt-arena.yaml"), help="配置文件路径",
@@ -1514,7 +1516,7 @@ def main() -> None:
             _evaluation_export_failed_cases(args)
         elif args.command == "evaluation" and args.evaluation_command == "compare":
             _evaluation_compare(args)
-        elif args.command == "evaluation" and args.evaluation_command == "compare-samples":
+        elif args.command == "evaluation" and args.evaluation_command in {"compare-samples", "compare-runs"}:
             _evaluation_compare_samples(args)
         elif args.command == "evaluation" and args.evaluation_command == "rerun-failed":
             _evaluation_rerun_failed(args)

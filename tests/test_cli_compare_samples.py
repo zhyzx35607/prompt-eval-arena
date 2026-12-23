@@ -81,6 +81,18 @@ def _invoke_compare_samples(monkeypatch, config, *options):
     cli.main()
 
 
+def _invoke_compare_runs(monkeypatch, config, *options):
+    monkeypatch.chdir(config.parent)
+    monkeypatch.setattr(sys, "argv", [
+        "prompt-arena", "evaluation", "compare-runs",
+        "--config", str(config),
+        "--baseline-id", BASELINE_ID,
+        "--candidate-id", CANDIDATE_ID,
+        *options,
+    ])
+    cli.main()
+
+
 def test_compare_samples_json_includes_statuses_errors_responses_and_diffs(
     tmp_path, monkeypatch, capsys,
 ):
@@ -145,6 +157,64 @@ def test_compare_samples_regressions_only_filters_json_samples_and_alias(
     assert [sample["case_id"] for sample in comparison["samples"]] == ["regression"]
     assert comparison["samples"][0]["status"] == "退化"
     assert comparison["summary"]["total_cases"] == 5
+
+
+def test_compare_runs_alias_outputs_all_questions_answers_scores_and_counts(
+    tmp_path, monkeypatch, capsys,
+):
+    config = _write_saved_evaluations(tmp_path)
+
+    _invoke_compare_runs(monkeypatch, config)
+
+    comparison = json.loads(capsys.readouterr().out)
+    assert comparison["filter"] == "all"
+    assert comparison["filtered_cases"] == 5
+    assert comparison["total_cases"] == 5
+    assert comparison["summary"]["regressed_cases"] == 1
+    regression = next(sample for sample in comparison["samples"] if sample["case_id"] == "regression")
+    assert regression["baseline"]["input"] == "question regression"
+    assert regression["baseline"]["response"] == "old strong"
+    assert regression["baseline"]["score"] == 100
+    assert regression["candidate"]["response"] == "new weak"
+    assert regression["candidate"]["score"] == 50
+    assert regression["score_delta"] == -50
+
+
+def test_compare_runs_alias_filters_regressions_only(tmp_path, monkeypatch, capsys):
+    config = _write_saved_evaluations(tmp_path)
+
+    _invoke_compare_runs(monkeypatch, config, "--filter", "regressions-only")
+
+    comparison = json.loads(capsys.readouterr().out)
+    assert comparison["filter"] == "regressions-only"
+    assert comparison["total_cases"] == 5
+    assert comparison["filtered_cases"] == 1
+    assert [sample["case_id"] for sample in comparison["samples"]] == ["regression"]
+    assert comparison["summary"]["regressed_cases"] == 1
+
+
+def test_compare_runs_alias_help_is_in_chinese(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["prompt-arena", "evaluation", "--help"])
+
+    with pytest.raises(SystemExit) as error:
+        cli.main()
+
+    assert error.value.code == 0
+    evaluation_help = "".join(capsys.readouterr().out.split())
+    assert "compare-samples(compare-runs)" in evaluation_help
+    assert "逐样本对比两次已保存评测的评分，不重新运行模型" in evaluation_help
+
+    monkeypatch.setattr(sys, "argv", [
+        "prompt-arena", "evaluation", "compare-runs", "--help",
+    ])
+
+    with pytest.raises(SystemExit) as error:
+        cli.main()
+
+    assert error.value.code == 0
+    help_text = "".join(capsys.readouterr().out.split())
+    assert "仅含可比较且评分下降的退步样本" in help_text
+    assert "--filter{all,regressions-only}" in help_text
 
 
 def test_compare_samples_reports_malformed_saved_json(tmp_path, monkeypatch, capsys):

@@ -109,7 +109,12 @@ def _expand(value: Any) -> Any:
 
 def load_config(config_path: Path) -> tuple[dict[str, Any], Path]:
     import yaml
-    raw = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+    try:
+        raw = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+    except yaml.YAMLError as error:
+        raise ValueError(f"配置文件解析失败：{config_path}；请检查 YAML 格式") from error
+    if not isinstance(raw, dict):
+        raise ValueError(f"配置文件必须是 YAML 键值映射：{config_path}")
     config = _expand(raw)
     root = Path.cwd()
 

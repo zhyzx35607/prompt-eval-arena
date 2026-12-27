@@ -7,15 +7,18 @@ import io
 import json
 import math
 import re
+import shlex
 import sys
 import uuid
 from datetime import datetime, timezone
 from itertools import product
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from .conversation import ConversationRunner, load_scenario
 from .dataset import add_case, add_cases, clone_result_case, write_cases
 from .json_utils import json_values_equal
+from .providers import Provider
 from .regression_suites import RegressionSuiteStore
 from . import score_gate
 from prompt_eval_arena.dataset_import import failures_csv, failures_jsonl, map_csv, map_jsonl
@@ -754,27 +757,9 @@ def _evaluation_compare_samples(args: argparse.Namespace) -> None:
         print(f"报告路径：{output_path}")
 
 
-def _evaluation_rerun_failed(args: argparse.Namespace) -> None:
-    if not args.errors and args.below_score is None:
-        raise ValueError("请至少指定 --errors 或 --below-score 筛选条件")
-    if args.below_score is not None:
-        score_gate._validate_threshold(args.below_score, "最低得分")
-
-    config, _ = load_config(args.config)
-    source_id = str(uuid.UUID(args.evaluation_id))
-    evaluation = _saved_evaluation(config, source_id, "源")
-    variants = evaluation.get("variants")
-    if not isinstance(variants, list):
-        raise ValueError("源评测缺少有效的提示词版本")
-    variant = next(
-        (item for item in variants if isinstance(item, dict) and item.get("name") == args.variant),
-        None,
-    )
-    if variant is None:
-        raise ValueError(f"源评测中找不到提示词版本：{args.variant}")
-    template = variant.get("template")
-    if args.prompt_file is None and (not isinstance(template, str) or not template.strip()):
-        raise ValueError("源评测未保存提示词模板，无法重跑")
+def _failed_rerun_selection(
+    variant: dict[str, object], *, errors: bool, below_score: float | None,
+) -> tuple[list[dict[str, object]], list[str]]:
     rows = variant.get("rows")
     if not isinstance(rows, list):
         raise ValueError("源评测缺少有效的样例结果")
@@ -794,22 +779,91 @@ def _evaluation_rerun_failed(args: argparse.Namespace) -> None:
 
         has_error = bool(row.get("error"))
         score, _ = _score(row)
-        below_threshold = args.below_score is not None and score is not None and score < args.below_score
-        if not ((args.errors and has_error) or below_threshold):
+        below_threshold = below_score is not None and score is not None and score < below_score
+        if not ((errors and has_error) or below_threshold):
             continue
 
         case = row.get("case")
         if not isinstance(case, dict) or case.get("id") != case_id:
-            raise ValueError(f"源评测未保存样例“{case_id}”的有效快照，无法安全重跑")
+            raise ValueError(
+                f"源评测未保存样例“{case_id}”的有效快照，无法安全重跑；"
+                "请提供包含完整题目快照的来源运行"
+            )
         if not isinstance(case.get("checks"), list) or not case["checks"]:
-            raise ValueError(f"源评测未保存样例“{case_id}”的有效评分项，无法安全重跑")
+            raise ValueError(
+                f"源评测未保存样例“{case_id}”的有效评分项，无法安全重跑；"
+                "请提供包含完整题目与评分项的来源运行"
+            )
         snapshots.append(case)
         selected_case_ids.append(case_id)
+
+    return snapshots, selected_case_ids
+
+
+def _evaluation_preview_failed(args: argparse.Namespace) -> None:
+    config, _ = load_config(args.config)
+    source_id = str(uuid.UUID(args.evaluation_id))
+    evaluation = _saved_evaluation(config, source_id, "源")
+    variants = evaluation.get("variants")
+    if not isinstance(variants, list):
+        raise ValueError("源评测缺少有效的提示词版本")
+    variant = next(
+        (item for item in variants if isinstance(item, dict) and item.get("name") == args.variant),
+        None,
+    )
+    if variant is None:
+        raise ValueError(f"源评测中找不到提示词版本：{args.variant}")
+
+    snapshots, selected_case_ids = _failed_rerun_selection(
+        variant, errors=True, below_score=None,
+    )
+    print(f"源评测 ID：{source_id}")
+    print(f"提示词版本：{args.variant}")
+    print(f"执行错误样例共 {len(snapshots)} 条")
+    for case_id in selected_case_ids:
+        print(f"- {case_id}")
+    if not snapshots:
+        print("无需重跑；本次预览未请求模型。")
+        return
+    command = shlex.join([
+        "prompt-arena", "evaluation", "rerun-failed",
+        "--config", str(args.config),
+        "--evaluation-id", source_id,
+        f"--variant={args.variant}",
+        "--errors",
+    ])
+    print(f"确认后执行：{command}")
+
+
+def _evaluation_rerun_failed(args: argparse.Namespace) -> None:
+    if not args.errors and args.below_score is None:
+        raise ValueError("请至少指定 --errors 或 --below-score 筛选条件")
+    if args.below_score is not None:
+        score_gate._validate_threshold(args.below_score, "最低得分")
+
+    config, _ = load_config(args.config)
+    source_id = str(uuid.UUID(args.evaluation_id))
+    evaluation = _saved_evaluation(config, source_id, "源")
+    variants = evaluation.get("variants")
+    if not isinstance(variants, list):
+        raise ValueError("源评测缺少有效的提示词版本")
+    variant = next(
+        (item for item in variants if isinstance(item, dict) and item.get("name") == args.variant),
+        None,
+    )
+    if variant is None:
+        raise ValueError(f"源评测中找不到提示词版本：{args.variant}")
+    snapshots, selected_case_ids = _failed_rerun_selection(
+        variant, errors=args.errors, below_score=args.below_score,
+    )
 
     print(f"本次将重跑 {len(snapshots)} 条样例：{', '.join(selected_case_ids) or '无'}", flush=True)
     if not snapshots:
         print("没有符合条件的样例；本次未请求模型，也未创建新评测记录。")
         return
+    template = variant.get("template")
+    if args.prompt_file is None and (not isinstance(template, str) or not template.strip()):
+        raise ValueError("源评测未保存提示词模板；请提供 --prompt-file 指定可用模板后再重跑")
     if args.prompt_file is not None:
         template = args.prompt_file.read_text(encoding="utf-8")
         if not template.strip():
@@ -833,6 +887,38 @@ def _evaluation_rerun_failed(args: argparse.Namespace) -> None:
         }.items()
         if value is not None
     }
+
+    provider_config = config.get("provider")
+    if not isinstance(provider_config, dict):
+        raise ValueError("模型配置不足，无法执行重跑；请通过 --config 补充 provider 配置")
+    execution_settings = provider_config | provider_settings
+    missing = []
+    effective_provider = Provider(execution_settings)
+    try:
+        endpoint = urlsplit(effective_provider.base_url)
+        endpoint_hostname = endpoint.hostname
+    except ValueError:
+        endpoint_hostname = None
+    if endpoint_hostname is None or endpoint.scheme not in {"http", "https"}:
+        missing.append("provider.base_url（有效的 HTTP(S) 地址）")
+    model = effective_provider.model
+    if not isinstance(model, str) or not model.strip():
+        missing.append("provider.model")
+    provider_kind = effective_provider.kind
+    if provider_kind not in {"ollama", "openai-compatible", "openai", "openai-compat"}:
+        missing.append("provider.type（ollama 或 openai-compatible）")
+    api_key = provider_config.get("api_key")
+    if (
+        provider_kind != "ollama"
+        and endpoint_hostname is not None
+        and endpoint_hostname.rstrip(".").lower() == "api.openai.com"
+        and (not isinstance(api_key, str) or not api_key.strip())
+    ):
+        missing.append(
+            "provider.api_key（可在配置中设置为 ${OPENAI_API_KEY}，并设置该环境变量）"
+        )
+    if missing:
+        raise ValueError(f"模型配置不足，无法执行重跑：{'、'.join(missing)}；请通过 --config 补充这些信息")
 
     runner = EvaluationRunner(config, [], config["storage_path"])
     result = runner.run(
@@ -1325,13 +1411,20 @@ def build_parser() -> argparse.ArgumentParser:
 
     evaluation_parser = commands.add_parser("evaluation", help="导出、比较或汇总已保存评测")
     evaluation_commands = evaluation_parser.add_subparsers(dest="evaluation_command", required=True)
+    evaluation_preview_failed_parser = evaluation_commands.add_parser(
+        "preview-failed", help="预览源评测中需要重跑的执行错误样例，不请求模型",
+    )
+    evaluation_preview_failed_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"), help="配置文件路径")
+    evaluation_preview_failed_parser.add_argument("--evaluation-id", required=True, help="源评测的编号")
+    evaluation_preview_failed_parser.add_argument("--variant", required=True, help="源评测中的提示词版本名称")
+
     evaluation_rerun_failed_parser = evaluation_commands.add_parser(
-        "rerun-failed", help="只重跑已保存评测中的执行错误或低分样例",
+        "rerun-failed", help="明确执行重跑；仅重跑指定的执行错误或低分样例",
     )
     evaluation_rerun_failed_parser.add_argument("--config", type=Path, default=Path("prompt-arena.yaml"), help="配置文件路径")
     evaluation_rerun_failed_parser.add_argument("--evaluation-id", required=True, help="源评测的编号")
     evaluation_rerun_failed_parser.add_argument("--variant", required=True, help="源评测中的提示词版本名称")
-    evaluation_rerun_failed_parser.add_argument("--errors", action="store_true", help="重跑模型执行出错的样例")
+    evaluation_rerun_failed_parser.add_argument("--errors", action="store_true", help="重跑模型请求执行出错的样例（不含正常完成的低分回答）")
     evaluation_rerun_failed_parser.add_argument(
         "--prompt-file", type=Path, help="可选的新提示词模板文件；默认沿用源评测中的模板",
     )
@@ -1518,6 +1611,8 @@ def main() -> None:
             _evaluation_compare(args)
         elif args.command == "evaluation" and args.evaluation_command in {"compare-samples", "compare-runs"}:
             _evaluation_compare_samples(args)
+        elif args.command == "evaluation" and args.evaluation_command == "preview-failed":
+            _evaluation_preview_failed(args)
         elif args.command == "evaluation" and args.evaluation_command == "rerun-failed":
             _evaluation_rerun_failed(args)
         elif args.command == "evaluation" and args.evaluation_command == "tag-summary":

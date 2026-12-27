@@ -1,0 +1,117 @@
+{
+  "id": "10000000-0000-4000-8000-000000000001",
+  "created_at": "2026-12-27T00:00:00+00:00",
+  "provider": "ollama",
+  "model": "llama3.2",
+  "temperature": 0,
+  "case_count": 2,
+  "selected_case_ids": [
+    "simulated-provider-error",
+    "completed-low-score"
+  ],
+  "score_metric": "case_pass_rate",
+  "score_scale": "0_to_1",
+  "leaderboard": [
+    {
+      "name": "Support prompt",
+      "passed_cases": 0,
+      "case_count": 2,
+      "pass_rate": 0,
+      "check_pass_rate": 0,
+      "avg_latency_ms": null
+    }
+  ],
+  "variants": [
+    {
+      "name": "Support prompt",
+      "template": "Summarize the request: {{input.request}}",
+      "passed_cases": 0,
+      "case_count": 2,
+      "pass_rate": 0,
+      "check_pass_rate": 0,
+      "avg_latency_ms": null,
+      "rows": [
+        {
+          "case_id": "simulated-provider-error",
+          "input": {
+            "request": "Summarize the delayed package inquiry."
+          },
+          "expected": "The customer asks about a delayed package.",
+          "tags": [
+            "synthetic",
+            "execution-error"
+          ],
+          "case": {
+            "id": "simulated-provider-error",
+            "input": {
+              "request": "Summarize the delayed package inquiry."
+            },
+            "expected": "The customer asks about a delayed package.",
+            "tags": [
+              "synthetic",
+              "execution-error"
+            ],
+            "checks": [
+              {
+                "type": "exact",
+                "expected": "The customer asks about a delayed package."
+              }
+            ]
+          },
+          "prompt": "Summarize the request: Summarize the delayed package inquiry.",
+          "response": "",
+          "checks": [],
+          "passed": false,
+          "error": "SIMULATED synthetic provider timeout"
+        },
+        {
+          "case_id": "completed-low-score",
+          "input": {
+            "request": "State whether ticket 4821 is open."
+          },
+          "expected": "Ticket 4821 is open.",
+          "tags": [
+            "synthetic",
+            "low-score"
+          ],
+          "case": {
+            "id": "completed-low-score",
+            "input": {
+              "request": "State whether ticket 4821 is open."
+            },
+            "expected": "Ticket 4821 is open.",
+            "tags": [
+              "synthetic",
+              "low-score"
+            ],
+            "checks": [
+              {
+                "type": "exact",
+                "expected": "Ticket 4821 is open."
+              },
+              {
+                "type": "contains",
+                "value": "open"
+              }
+            ]
+          },
+          "prompt": "Summarize the request: State whether ticket 4821 is open.",
+          "response": "I cannot determine the ticket status.",
+          "checks": [
+            {
+              "type": "exact",
+              "passed": false,
+              "detail": "Expected exact text 'Ticket 4821 is open.'"
+            },
+            {
+              "type": "contains",
+              "passed": false,
+              "detail": "Expected to find 'open' in response"
+            }
+          ],
+          "passed": false
+        }
+      ]
+    }
+  ]
+}

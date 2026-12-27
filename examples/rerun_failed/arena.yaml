@@ -1,0 +1,10 @@
+cases: examples/rerun_failed/cases.jsonl
+templates_dir: examples/rerun_failed
+storage_dir: ${PROMPT_ARENA_STORAGE_DIR:-.prompt-arena/rerun-failed-example}
+
+provider:
+  type: ollama
+  base_url: http://127.0.0.1:11434
+  model: llama3.2
+  temperature: 0
+  timeout: 120

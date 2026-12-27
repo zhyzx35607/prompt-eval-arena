@@ -128,6 +128,21 @@ def build_comparison(
         round(candidate_run_score - baseline_run_score, 1)
         if scoring_comparable and baseline_run_score is not None and candidate_run_score is not None else None
     )
+    run_score_message = (
+        "两次评测的全局评分规则不同，总分变化不可比较。"
+        if not scoring_comparable else _run_score_message(
+            baseline_run_sample_count, candidate_run_sample_count,
+        )
+    )
+    rerun_sides = [
+        side
+        for side, evaluation in (("基线", baseline_eval), ("候选", candidate_eval))
+        if isinstance(evaluation.get("rerun_source"), dict)
+    ]
+    if len(rerun_sides) == 2:
+        run_score_message += "基线评测与候选评测都是独立重跑的样本子集。"
+    elif rerun_sides:
+        run_score_message += f"{rerun_sides[0]}评测是独立重跑的样本子集。"
     has_shared_samples = matched_cases > 0
     baseline_average_score = _average(baseline_scores)
     candidate_average_score = _average(candidate_scores)
@@ -164,12 +179,7 @@ def build_comparison(
         "run_score_status": "available" if run_score_delta is not None else (
             "incomparable_scoring_configuration" if not scoring_comparable else "no_valid_samples"
         ),
-        "run_score_message": (
-            "两次评测的全局评分规则不同，总分变化不可比较。"
-            if not scoring_comparable else _run_score_message(
-                baseline_run_sample_count, candidate_run_sample_count,
-            )
-        ),
+        "run_score_message": run_score_message,
         "comparable_score_cases": len(comparable_samples),
         "shared_baseline_average_score": baseline_average_score,
         "shared_candidate_average_score": candidate_average_score,
@@ -315,8 +325,10 @@ def export_markdown(
         f"候选运行总分 {_markdown_score(summary.get('candidate_run_score'))}，"
         f"总分变化 {_markdown_delta(summary.get('run_score_delta'))}。"
     )
-    if summary.get("run_score_status") != "available":
-        run_score_summary += f"{summary.get('run_score_message', '至少一侧没有有效样本。')}"
+    if summary.get("run_score_message"):
+        run_score_summary += f" {summary['run_score_message']}"
+    elif summary.get("run_score_status") != "available":
+        run_score_summary += "至少一侧没有有效样本。"
 
     lines = [
         "# 实验对比报告",

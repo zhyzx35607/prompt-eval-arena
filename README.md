@@ -28,14 +28,14 @@ Prompt Arena 是一款本地运行的提示词与模型评测工作台。它可�
 - 在并排审阅台按样本对照提示词或模型版本的回答与评分，保存复核状态和备注，并导出 CSV。
 - 在实验结果、并排审阅和逐样本 A/B 页面为样本新增、修改或删除中文审阅备注，并按“有备注”或备注关键词筛选后重新打开样本。
 - 将有争议的样本加入人工复核队列，集中查看真实回答和评分，记录胜者或平局。
-- 从已保存评测中挑选一道或多道不满意的题目，或按执行错误和低分筛选样本，只重跑所选题目进行快速试验并对照前后回答；试跑结果单独保存，不替代原始全量评测。
+- 从已保存评测预览模型执行错误，确认后仅重跑这些题目进行快速试验并对照前后回答；正常完成但评分偏低的样本不会进入该流程，重跑结果单独保存，不替代原始全量评测。
 - 从已保存评测按标签、失败类别或评分范围筛选样本，按指定数量预览随机或分层抽样结果，并保存为可继续评测的新数据集。
 - 将验证过的提示词版本设为后续评测默认版本，或导出逐题对照报告。
 - 保存评测、盲评、对话评测与提示词改写结果，刷新或重新打开后继续查看。
 
 ## 新功能简介
 
-现在可以从已保存的评测中按执行错误或低分样本定向重跑，不必重新调用全量案例。使用 `evaluation rerun-failed` 并通过 `--errors`、`--below-score SCORE` 选择样本，必要时用 `--prompt-file` 指定修订后的提示词。两个筛选条件同时提供时按 OR 合并；低分阈值采用严格小于比较；没有命中样本时不会调用模型。重跑结果会独立保存，并保留来源评测、提示词版本和样本编号，方便与原结果逐样例对照。
+现在可以先从已保存评测中预览模型执行错误，再显式选择这些样本进行定向重跑。运行 `evaluation preview-failed` 只读取并列出执行错误，不调用模型；确认样本后再运行 `evaluation rerun-failed --errors`。已正常完成但评分偏低的样本不会进入这次重跑。重跑可用 `--prompt-file` 指定修订后的提示词，结果会独立保存，并保留来源评测、提示词版本和样本编号，方便与原结果逐样例对照。
 
 ## 安装与快速开始
 
@@ -84,12 +84,18 @@ uv run prompt-arena serve --config examples/ollama.yaml
 uv run prompt-arena run --config examples/ollama.yaml \
   --template "Extract Concise"
 
-# 按错误或低分样本定向重跑
+# 预览执行错误
+uv run prompt-arena evaluation preview-failed \
+  --config examples/ollama.yaml \
+  --evaluation-id EVALUATION_UUID \
+  --variant "Extract Concise"
+
+# 确认预览结果后，只重跑执行错误样本
 uv run prompt-arena evaluation rerun-failed \
   --config examples/ollama.yaml \
   --evaluation-id EVALUATION_UUID \
   --variant "Extract Concise" \
-  --errors --below-score 0.8
+  --errors
 ```
 
 其中 `EVALUATION_UUID` 替换为已保存评测的编号。`prompt-eval-arena` 仍可作为兼容入口使用；新的网页、常规评测和失败样本重跑流程建议统一使用 `prompt-arena`。
@@ -105,26 +111,31 @@ uv sync && uv run prompt-arena serve --config examples/ollama.yaml
 这条命令需要 Ollama 已安装并运行，且已提前执行 `ollama pull llama3.2`；启动后访问 `http://127.0.0.1:8000`。如果只想验证失败样本重跑流程、不连接外部模型，可运行仓库自带的本地烟测：
 
 ```sh
-uv sync && uv run python scripts/smoke_arena_failed_case_rerun.py
+uv sync && uv run python scripts/smoke_arena_rerun_failed.py
 ```
 
 ### 最小样例
 
-先用内置发票案例完成一轮评测，再将输出的评测编号用于定向重跑。下面的命令会选择执行错误或得分低于 `0.8` 的样本，并使用 `fixed-prompt.txt` 中的新提示词：
+先用内置发票案例完成一轮评测，再将输出的评测编号用于预览执行错误。检查预览结果后，用 `fixed-prompt.txt` 中的新提示词重跑这些样本。
 
 ```sh
 uv run prompt-arena run --config examples/ollama.yaml \
   --template "Extract Concise"
+
+uv run prompt-arena evaluation preview-failed \
+  --config examples/ollama.yaml \
+  --evaluation-id EVALUATION_UUID \
+  --variant "Extract Concise"
 
 uv run prompt-arena evaluation rerun-failed \
   --config examples/ollama.yaml \
   --evaluation-id EVALUATION_UUID \
   --variant "Extract Concise" \
   --prompt-file fixed-prompt.txt \
-  --errors --below-score 0.8
+  --errors
 ```
 
-`fixed-prompt.txt` 使用 UTF-8 编码，内容格式与普通提示词模板相同。重跑只会执行命中的案例，并生成新的独立评测；原评测不会被覆盖。完整的参数说明、仓库脱敏样例和无命中行为验证见[按错误或低分重跑已保存评测样本](#按错误或低分重跑已保存评测样本)。
+`fixed-prompt.txt` 使用 UTF-8 编码，内容格式与普通提示词模板相同。预览不会调用模型；确认后，重跑只会执行预览中的错误案例，并生成新的独立评测，原评测不会被覆盖。固定合成样例和完整步骤见[预览并重跑执行错误样本](#预览并重跑执行错误样本)。
 
 ## 本地预览提示词请求
 
@@ -382,96 +393,79 @@ uv run prompt-arena evaluation export-failed-cases \
 
 导出的 JSONL 可直接交给 `run --cases-file` 复测，保留每个样例原有的 `checks` 判分规则和来源信息；此选项与 `--dataset-id` 互斥，不必先通过 `dataset import` 重建数据集。
 
-这里的流程是“导出失败案例 JSONL、修改模板、再用原有 `run` 入口复测”。如果只想从原评测中筛选错误或低分样本并立即重跑，可改用下一节的 `evaluation rerun-failed`；它直接读取已保存评测，不需要先导出 JSONL，且可用 `--prompt-file` 指定新模板。
+这里的流程是“导出失败案例 JSONL、修改模板、再用原有 `run` 入口复测”。如果只想从原评测中查看执行错误并定向重跑，可改用下一节的 `evaluation preview-failed` 和 `evaluation rerun-failed --errors`；这两个命令直接读取已保存评测，不需要先导出 JSONL，且重跑时可用 `--prompt-file` 指定新模板。
 
 如果希望把失败用例另存为可复用的命名数据集，也可以先用 CLI 导入，再通过 `--dataset-id` 运行。注意这不是无损替代：导入只映射 `input`、`expected` 和 `id`，会为每个样例重建一个 `exact` 检查项，并丢弃导出记录中的原有 `checks`、`provenance` 和标签。若要保留导出的判分规则与来源信息，请使用上面的 `--cases-file` 方式。
 
 如果没有符合条件的失败样例，命令仍会创建空 JSONL 文件；终端结果会显示 `exported_count` 为 `0`、`empty_dataset` 为 `true`，并提示“没有符合条件的失败样例，已创建空 JSONL 文件”。
 
-## 按错误或低分重跑已保存评测样本
+## 预览并重跑执行错误样本
 
-如果一次已保存评测中只有少数样本调用出错或得分偏低，可用 `evaluation rerun-failed` 按提示词版本筛选并重跑，不必重新运行全量案例。必须指定已保存评测编号和版本名称，并至少提供 `--errors` 或 `--below-score SCORE`。两个筛选条件同时提供时按 **OR** 合并：有调用错误，或得分低于阈值，任一成立即命中。`--below-score` 比较单个样例的评分项通过比例（0–1），不是整份评测的通过率；`0.8` 表示 80%，阈值采用严格小于，恰好 `0.8` 不会命中。执行错误没有可用分数，需用 `--errors` 选择；仅指定 `--below-score` 不会命中它们。命中的记录必须保存完整原始案例快照和至少一个评分项，否则 CLI 无法安全重跑；该命令不支持通过 `--source-dataset` 补全旧记录。没有样本命中时，命令报告 0 条并结束，不调用模型，也不会创建重跑评测。默认沿用源评测保存的提示词；调试修改后的版本时可用 `--prompt-file` 指向新的 UTF-8 提示词模板文件。重跑沿用源评测中的服务类型、模型和温度；服务地址、凭据、超时等仍由当前 `--config` 提供。新模板仍以所选版本名称保存，因此可直接与原运行逐样例比较。
+对于已保存评测中的模型执行错误，先运行 `evaluation preview-failed` 查看指定提示词版本里的错误样本，再检查输出的样本编号。预览只读取评测文件，不调用模型，也不创建新评测。正常完成但评分偏低的样本不会出现在预览中。
 
-### 使用仓库自带样例
+确认预览列出的样本后，运行 `evaluation rerun-failed --errors`。必须指定已保存评测编号和版本名称。此命令仅重跑该版本中带有执行错误的记录，使用完整原始案例快照和保存的评分项；缺少有效快照或评分项时会报错。若要使用修订过的提示词，可通过 `--prompt-file` 提供 UTF-8 模板文件；默认沿用源评测保存的模板。重跑沿用源评测中的服务类型、模型和温度，服务地址、凭据和超时等仍由当前 `--config` 提供。
 
-以下流程从仓库自带的脱敏失败评测开始，将其复制到临时结果目录，避免改动示例文件。为使用本地 Ollama，下例只修改副本中的服务类型和模型名，服务地址则由临时配置提供；保存的温度仍为 `0`。先在仓库根目录同步依赖，确保 Ollama 服务正在运行，并下载本地模型：
+当预览没有错误样本时，会报告无需重跑。若显式运行重跑命令但没有错误样本，命令不会调用模型，也不会创建新评测。重跑结果独立保存，并保留来源评测、提示词版本和样本编号，便于和原结果逐样例对照。
+
+### 使用固定合成样例
+
+仓库提供了一份固定的合成评测记录，其中一条记录包含模拟执行错误，另一条记录是正常完成但评分未通过的回答。它用于检查预览只列出执行错误，不代表任何真实模型运行或模型效果。完整的隔离运行步骤见 [`examples/rerun_failed/README.md`](examples/rerun_failed/README.md)。
+
+对自己的评测运行时，先将 `--config` 指向对应配置文件，并将 `--evaluation-id` 和 `--variant` 替换为已保存评测的编号和版本名。例如：
+
+```sh
+uv run prompt-arena evaluation preview-failed \
+  --config examples/ollama.yaml \
+  --evaluation-id EVALUATION_UUID \
+  --variant "Extract Concise"
+
+# 检查上一步列出的样本编号后，再执行重跑
+uv run prompt-arena evaluation rerun-failed \
+  --config examples/ollama.yaml \
+  --evaluation-id EVALUATION_UUID \
+  --variant "Extract Concise" \
+  --errors
+```
+
+### 本地回放步骤
+
+以下流程使用 [`examples/rerun_failed/`](examples/rerun_failed/) 中的固定合成评测记录。记录包含一条模拟执行错误和一条正常完成但低分的样本，用于确认预览只列出执行错误。预览阶段只读本地文件，合成记录不代表真实模型运行或模型效果。将记录复制到临时结果目录，仓库样例文件不会被重写：
 
 ```sh
 uv sync
-ollama pull llama3.2
-
 DEMO_DIR="$(mktemp -d)"
 mkdir -p "$DEMO_DIR/results"
-cp examples/failure_workbench/saved-results/11111111-2222-4333-8444-555555555555.json \
-  "$DEMO_DIR/results/"
-uv run python - "$DEMO_DIR/results/11111111-2222-4333-8444-555555555555.json" <<'PY'
-import json
-import sys
-from pathlib import Path
+cp examples/rerun_failed/evaluation.json \
+  "$DEMO_DIR/results/10000000-0000-4000-8000-000000000001.json"
 
-evaluation_path = Path(sys.argv[1])
-evaluation = json.loads(evaluation_path.read_text(encoding="utf-8"))
-evaluation["provider"] = "ollama"
-evaluation["model"] = "llama3.2"
-evaluation_path.write_text(json.dumps(evaluation, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-PY
-cat > "$DEMO_DIR/prompt-arena.yaml" <<EOF
-cases: "$PWD/examples/failure_workbench/cases.jsonl"
-templates_dir: "$PWD/examples/failure_workbench"
-storage_dir: "$DEMO_DIR/results"
-provider:
-  type: ollama
-  base_url: http://localhost:11434
-  model: llama3.2
-  temperature: 0
-  timeout: 120
-EOF
-
-cat > "$DEMO_DIR/fixed-support-prompt.txt" <<'EOF'
-请直接回答问题，并严格满足题目要求的格式：{{input.question}}
-EOF
-
-uv run prompt-arena evaluation rerun-failed \
-  --config "$DEMO_DIR/prompt-arena.yaml" \
-  --evaluation-id 11111111-2222-4333-8444-555555555555 \
-  --variant "Support prompt" \
-  --prompt-file "$DEMO_DIR/fixed-support-prompt.txt" \
-  --errors --below-score 0.8
+PROMPT_ARENA_STORAGE_DIR="$DEMO_DIR/results" \
+uv run prompt-arena evaluation preview-failed \
+  --config examples/rerun_failed/arena.yaml \
+  --evaluation-id 10000000-0000-4000-8000-000000000001 \
+  --variant "Support prompt"
 ```
 
-样例评测包含 `Support prompt` 的两个低分样本；`--below-score 0.8` 会命中它们，`--errors` 与低分条件按 OR 合并。运行摘要会报告命中数和预览样本；模型只会收到命中样本的请求。重跑会生成新的评测编号和独立结果，只包含本次重跑子集，不会覆盖原评测。结果保存在 `$DEMO_DIR/results/`，后续命令可用输出的新编号继续查看或比较。
-
-可用一个必然零命中的筛选确认边界行为：样例两条记录都不是调用错误，且得分为 0；由于 `0` 不小于 `0`，严格小于 `0` 不会命中任何记录，因此不会调用 Ollama：
+预览应列出 `simulated-provider-error`，并排除 `completed-low-score`。预览不请求模型。若要继续实际重跑，先确保本机 Ollama 正在运行并已安装示例模型，再执行：
 
 ```sh
+ollama pull llama3.2
+PROMPT_ARENA_STORAGE_DIR="$DEMO_DIR/results" \
 uv run prompt-arena evaluation rerun-failed \
-  --config "$DEMO_DIR/prompt-arena.yaml" \
-  --evaluation-id 11111111-2222-4333-8444-555555555555 \
+  --config examples/rerun_failed/arena.yaml \
+  --evaluation-id 10000000-0000-4000-8000-000000000001 \
   --variant "Support prompt" \
-  --below-score 0
+  --errors
 ```
 
-新记录会保留来源关联，包括原评测编号、提示词版本和样本编号，便于回溯。将上一步重跑命令输出的新评测编号替换下面的 `RERUN_EVALUATION_UUID`，即可对照原始结果并导出 Markdown 报告：
-
-```sh
-uv run prompt-arena evaluation compare \
-  --config "$DEMO_DIR/prompt-arena.yaml" \
-  --baseline-id 11111111-2222-4333-8444-555555555555 --baseline-variant "Support prompt" \
-  --candidate-id RERUN_EVALUATION_UUID --candidate-variant "Support prompt" \
-  --format markdown --output "$DEMO_DIR/rerun-comparison.md"
-```
-
-比较命令只读取两份已保存结果，不会再次调用模型；由于候选评测仅含重跑子集，未重跑的原样本会作为候选侧缺失项显示。完成后可删除临时目录：`rm -rf "$DEMO_DIR"`。
-
-对自己的评测运行时，将 `--config` 指向对应配置文件，并把 `--evaluation-id` 和 `--variant` 替换为已保存评测的编号和版本名。例如，使用 `examples/ollama.yaml` 时，先用 `uv run prompt-arena run --config examples/ollama.yaml --template "Extract Concise"` 运行评测，再将该命令输出的评测编号和版本名用于 `evaluation rerun-failed`。
+重跑会请求本机 Ollama，并在临时结果目录新增独立评测。它只包含执行错误样本，原合成记录仍保留。完成后可删除临时目录：`rm -rf "$DEMO_DIR"`。
 
 ### 运行 CLI 重跑烟测
 
-以下烟测从仓库根目录运行。它会在临时目录启动本地可计数的 OpenAI 兼容服务，并通过真实 CLI 创建包含通过、低分和执行错误样本的评测，再仅重跑命中样本。脚本会核对模型请求的样例编号和次数、来源关联、原评测不变、零命中不发请求，并实际执行逐样例对比；不需要 Ollama、外部 API 密钥或真实模型，也不会改动示例文件：
+以下烟测从仓库根目录运行。脚本使用本地 OpenAI 兼容服务回放合成响应，通过 CLI 创建包含通过、低分和执行错误样本的评测。它会核对预览的请求计数、重跑样本的编号和来源、逐样本对比结果，以及无错误时预览和重跑的行为。烟测数据仅用于本地回放。
 
 ```sh
 uv sync
-uv run python scripts/smoke_arena_failed_case_rerun.py
+uv run python scripts/smoke_arena_rerun_failed.py
 ```
 
 浏览器下载与重跑另有端到端烟测：它会下载判分失败、执行错误及合并后的 JSONL，经真实 `run --cases-file` 入口复测，并检查无失败案例时不会产生下载，同时覆盖 CLI 和工作台 API 的重跑路径。不需要外部模型服务，但需要项目依赖、Playwright Python 包及与其版本匹配的 Chromium。在仓库根目录将它们安装到同一个 Python 环境并激活后，即可直接运行脚本：
@@ -762,7 +756,7 @@ python3 scripts/smoke_eval_run_compare.py --output "$OUTPUT_DIR"
 3. 查看终端打印的中文摘要，再用 Markdown 阅读器打开当前目录生成的 `regressions.md`，也可执行 `cat regressions.md` 查看。先核对报告中的基线、候选、版本及数据集，再查看全体样本汇总和筛选后的逐题明细。报告同时区分“通过转失败、失败转通过、保持通过、保持失败”和评分趋势；两侧都失败时，即使分数升降，仍是“保持失败”，不能当作通过状态已经修复或退步。
 4. 按明细中的样本编号（`case_id`）回到候选评测的逐题结果，结合问题、参考答案、两侧回答和得分定位退步原因，再修改提示词并重跑。若需同时排查缺失样本、执行错误或评分不可比较原因，将命令改为 `--filter all` 并另存报告；执行错误不会计为质量退步。
 
-若要修复候选评测中执行出错或低于指定绝对分数阈值的样本，可按[重跑已保存评测样本](#按错误或低分重跑已保存评测样本)中的流程使用 `evaluation rerun-failed`，通过 `--prompt-file` 指定修改后的模板，并用 `--errors` 或 `--below-score` 选择样本。注意，`--below-score` 按单次评测的得分阈值筛选，不会自动按两次评测的分数变化寻找回归。重跑会保存为新评测，不覆盖原结果；将新评测编号作为候选编号再次运行 `evaluation compare-samples`，即可重新检查回归并导出 Markdown。重跑评测只包含命中的样本，因此原评测中未重跑的样本在对比中会显示为候选侧缺失、无法比较。
+若候选评测中有模型执行错误，可先按[预览并重跑执行错误样本](#预览并重跑执行错误样本)确认样本，再用 `evaluation rerun-failed --errors` 重跑，并通过 `--prompt-file` 指定修改后的模板。正常完成但评分偏低的样本不在此流程的筛选范围内。重跑会保存为新评测，不覆盖原结果；将新评测编号作为候选编号再次运行 `evaluation compare-samples`，即可重新检查回归并导出 Markdown。重跑评测只包含命中的样本，因此原评测中未重跑的样本在对比中会显示为候选侧缺失、无法比较。
 
 评分回归审查页另有一份免模型的浏览器烟测：它通过工作台接口导入合成 JSONL 数据集和两份关联评测，重启本地服务后用 Chromium 读取已保存的结果，检查退步优先排序、上一条和下一条切换，以及筛选后只导出退步样本的 Markdown。先安装 Playwright / Chromium，再运行：
 

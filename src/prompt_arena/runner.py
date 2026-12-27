@@ -245,7 +245,11 @@ class EvaluationRunner:
             variant_model = variant.get("model")
             variant_model = variant_model.strip() if isinstance(variant_model, str) else ""
             variant_model = variant_model or provider_config.get("model")
-            selected_config = provider_config | {"model": variant_model}
+            selected_config = (
+                provider_config
+                if variant_model is None
+                else provider_config | {"model": variant_model}
+            )
             if any(case.get("image") for case in cases) and not supports_vision(provider_config, variant_model):
                 raise ValueError(f"模型“{variant_model}”不支持图片输入，请改选视觉模型后再启动评测。")
             providers.append(Provider(selected_config) if variant_model != provider_config.get("model") or settings else self.provider)

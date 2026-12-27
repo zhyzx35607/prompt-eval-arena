@@ -235,6 +235,38 @@ def test_run_scores_average_all_rows_and_apply_human_ratings():
     assert rated_summary["run_score_delta"] == 0.0
 
 
+@pytest.mark.parametrize(
+    ("rerun_sides", "expected_message"),
+    [
+        (("baseline",), "基线评测是独立重跑的样本子集。"),
+        (("candidate",), "候选评测是独立重跑的样本子集。"),
+        (("baseline", "candidate"), "基线评测与候选评测都是独立重跑的样本子集。"),
+    ],
+)
+def test_available_run_score_message_identifies_rerun_subsets_in_markdown(
+    rerun_sides, expected_message,
+):
+    baseline, candidate = [
+        json.loads((EXAMPLES / f"{name}.json").read_text(encoding="utf-8"))
+        for name in ("base", "candidate")
+    ]
+    for side, evaluation in (("baseline", baseline), ("candidate", candidate)):
+        if side in rerun_sides:
+            evaluation["rerun_source"] = {
+                "evaluation_id": "source-evaluation",
+                "case_ids": ["invoice-number"],
+            }
+
+    comparison = build_comparison(baseline, candidate)
+    summary = comparison["summary"]
+    markdown = export_markdown(comparison)
+    run_score_line = next(line for line in markdown.splitlines() if "全量运行总分" in line)
+
+    assert summary["run_score_status"] == "available"
+    assert expected_message in summary["run_score_message"]
+    assert summary["run_score_message"] in run_score_line
+
+
 def test_empty_runs_have_unavailable_run_scores():
     def experiment(identifier):
         return {"id": identifier, "variants": [{"name": identifier, "rows": []}]}

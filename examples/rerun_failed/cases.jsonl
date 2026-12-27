@@ -1,0 +1,2 @@
+{"id":"simulated-provider-error","input":{"request":"Summarize the delayed package inquiry."},"expected":"The customer asks about a delayed package.","tags":["synthetic","execution-error"],"checks":[{"type":"exact","expected":"The customer asks about a delayed package."}]}
+{"id":"completed-low-score","input":{"request":"State whether ticket 4821 is open."},"expected":"Ticket 4821 is open.","tags":["synthetic","low-score"],"checks":[{"type":"exact","expected":"Ticket 4821 is open."},{"type":"contains","value":"open"}]}
